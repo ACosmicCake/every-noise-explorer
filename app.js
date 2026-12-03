@@ -1,0 +1,1749 @@
+"use strict";
+(() => {
+const DATA = window.EVERY_NOISE, G = DATA.genres, N = G.length;
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids.filter(k => k != null));
+  return e;
+};
+const SVG = "http://www.w3.org/2000/svg";
+const sv = (tag, at, text) => { const e = document.createElementNS(SVG, tag); for (const n in at) e.setAttribute(n, at[n]); if (text != null) e.textContent = text; return e; };
+const ic = n => { const s = sv("svg", { class: "ic", "aria-hidden": "true" }); s.append(sv("use", { href: "#i-" + n })); return s; };
+const UNTAGGED = "Untagged";
+const DIMS = [
+  { k: "electric", name: "Electric", lo: "Organic", hi: "Electric" },
+  { k: "bouncy", name: "Bouncy", lo: "Dense, atmospheric", hi: "Spiky, bouncy" },
+  { k: "energy", name: "Energy", lo: "Calm", hi: "Energetic" },
+  { k: "dynamics", name: "Dynamic variation", lo: "Steady", hi: "Varied" },
+  { k: "instrumental", name: "Instrumental", lo: "Vocal", hi: "Instrumental" },
+  { k: "popularity", name: "Popularity", lo: "Obscure", hi: "Popular" },
+];
+const DIM = Object.fromEntries(DIMS.map(d => [d.k, d]));
+const SOUND = DIMS.slice(0, 5).map(d => d.k);
+const RAMP = ["#9dc8f7", "#84b9f3", "#6aabf1", "#519ced", "#338ced", "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e"];
+
+// ---------- prep ----------
+const stats = {};
+for (const { k } of DIMS) {
+  const s = G.map(g => g[k]).sort((a, b) => a - b);
+  const mean = s.reduce((a, b) => a + b, 0) / N;
+  stats[k] = {
+    sd: Math.sqrt(s.reduce((a, b) => a + (b - mean) ** 2, 0) / N),
+    p2: s[Math.floor(N * .02)], p98: s[Math.floor(N * .98)],
+  };
+}
+const bySlug = new Map();
+G.forEach((g, i) => {
+  g.i = i;
+  g.fam = new Set(g.families.length ? g.families : [UNTAGGED]);
+  g.reg = new Set(g.regions.length ? g.regions : [UNTAGGED]);
+  g.text = g.genre.toLowerCase();
+  g.text2 = (g.genre + " " + g.artist + " " + g.track).toLowerCase();
+  bySlug.set(g.slug, g);
+});
+
+// ---------- state ----------
+const S = {
+  q: "", qArtist: false, fam: new Set(), reg: new Set(), famX: new Set(), regX: new Set(), range: {},
+  ax: "bouncy", ay: "electric", ac: "original", fade: true, view: "map", sel: null,
+  sort: "popularity", dir: -1, mode: "explore", artist: null,
+};
+let match = new Uint8Array(N).fill(1), results = G.slice();
+
+// ---------- search: space = AND, | = OR, - excludes, "quotes" = whole word ----------
+function parseQuery(q) {
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return q.toLowerCase().split("|").map(part => {
+    const terms = [];
+    for (const m of part.matchAll(/(-?)(?:"([^"]+)"|(\S+))/g)) {
+      const body = m[2] ?? m[3].replace(/"/g, "");
+      if (!body || body === "-") continue;
+      const re = m[2] != null ? new RegExp(`(?<![\\p{L}\\p{N}])${esc(body)}(?![\\p{L}\\p{N}])`, "u") : null;
+      terms.push({ not: m[1] === "-", test: t => re ? re.test(t) : t.includes(body) });
+    }
+    return terms;
+  }).filter(t => t.length);
+}
+const any = (set, want) => { for (const w of want) if (set.has(w)) return true; return false; };
+const passes = (set, inc, exc) => (!inc.size || any(set, inc)) && !(exc.size && any(set, exc));
+
+// ---------- filter parameters: every number the filters use, in its own units
+const PARAMS = [...DIMS.slice(0, 5).map(d => ({ ...d, min: 0, max: 100 })), { k: "rank", name: "Popularity rank", lo: "1, most popular", hi: `${N.toLocaleString("en")}, least`, min: 1, max: N }];
+const BINS = 40, binOf = (p, v) => Math.min(BINS - 1, Math.floor((v - p.min) / (p.max - p.min) * BINS));
+const hist = Object.fromEntries(PARAMS.map(p => [p.k, { n: new Uint32Array(BINS), eg: new Array(BINS) }]));
+
+function applyFilters() {
+  if (isWeird()) return applyWeird();
+  if (isUnder()) return applyUnder();
+  if (isWorld()) return applyWorld();
+  const groups = parseQuery(S.q), ranges = Object.entries(S.range);
+  const famC = new Map(), regC = new Map(), bump = (m, set) => { for (const t of set) m.set(t, (m.get(t) || 0) + 1); };
+  for (const p of PARAMS) { hist[p.k].n.fill(0); hist[p.k].eg.fill(null); }
+  results = [];
+  for (const g of G) {
+    const t = S.qArtist ? g.text2 : g.text;
+    match[g.i] = 0;
+    if (S.artist && S.artist.set && !S.artist.set.has(g.i)) continue;
+    if (groups.length && !groups.some(gr => gr.every(x => x.test(t) !== x.not))) continue;
+    let fails = 0, which = null;
+    for (const [key, [a, b]] of ranges) if (g[key] < a || g[key] > b) { which = key; if (++fails > 1) break; }
+    if (fails > 1) continue;
+    const f = passes(g.fam, S.fam, S.famX), r = passes(g.reg, S.reg, S.regX);
+    if (!fails) { if (r) bump(famC, g.fam); if (f) bump(regC, g.reg); } // a list's counts ignore its own picks
+    if (!f || !r) continue;
+    for (const p of PARAMS) if (!fails || which === p.k) { // and so does each chart
+      const h = hist[p.k], n = binOf(p, g[p.k]); if (!h.n[n]++) h.eg[n] = g;
+    }
+    if (!fails) { match[g.i] = 1; results.push(g); }
+  }
+  sortResults();
+  updateFacet(famUI, famC, S.fam, S.famX, "famSum"); updateFacet(regUI, regC, S.reg, S.regX, "regSum");
+  refreshRanges(); renderChips();
+  $("count").textContent = results.length === N ? `${N.toLocaleString("en")} genres` : `${results.length.toLocaleString("en")} of ${N.toLocaleString("en")} genres`;
+  afterFilter();
+}
+function afterFilter() {
+  $("empty").hidden = results.length > 0;
+  for (const id of ["scan", "random", "export", "dig", "uDig", "gDig"]) $(id).disabled = !results.length;
+  if (S.view === "list") renderList(true);
+  hazeDirty = chromeDirty = true; draw(); saveHash();
+}
+let filterRaf = 0;
+const queueFilters = () => { cancelAnimationFrame(filterRaf); haltAnim(); filterRaf = requestAnimationFrame(applyFilters); };
+
+function sortResults() {
+  const k = S.sort, d = S.dir;
+  const val = k === "genre" ? g => g.genre : k === "kind" ? g => g.kind || "" : k === "families" || k === "regions" || k === "places" ? g => (g[k] || []).join(", ") || "￿" : null;
+  results.sort((a, b) => (val ? val(a).localeCompare(val(b)) : (a[k] ?? -1) - (b[k] ?? -1)) * d || a.rank - b.rank);
+}
+
+// ---------- parameter charts: drag across one, or type the numbers
+const rangeUI = {};
+const num = v => Math.round(v).toLocaleString("en");
+for (const p of PARAMS) {
+  const box = (who, v) => el("input", { type: "number", min: p.min, max: p.max, step: 1, value: v, ariaLabel: `${p.name}, ${who}`, id: `p-${p.k}-${who === "from" ? "a" : "b"}` });
+  const A = box("from", p.min), B = box("to", p.max), c = el("canvas"), ends = el("div", { className: "ends" }), say = el("div", { className: "say", hidden: true }), reset = el("button", { className: "btn bare xs", ariaLabel: `Reset ${p.name}`, title: "Reset" }, ic("x"));
+  ends.append(el("span", { textContent: p.lo }), el("span", { textContent: p.hi }));
+  const row = el("div", { className: "par" }, el("div", { className: "lab" }, el("span", { className: "nm", textContent: p.name }), reset, el("span", { className: "nums" }, A, "to", B)), el("div", { className: "plot" }, c), el("div", { className: "foot" }, ends, say));
+  $("ranges").append(row);
+  const cur = () => S.range[p.k] || [p.min, p.max];
+  const set = (a, b) => {
+    a = Math.max(p.min, Math.min(p.max, Math.round(a))); b = Math.max(p.min, Math.min(p.max, Math.round(b)));
+    if (a > b) [a, b] = [b, a];
+    if (a === p.min && b === p.max) delete S.range[p.k]; else S.range[p.k] = [a, b];
+    refresh(); queueFilters();
+  };
+  A.onchange = () => set(A.value === "" ? p.min : +A.value, cur()[1]); B.onchange = () => set(cur()[0], B.value === "" ? p.max : +B.value);
+  reset.onclick = () => set(p.min, p.max);
+  const M = 9, X = v => M + (v - p.min) / (p.max - p.min) * (c.clientWidth - 2 * M), V = x => p.min + (x - M) / (c.clientWidth - 2 * M) * (p.max - p.min);
+  function refresh() {
+    const [a, b] = cur(), on = !!S.range[p.k], w = c.clientWidth, h = c.clientHeight, r = devicePixelRatio || 1;
+    A.value = a; B.value = b; row.classList.toggle("on", on); reset.hidden = !on;
+    if (!w) return;
+    c.width = w * r; c.height = h * r;
+    const q = c.getContext("2d"), css = getCSS(), n = hist[p.k].n, max = Math.max(1, ...n), bw = (w - 2 * M) / BINS, base = h - 12, span = (p.max - p.min) / BINS;
+    q.scale(r, r);
+    for (let i = 0; i < BINS; i++) if (n[i]) {
+      const lo = p.min + i * span, inside = lo + span > a && lo <= b, H = Math.max(2, n[i] / max * (base - 3));
+      q.fillStyle = inside ? css.accent : css.rest; q.beginPath(); q.roundRect(M + i * bw + .75, base - H, bw - 1.5, H, [2, 2, 0, 0]); q.fill();
+    }
+    q.fillStyle = css.rest; q.fillRect(M, base + 3, w - 2 * M, 3); q.fillStyle = css.accent; q.fillRect(X(a), base + 3, X(b) - X(a), 3);
+    for (const v of [a, b]) { q.fillStyle = css.panel; q.beginPath(); q.arc(X(v), base + 4.5, 7.5, 0, 7); q.fill(); q.fillStyle = css.ink; q.beginPath(); q.arc(X(v), base + 4.5, 5.5, 0, 7); q.fill(); }
+    if (S.sel) { // where the selected genre sits
+      const x = X(S.sel[p.k]); q.fillStyle = css.ink; q.fillRect(x - 1, 0, 2, base); q.beginPath(); q.moveTo(x - 5, 0); q.lineTo(x + 5, 0); q.lineTo(x, 6); q.fill();
+      q.font = `600 13px ${FONT}`; q.textBaseline = "top"; q.lineJoin = "round"; const t = num(S.sel[p.k]), right = x + 10 + q.measureText(t).width < w;
+      q.textAlign = right ? "left" : "right"; q.strokeStyle = css.panel; q.lineWidth = 4; q.strokeText(t, x + (right ? 8 : -8), 1); q.fillText(t, x + (right ? 8 : -8), 1);
+    }
+    if (!dragging && say._hover == null) tell(null);
+  }
+  function tell(bin) {
+    say._hover = bin;
+    if (bin == null) {
+      say.hidden = true; ends.hidden = false; return;
+    }
+    const span = (p.max - p.min) / BINS, n = hist[p.k].n[bin], e = hist[p.k].eg[bin];
+    say.textContent = `${num(p.min + bin * span)} to ${num(p.min + (bin + 1) * span)}: ${n.toLocaleString("en")} genre${n === 1 ? "" : "s"}${e ? `, like ${e.genre}` : ""}`;
+    say.hidden = false; ends.hidden = true;
+  }
+  let drag = null, dragging = false;
+  const px = e => e.clientX - c.getBoundingClientRect().left;
+  const part = x => { const [a, b] = cur(), da = Math.abs(x - X(a)), db = Math.abs(x - X(b)); return Math.min(da, db) < 11 ? (da < db || da === db && x < X(a) ? "a" : "b") : S.range[p.k] && x > X(a) && x < X(b) ? "move" : "new"; };
+  c.addEventListener("pointerdown", e => {
+    if (e.button) return; try { c.setPointerCapture(e.pointerId); } catch {}
+    const x = px(e); drag = { x, kind: part(x), from: cur(), moved: false }; dragging = true;
+  });
+  c.addEventListener("pointermove", e => {
+    const x = px(e), v = V(x);
+    if (!drag) { c.style.cursor = { a: "ew-resize", b: "ew-resize", move: "grab", new: "crosshair" }[part(x)]; return tell(Math.max(0, binOf(p, Math.max(p.min, Math.min(p.max, v))))); }
+    if (Math.abs(x - drag.x) > 3) drag.moved = true;
+    if (!drag.moved) return;
+    const [a, b] = drag.from, s = V(drag.x);
+    if (drag.kind === "a") set(Math.min(v, b), b); else if (drag.kind === "b") set(a, Math.max(v, a));
+    else if (drag.kind === "new") set(s, v);
+    else { const d = Math.max(p.min - a, Math.min(p.max - b, v - s)); set(a + d, b + d); }
+    say.textContent = `${num(cur()[0])} to ${num(cur()[1])}`; say.hidden = false; ends.hidden = true;
+  });
+  const end = e => {
+    if (!drag) return; const d = drag; drag = null; dragging = false;
+    if (!d.moved && e.type === "pointerup" && (d.kind === "new" || d.kind === "move")) { const v = V(d.x), w = (p.max - p.min) / 20; set(v - w, v + w); } // a click takes a tenth of the scale
+    tell(null);
+  };
+  c.addEventListener("pointerup", end); c.addEventListener("pointercancel", end);
+  c.addEventListener("pointerleave", () => { if (!drag) tell(null); });
+  c.addEventListener("dblclick", () => set(p.min, p.max));
+  rangeUI[p.k] = { refresh };
+}
+const refreshRanges = () => { if (filtersOpen() && isExplore()) PARAMS.forEach(p => rangeUI[p.k].refresh()); };
+
+// ---------- facets: first click includes, second leaves out, third clears
+function buildFacet(host, key, names) {
+  const ui = new Map(), totals = new Map(), no = key + "X";
+  G.forEach(g => { for (const t of g[key]) totals.set(t, (totals.get(t) || 0) + 1); });
+  for (const n of [...names].sort((a, b) => totals.get(b) - totals.get(a)).concat(UNTAGGED)) {
+    if (!totals.get(n)) continue;
+    const b = el("b"), row = el("button", { className: "tri" }, el("i"), el("span", { textContent: n }), b);
+    row.onclick = () => {
+      if (S[key].has(n)) { S[key].delete(n); S[no].add(n); } else if (S[no].has(n)) S[no].delete(n); else S[key].add(n);
+      applyFilters();
+    };
+    host.append(row);
+    ui.set(n, { b, row });
+  }
+  return ui;
+}
+function updateFacet(ui, counts, inc, exc, sum) {
+  for (const [n, { b, row }] of ui) {
+    const c = counts.get(n) || 0, st = inc.has(n) ? "in" : exc.has(n) ? "out" : "";
+    b.textContent = c.toLocaleString("en"); row.dataset.s = st;
+    row.setAttribute("aria-label", `${n}, ${c} genres${st === "in" ? ", included" : st === "out" ? ", left out" : ""}`);
+    row.classList.toggle("zero", !c && !st);
+  }
+  $(sum).textContent = [inc.size ? [...inc].join(" or ") : "", exc.size ? "not " + [...exc].join(", ") : ""].filter(Boolean).join(", ") || "any";
+}
+const famUI = buildFacet($("families"), "fam", DATA.families);
+const regUI = buildFacet($("regions"), "reg", DATA.regions);
+$("regionSearch").addEventListener("input", e => {
+  const t = e.target.value.toLowerCase();
+  for (const [n, { row }] of regUI) row.hidden = !n.toLowerCase().includes(t);
+});
+
+// ---------- chips
+function renderChips() {
+  const chips = [], add = (txt, off) => {
+    const b = el("button", { ariaLabel: "Remove filter " + txt }, txt, ic("x"));
+    b.addEventListener("click", () => { off(); applyFilters(); });
+    chips.push(b);
+  };
+  const rep = isWeird() ? WD.rep : isUnder() ? UD.rep : isWorld() ? GD.rep : [];
+  for (const s of rep) add(`Not like ${bySlug.get(s).genre}`, () => rep.delete(s));
+  if (S.q.trim()) add(`Search: ${S.q.trim()}`, () => { S.q = $("q").value = ""; });
+  if (isExplore()) {
+    if (S.artist) add(`Artist: ${S.artist.n}`, () => { S.artist = null; });
+    for (const p of PARAMS) if (S.range[p.k]) { const [a, b] = S.range[p.k]; add(`${p.name} ${num(a)} to ${num(b)}`, () => delete S.range[p.k]); }
+    const nm = (x, what) => x === UNTAGGED ? `no ${what}` : x;
+    for (const [key, what] of [["fam", "family"], ["reg", "region"]]) {
+      for (const f of S[key]) add(nm(f, what), () => S[key].delete(f));
+      for (const f of S[key + "X"]) add("Not " + nm(f, what), () => S[key + "X"].delete(f));
+    }
+  }
+  $("chips").replaceChildren(...chips);
+  $("clear").hidden = !isExplore() || !chips.length; $("fCount").hidden = !chips.length; $("fCount").textContent = chips.length;
+}
+function clearAll() {
+  if (isWeird()) return $("wReset").click();
+  if (isUnder()) return $("uReset").click();
+  if (isWorld()) return $("gReset").click();
+  S.q = $("q").value = ""; for (const s of ["fam", "reg", "famX", "regX"]) S[s].clear(); S.range = {}; S.artist = null;
+  applyFilters();
+}
+$("clear").onclick = $("clear2").onclick = clearAll;
+
+// ---------- colour ----------
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const css3 = c => `rgb(${c.map(Math.round)})`;
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const lum = c => c.map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+let cssCache = null;
+function getCSS() {
+  if (cssCache) return cssCache;
+  const s = getComputedStyle(document.documentElement), v = n => s.getPropertyValue(n).trim();
+  return cssCache = { dark: s.colorScheme.includes("dark"), ink: v("--ink"), ink2: v("--ink2"), grid: v("--grid"), base: v("--base"), rest: v("--rest"), panel: v("--panel0"), accent: accentNow };
+}
+// Original colours were chosen for white paper: nudge lightness until they clear the contrast wanted on this ground.
+function readable(hex, min = 3) {
+  const css = getCSS(), bg = rgb(css.base), to = css.dark ? [255, 255, 255] : [0, 0, 0]; let c = rgb(hex);
+  for (let i = 0; i < 40 && contrast(c, bg) < min; i++) c = mix(c, to, .06);
+  return c;
+}
+let colors = [], labelCol = [], accentNow = "rgb(255,122,92)", accentKey = "";
+const IDLE = { explore: ["#cf3a1e", "#ff7a5c"], weird: ["#c4124f", "#ff7fa6"], underground: ["#14693f", "#8fdca6"], world: ["#8a5200", "#f5b94e"] };
+// The interface wears the colour of the genre in hand.
+function setAccent() {
+  const css = getCSS(), g = S.sel || (playing && !isPaused() ? playing : null);
+  const c = g ? readable(g.color, 4.5) : rgb(IDLE[S.mode][+css.dark]);
+  const key = css3(c); if (key === accentKey) return;
+  accentKey = accentNow = css.accent = key;
+  const st = document.documentElement.style;
+  st.setProperty("--accent", key);
+  st.setProperty("--on", contrast(c, [255, 255, 255]) >= contrast(c, [20, 12, 22]) ? "#ffffff" : "#140c16");
+  refreshRanges();
+}
+const rampFor = dark => dark ? RAMP.slice().reverse() : RAMP;
+function recolor() {
+  const { dark, ink } = getCSS(), ac = isWeird() ? "original" : S.ac, inkC = rgb(ink);
+  if (ac === "original") {
+    const c3 = G.map(g => readable(g.color)); colors = c3.map(css3);
+    labelCol = c3.map(c => css3(mix(inkC, c, .42)));
+  } else {
+    const { p2, p98 } = stats[S.ac], ramp = rampFor(dark);
+    colors = G.map(g => css3(rgb(ramp[Math.max(0, Math.min(ramp.length - 1, Math.floor((g[S.ac] - p2) / (p98 - p2) * ramp.length)))])));
+    labelCol = colors.map(() => ink);
+  }
+  hazeDirty = true;
+  const L = $("legend");
+  if (ac === "original") {
+    L.replaceChildren(...[["#e24632", "Red: more energy"], ["#3f9b1f", "Green: more varied"], ["#3467e6", "Blue: more instrumental"]]
+      .map(([c, t]) => { const i = el("i"); i.style.background = css3(readable(c)); return el("span", {}, i, t); }));
+  } else {
+    const { p2, p98 } = stats[S.ac], i = el("i", { className: "ramp" });
+    i.style.background = `linear-gradient(90deg, ${rampFor(dark).join(",")})`;
+    L.replaceChildren(el("span", {}, `${DIM[S.ac].lo} (${Math.round(p2)} or less)`, i, `${DIM[S.ac].hi} (${Math.round(p98)} or more)`));
+  }
+}
+
+// ---------- fingerprint: five petals, one per sound score ----------
+function petalPath(len, w) { return `M0 0C${-w} ${-len * .35} ${-w} ${-len * .95} 0 ${-len}C${w} ${-len * .95} ${w} ${-len * .35} 0 0Z`; }
+function petals(svg, vals, col, R = 48) {
+  svg.replaceChildren(...vals.map((v, i) => {
+    const len = R * (.2 + .8 * v / 100);
+    const p = sv("path", { d: petalPath(len, R * .2 + len * .16), transform: `rotate(${i * 72})`, "fill-opacity": .78 });
+    p.style.fill = Array.isArray(col) ? col[i] : col; return p;
+  }));
+  return svg;
+}
+const glyph = (g, col) => petals(sv("svg", { viewBox: "-50 -50 100 100", class: "petal", "aria-hidden": "true" }), SOUND.map(d => g[d]), col);
+function bigPrint(g) {
+  const s = sv("svg", { viewBox: "0 0 320 252", class: "print", role: "img", "aria-label": SOUND.map(d => `${DIM[d].name} ${Math.round(g[d])}`).join(", ") + ", out of 100" });
+  const c = sv("g", { transform: "translate(160 132)" });
+  for (const f of [.5, 1]) { const r = sv("circle", { r: 82 * (.2 + .8 * f), fill: "none", "stroke-width": 1 }); r.style.stroke = "var(--rest)"; c.append(r); }
+  const pg = sv("g"); petals(pg, SOUND.map(d => g[d]), "var(--accent)", 82); c.append(pg); s.append(c);
+  // name and value beside each petal's tip
+  [[160, 16, "middle", 0], [252, 92, "start", 1], [226, 214, "start", 2], [94, 214, "end", 3], [68, 92, "end", 4]].forEach(([x, y, a, i]) => {
+    const name = { dynamics: "Varied", instrumental: "Instrum." }[SOUND[i]] || DIM[SOUND[i]].name;
+    if (!i) { const t = sv("text", { x, y, "text-anchor": a }); t.append(sv("tspan", {}, name + " "), sv("tspan", { class: "v" }, Math.round(g[SOUND[i]]))); s.append(t); return; }
+    s.append(sv("text", { x, y, "text-anchor": a }, name), sv("text", { x, y: y + 18, "text-anchor": a, class: "v" }, Math.round(g[SOUND[i]])));
+  });
+  return s;
+}
+const setIc = (id, n) => $(id).setAttribute("href", "#i-" + n);
+
+// ---------- map ----------
+const FONT = 'Bahnschrift, "DIN Alternate", "Avenir Next", "Segoe UI", system-ui, sans-serif';
+const cv = $("map"), ctx = cv.getContext("2d"), fx = $("fx"), fc = fx.getContext("2d");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const still = () => calm.matches || document.hidden;
+let W = 0, H = 0, k = 1, tx = 0, ty = 0, hover = null, posX = new Float32Array(N), posY = new Float32Array(N);
+const PAD = { l: 44, r: 90, t: 130, b: 150 };
+const wide = () => innerWidth > 900;
+const filtersOpen = () => document.body.dataset.filters === "open";
+function padTarget() {
+  const big = wide(), side = $("filters").offsetWidth;
+  const l = big && filtersOpen() ? side + 72 : big ? 64 : 34, shift = big && !$("detail").hidden && innerWidth - l - 484 > 420;
+  return { l, r: shift ? 484 : big ? 108 : 70, t: big ? 138 : 190, b: big ? 168 : innerWidth < 560 ? 178 : 150 };
+}
+// part of the window not covered by panels
+function openArea() {
+  const big = wide(), v = { l: 20, r: W - 76, t: big ? 116 : 180, b: H - (big ? 112 : 96) };
+  if (big && filtersOpen()) v.l = $("filters").offsetWidth + 32;
+  if (!$("detail").hidden) { if (big) v.r = W - 460; else v.b = $("detail").getBoundingClientRect().top - 10; }
+  return v;
+}
+const bx = x => PAD.l + x / 100 * (W - PAD.l - PAD.r), by = y => PAD.t + (1 - y / 100) * (H - PAD.t - PAD.b);
+const sx = x => bx(x) * k + tx, sy = y => by(y) * k + ty;
+const ux = px => ((px - tx) / k - PAD.l) / (W - PAD.l - PAD.r) * 100, uy = py => (1 - ((py - ty) / k - PAD.t) / (H - PAD.t - PAD.b)) * 100;
+const radius = g => isWeird() ? (match[g.i] ? 4.5 : 1.5) * Math.min(2.2, Math.sqrt(k)) : Math.min(13, ((isUnder() || isWorld()) && match[g.i] ? 4 : 1.7 + Math.sqrt(g.size - 100) * .9) * Math.min(2.2, Math.sqrt(k)) * (wide() ? 1 : .8));
+const widths = new Map();
+function textW(g, f) {
+  const key = g.i + "|" + f; let w = widths.get(key);
+  if (w == null) { ctx.font = `400 ${f}px ${FONT}`; widths.set(key, w = ctx.measureText(g.genre).width); }
+  return w;
+}
+function setPositions() { for (let i = 0; i < N; i++) { posX[i] = tX(i); posY[i] = tY(i); } hazeDirty = true; }
+const ease = t => 1 - (1 - t) ** 3;
+function tween(ms, step) { // returns a canceller
+  let id = 0; const t0 = performance.now();
+  (function f(now) { const t = Math.min(1, Math.max(0, (now - t0) / ms)); id = t < 1 ? requestAnimationFrame(f) : 0; step(ease(t), t >= 1); })(t0);
+  return () => cancelAnimationFrame(id);
+}
+let anim = 0, stopAnim = () => {};
+function haltAnim() { stopAnim(); anim = 0; }
+function animateTo() {
+  haltAnim();
+  if (still()) { setPositions(); draw(); return; }
+  const x0 = posX.slice(), y0 = posY.slice(); anim = 1;
+  stopAnim = tween(700, (e, end) => {
+    for (let i = 0; i < N; i++) { posX[i] = x0[i] + (tX(i) - x0[i]) * e; posY[i] = y0[i] + (tY(i) - y0[i]) * e; }
+    if (end) anim = 0; hazeDirty = true; paint();
+  });
+}
+let stopPad = () => {};
+function layout(animate) {
+  stopPad();
+  const a = { ...PAD }, b = padTarget();
+  const go = e => { for (const n in b) PAD[n] = a[n] + (b[n] - a[n]) * e; hazeDirty = true; chromeDirty = true; paint(); };
+  if (!animate || still()) go(1); else stopPad = tween(320, go);
+}
+let raf = 0, hazeDirty = true, chromeDirty = true, chrome = [];
+function draw() { if (S.view === "map") { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); } }
+
+// a soft cloud of the results' own colours, drawn small and stretched
+const hz = document.createElement("canvas"), hc = hz.getContext("2d"), puffs = new Map();
+function puff(col) {
+  const c = col.match(/\d+/g).map(v => Math.round(v / 51) * 51), key = c.join(); let p = puffs.get(key);
+  if (!p) {
+    p = document.createElement("canvas"); p.width = p.height = 48; const q = p.getContext("2d"), gr = q.createRadialGradient(24, 24, 0, 24, 24, 24);
+    gr.addColorStop(0, `rgba(${key},1)`); gr.addColorStop(.4, `rgba(${key},.45)`); gr.addColorStop(1, `rgba(${key},0)`);
+    q.fillStyle = gr; q.fillRect(0, 0, 48, 48); puffs.set(key, p);
+  }
+  return p;
+}
+function buildHaze() {
+  hazeDirty = false;
+  const s = Math.min(1, 420 / W); hz.width = Math.ceil(W * s); hz.height = Math.ceil(H * s);
+  const n = Math.max(1, results.length), d = n > 2000 ? 34 : n > 400 ? 46 : 60;
+  hc.globalAlpha = Math.min(.4, .035 + 2.6 / Math.sqrt(n));
+  for (const g of results) hc.drawImage(puff(colors[g.i]), bx(posX[g.i]) * s - d / 2, by(posY[g.i]) * s - d / 2, d, d);
+}
+function readChrome() {
+  chromeDirty = false;
+  chrome = ["topbar", "filters", "detail", "dock", "rail", "legend", "count", "chips"].map(id => $(id).getBoundingClientRect()).filter(r => r.width && r.left < W && r.right > 0).map(r => [r.left - 6, r.top - 6, r.right + 6, r.bottom + 6]);
+}
+function paint() {
+  if (!W || !H || S.view !== "map") return;
+  const css = getCSS(), r = devicePixelRatio || 1;
+  if (hazeDirty) buildHaze();
+  if (chromeDirty) readChrome();
+  ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, W, H);
+  if ("fontStretch" in ctx) ctx.fontStretch = "semi-condensed";
+  ctx.globalAlpha = (css.dark ? .62 : .42) * Math.max(.3, 1 - Math.log2(k) * .16); ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(hz, tx, ty, W * k, H * k); ctx.globalAlpha = 1;
+  if (isWeird()) paintRings(css);
+  const inView = [];
+  if (S.fade && results.length < N) {
+    ctx.fillStyle = css.rest; ctx.beginPath();
+    for (let i = N - 1; i >= 0; i--) if (!match[i] && !(isWeird() && gone[i])) {
+      const X = sx(posX[i]), Y = sy(posY[i]);
+      if (X < -10 || Y < -10 || X > W + 10 || Y > H + 10) continue;
+      const R = Math.max(1.1, radius(G[i]) * .5); ctx.moveTo(X + R, Y); ctx.arc(X, Y, R, 0, 7);
+    }
+    ctx.fill();
+  }
+  ctx.strokeStyle = css.base; ctx.lineWidth = 1.25;
+  for (let i = N - 1; i >= 0; i--) if (match[i]) {
+    const X = sx(posX[i]), Y = sy(posY[i]);
+    if (X < -14 || Y < -14 || X > W + 14 || Y > H + 14) continue;
+    const R = radius(G[i]);
+    ctx.fillStyle = colors[i]; ctx.beginPath(); ctx.arc(X, Y, R, 0, 7); ctx.fill();
+    if (R > 3) ctx.stroke();
+    inView.push(i);
+  }
+  paintLabels(css, inView);
+  paintWords(css);
+  paintFx();
+}
+function paintLabels(css, inView) { // most popular (or weirdest) first, skipping collisions
+  const cell = 60, grid = new Map(), placed = [];
+  const each = (b, fn) => {
+    for (let gx = Math.floor(b[0] / cell); gx <= Math.floor(b[2] / cell); gx++)
+      for (let gy = Math.floor(b[1] / cell); gy <= Math.floor(b[3] / cell); gy++) if (fn(gx * 4096 + gy)) return true;
+    return false;
+  };
+  const clash = b => each(b, key => (grid.get(key) || []).some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]));
+  const put = b => { each(b, key => { (grid.get(key) || grid.set(key, []).get(key)).push(b); }); };
+  const order = [];
+  for (let n = inView.length - 1; n >= 0; n--) if (G[inView[n]] !== S.sel && !kinSet.has(G[inView[n]])) order.push(inView[n]);
+  if (!isExplore()) { const key = isWeird() ? "score" : isUnder() ? "uscore" : "popularity"; order.sort((a, b) => G[b][key] - G[a][key]); }
+  order.unshift(...kin.filter(g => match[g.i]).map(g => g.i));
+  const cap = Math.max(24, W * H / 9000);
+  chrome.forEach(put);
+  if (S.sel) { // room for the selected name
+    const X = sx(posX[S.sel.i]), Y = sy(posY[S.sel.i]), w = textW(S.sel, 15) + 56; put([X - 14, Y - 18, X + w, Y + 18]);
+  }
+  for (const i of order) {
+    if (placed.length > cap) break;
+    const g = G[i], f = !isExplore() ? 13 : Math.min(19, Math.round(12 + (g.size - 100) / 8)), R = radius(g), w = textW(g, f), X = sx(posX[i]), Y = sy(posY[i]);
+    if (X < 0 || Y < 0 || X > W || Y > H) continue;
+    const left = X + R + 5 + w > W - 6, x0 = left ? X - R - 5 - w : X + R + 5;
+    const b = [x0 - 6, Y - f * .62 - 2, x0 + w + 6, Y + f * .62 + 2];
+    if (clash(b)) continue;
+    put(b); placed.push([g, x0, Y, f]);
+  }
+  ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.lineJoin = "round";
+  for (const [g, x0, Y, f] of placed.reverse()) {
+    ctx.font = `400 ${f}px ${FONT}`;
+    ctx.globalAlpha = .8; ctx.strokeStyle = css.base; ctx.lineWidth = 3.5; ctx.strokeText(g.genre, x0, Y); ctx.globalAlpha = 1;
+    ctx.fillStyle = labelCol[g.i]; ctx.fillText(g.genre, x0, Y);
+  }
+}
+function word(t, x, y, rot, css) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `600 15px ${FONT}`; ctx.lineJoin = "round";
+  ctx.strokeStyle = css.base; ctx.lineWidth = 5; ctx.strokeText(t, 0, 0); ctx.fillStyle = css.ink2; ctx.fillText(t, 0, 0); ctx.restore();
+}
+function paintWords(css) { // the axes: four words at the edges
+  const A = isWeird() ? DIM.bouncy : DIM[S.ax], B = isWeird() ? DIM.electric : DIM[S.ay], mx = (PAD.l + W - PAD.r) / 2, my = (PAD.t + H - PAD.b) / 2;
+  word(B.hi + " ↑", mx, PAD.t - 24, 0, css); word(B.lo + " ↓", mx, H - PAD.b + 26, 0, css);
+  word("↑ " + A.lo, PAD.l - 24, my, -Math.PI / 2, css); if (!(wide() && !$("detail").hidden && PAD.r < 460)) word("↑ " + A.hi, W - PAD.r + 24, my, Math.PI / 2, css);
+}
+function paintRings(css) {
+  const X = sx(50), Y = sy(50), rx = sx(100) - sx(50), ry = sy(50) - sy(100);
+  const ring = (f, col, dash, w) => { ctx.beginPath(); ctx.setLineDash(dash); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.ellipse(X, Y, rx * f, ry * f, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); };
+  for (const f of [.25, .5, .75, 1]) ring(f, css.grid, [], 1);
+  if (WD.ring) ring(WD.ring / 50, css.accent, [2, 7], 2);
+  ctx.font = `600 15px ${FONT}`; ctx.fillStyle = css.ink2; ctx.textBaseline = "middle"; ctx.textAlign = "center"; ctx.fillText("Normal", X, Y);
+}
+
+// ---- moving layer: lines to the nearest genres, the sound ring, the names in hand
+function tag(g, X, Y, R) {
+  fc.font = `600 15px ${FONT}`; const w = fc.measureText(g.genre).width + 24, c = rgb(g.color), x0 = X + R + 10 + w > areaNow.r + (wide() ? 60 : 6) ? X - R - 10 - w : X + R + 10;
+  fc.fillStyle = css3(readable(g.color, 3)); fc.beginPath(); fc.roundRect(x0, Y - 15, w, 30, 15); fc.fill();
+  const bg = readable(g.color, 3); fc.fillStyle = contrast(bg, [255, 255, 255]) >= contrast(bg, [20, 12, 22]) ? "#fff" : "#140c16";
+  fc.textAlign = "left"; fc.textBaseline = "middle"; fc.fillText(g.genre, x0 + 12, Y + 1);
+}
+let areaNow = { r: 0 };
+function paintFx() {
+  const r = devicePixelRatio || 1; fc.setTransform(r, 0, 0, r, 0, 0); fc.clearRect(0, 0, W, H);
+  if (!W) return;
+  areaNow = { r: wide() && !$("detail").hidden ? W - 460 : W - 76 };
+  const css = getCSS(), g = S.sel;
+  if (g) {
+    const X = sx(posX[g.i]), Y = sy(posY[g.i]);
+    fc.strokeStyle = css.accent; fc.lineWidth = 1.5;
+    for (const o of kin) if (!(isWeird() && gone[o.i])) {
+      const x = sx(posX[o.i]), y = sy(posY[o.i]);
+      fc.globalAlpha = .55; fc.beginPath(); fc.moveTo(X, Y); fc.lineTo(x, y); fc.stroke(); fc.globalAlpha = 1;
+      fc.beginPath(); fc.arc(x, y, radius(o) + 3, 0, 7); fc.stroke();
+    }
+  }
+  const p = playing && !isPaused() ? playing : null;
+  if (p && an && !full && !calm.matches) {
+    const X = sx(posX[p.i]), Y = sy(posY[p.i]), R = radius(p) + 7, n = 56;
+    fc.strokeStyle = css3(readable(p.color, 3)); fc.lineWidth = 2.5; fc.lineCap = "round"; fc.beginPath();
+    for (let i = 0; i < n; i++) { // mirrored, low notes at the top
+      const m = i < n / 2 ? i : n - 1 - i, v = (freq[Math.floor(2 + m * m * .28)] || 0) / 255, a = i / n * Math.PI * 2 - Math.PI / 2 + Math.PI / n, L = 1 + v * v * 30;
+      fc.moveTo(X + Math.cos(a) * R, Y + Math.sin(a) * R); fc.lineTo(X + Math.cos(a) * (R + L), Y + Math.sin(a) * (R + L));
+    }
+    fc.stroke(); fc.lineCap = "butt";
+  }
+  for (const o of new Set([playing && !isPaused() ? playing : null, S.sel, hover])) if (o && !(isWeird() && gone[o.i] && o !== S.sel)) {
+    const X = sx(posX[o.i]), Y = sy(posY[o.i]), R = radius(o);
+    fc.fillStyle = css3(readable(o.color, 3)); fc.beginPath(); fc.arc(X, Y, R + 1.5, 0, 7); fc.fill();
+    fc.strokeStyle = css.ink; fc.lineWidth = 2; fc.beginPath(); fc.arc(X, Y, R + 3.5, 0, 7); fc.stroke();
+    if (o === S.sel || o === hover) tag(o, X, Y, R + (p === o && an && !full ? 30 : 0));
+  }
+}
+function resize() {
+  const b = $("mapWrap").getBoundingClientRect();
+  if (!b.width) return;
+  const cx = W ? ux(W / 2) : 50, cy = H ? uy(H / 2) : 50, first = !W;
+  W = b.width; H = b.height;
+  const r = devicePixelRatio || 1; for (const c of [cv, fx]) { c.width = Math.round(W * r); c.height = Math.round(H * r); }
+  stopPad(); Object.assign(PAD, padTarget()); hazeDirty = chromeDirty = true;
+  if (k === 1 || first) tx = ty = 0; else { tx = W / 2 - bx(cx) * k; ty = H / 2 - by(cy) * k; }
+  paint(); refreshRanges(); sizeWave();
+}
+new ResizeObserver(() => { resize(); if (S.view === "list") { buildHead(); renderList(); } }).observe($("stage"));
+
+let stopCam = () => {};
+const hold = (nk, x, y) => nk === 1 && Math.abs(x) < 1 && Math.abs(y) < 1 ? [0, 0] : [Math.max(W * (.4 - nk), Math.min(W * .6, x)), Math.max(H * (.4 - nk), Math.min(H * .6, y))];
+function clamp() { [tx, ty] = hold(k, tx, ty); }
+function fly(nk, nx, ny, ms = 560) {
+  stopCam(); [nx, ny] = hold(nk, nx, ny);
+  if (still()) { k = nk; tx = nx; ty = ny; return draw(); }
+  const k0 = k, cx = W / 2, cy = H / 2, ax = (cx - tx) / k0, ay = (cy - ty) / k0, zx = (cx - nx) / nk, zy = (cy - ny) / nk;
+  stopCam = tween(ms, (e, end) => {
+    k = k0 * (nk / k0) ** e;
+    const s = Math.abs(nk - k0) < 1e-3 ? e : (1 / k0 - 1 / k) / (1 / k0 - 1 / nk);
+    tx = cx - (ax + (zx - ax) * s) * k; ty = cy - (ay + (zy - ay) * s) * k;
+    if (end) { k = nk; tx = nx; ty = ny; }
+    paint();
+  });
+}
+function zoomTo(px, py, f) { const nk = Math.max(1, Math.min(60, k * f)); return nk === 1 ? [1, 0, 0] : [nk, px - (px - tx) * nk / k, py - (py - ty) * nk / k]; }
+function zoomAt(px, py, f) { stopCam(); [k, tx, ty] = zoomTo(px, py, f); clamp(); draw(); }
+function fit() {
+  if (!results.length || results.length === N || isWeird() && results.length > 100) return fly(1, 0, 0);
+  let a = 1e9, b = -1e9, c = 1e9, d = -1e9; const v = openArea();
+  for (const g of results) { const x = bx(tX(g.i)), y = by(tY(g.i)); a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); }
+  const nk = Math.max(1, Math.min(20, (v.r - v.l - 170) / Math.max(b - a, 1), (v.b - v.t - 90) / Math.max(d - c, 1)));
+  fly(nk, (v.l + v.r - 80) / 2 - (a + b) / 2 * nk, (v.t + v.b) / 2 - (c + d) / 2 * nk);
+}
+function centre(g) { // only moves when the genre is off screen or under a panel
+  if (S.view !== "map") return;
+  const now = { ...PAD }; Object.assign(PAD, padTarget()); // a panel may still be sliding in
+  const X = sx(tX(g.i)), Y = sy(tY(g.i)), v = openArea(), px = bx(tX(g.i)), py = by(tY(g.i)); Object.assign(PAD, now);
+  if (X > v.l + 30 && X < v.r - 30 && Y > v.t + 10 && Y < v.b - 20) return draw();
+  const nk = Math.max(k, 1.6);
+  fly(nk, (v.l + v.r) / 2 - px * nk, (v.t + v.b) / 2 - py * nk);
+}
+$("zIn").onclick = () => fly(...zoomTo(W / 2, H / 2, 1.8), 300);
+$("zOut").onclick = () => fly(...zoomTo(W / 2, H / 2, 1 / 1.8), 300);
+$("zFit").onclick = fit;
+let boxMode = false;
+$("boxBtn").onclick = () => setBox(!boxMode);
+function setBox(v) { boxMode = v; $("boxBtn").setAttribute("aria-pressed", v); cv.classList.toggle("boxing", v); }
+
+function nearest(px, py, reach) {
+  let best = null, bd = reach * reach;
+  for (let i = 0; i < N; i++) if (match[i]) {
+    const dx = sx(posX[i]) - px, dy = sy(posY[i]) - py, d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; best = G[i]; }
+  }
+  return best;
+}
+const at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+function setHover(g, px, py) {
+  const tip = $("tip");
+  if (g !== hover) {
+    hover = g; cv.classList.toggle("hit", !!g); paintFx();
+    if (g) tip.replaceChildren(el("strong", { textContent: g.track }), el("div", { textContent: g.artist }),
+      isUnder() ? el("div", { textContent: `Underground score ${Math.round(g.uscore)}. ${underReasons(g)[0]}` }) : isWorld() && g.world ? el("div", { textContent: `${g.kind}. ${g.places.join(", ")}.` }) : isWeird() ? el("div", { textContent: `Weirdness ${Math.round(g.score)}. ${reasons(g)[0]}` }) : el("div", { textContent: [...new Set([S.ax, S.ay].concat(S.ac === "original" ? [] : S.ac))].map(d => `${DIM[d].name} ${Math.round(g[d])}`).join(", ") }));
+  }
+  tip.hidden = !g;
+  if (g) {
+    const w = tip.offsetWidth, h = tip.offsetHeight, top = py + 30;
+    tip.style.left = Math.max(4, px + 18 + w > W ? px - w - 14 : px + 18) + "px";
+    tip.style.top = Math.max(4, top + h > H - 110 ? py - h - 26 : top) + "px";
+  }
+}
+const pts = new Map(); let down = null, pinch = 0;
+cv.addEventListener("pointerdown", e => {
+  if (e.button) return;
+  stopCam(); closeAxes();
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  const p = at(e); pts.set(e.pointerId, p);
+  if (pts.size === 1) down = { p, tx, ty, moved: false, box: isExplore() && (boxMode || e.shiftKey) };
+  else { pinch = dist(); if (down) down.moved = true; }
+});
+const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+cv.addEventListener("pointermove", e => {
+  const p = at(e);
+  if (!pts.has(e.pointerId)) return setHover(nearest(p[0], p[1], 16), ...p);
+  pts.set(e.pointerId, p);
+  if (pts.size === 2) {
+    const d = dist(), [a, b] = [...pts.values()];
+    if (pinch) zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / pinch);
+    pinch = d; return;
+  }
+  if (!down) return;
+  if (Math.hypot(p[0] - down.p[0], p[1] - down.p[1]) > 4) down.moved = true;
+  if (!down.moved) return;
+  setHover(null);
+  if (down.box) {
+    const b = $("box"); b.hidden = false;
+    b.style.left = Math.min(p[0], down.p[0]) + "px"; b.style.top = Math.min(p[1], down.p[1]) + "px";
+    b.style.width = Math.abs(p[0] - down.p[0]) + "px"; b.style.height = Math.abs(p[1] - down.p[1]) + "px";
+  } else { cv.classList.add("drag"); tx = down.tx + p[0] - down.p[0]; ty = down.ty + p[1] - down.p[1]; clamp(); draw(); }
+});
+function up(e) {
+  if (!pts.delete(e.pointerId)) return;
+  pinch = 0;
+  if (pts.size) { down = null; return; }
+  const p = at(e), d = down; down = null; cv.classList.remove("drag"); $("box").hidden = true;
+  if (!d || e.type === "pointercancel") return;
+  if (!d.moved) {
+    const g = nearest(p[0], p[1], e.pointerType === "touch" ? 26 : 16);
+    if (!wide() && filtersOpen()) setFilters(false);
+    if (g) { setHover(null); select(g, true); centre(g); } else if (S.sel) select(null);
+    return;
+  }
+  if (d.box) {
+    const c = v => Math.max(0, Math.min(100, v)), x = [c(ux(d.p[0])), c(ux(p[0]))].sort((a, b) => a - b), y = [c(uy(d.p[1])), c(uy(p[1]))].sort((a, b) => a - b);
+    const round = ([a, b]) => [Math.floor(a), Math.ceil(b)];
+    for (const [ax, v] of [[S.ax, round(x)], [S.ay, round(y)]]) if (ax === "popularity") S.range.rank = popToRank(v); else S.range[ax] = v;
+    setBox(false); applyFilters();
+  }
+}
+cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+cv.addEventListener("pointerleave", () => setHover(null));
+cv.addEventListener("wheel", e => { e.preventDefault(); const p = at(e); zoomAt(p[0], p[1], Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016))); }, { passive: false });
+cv.addEventListener("keydown", e => {
+  const mv = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
+  if (mv) { stopCam(); tx += mv[0]; ty += mv[1]; clamp(); draw(); e.preventDefault(); }
+  else if (e.key === "+" || e.key === "=") zoomAt(W / 2, H / 2, 1.4);
+  else if (e.key === "-") zoomAt(W / 2, H / 2, 1 / 1.4);
+});
+
+// ---------- audio ----------
+const audio = new Audio(); audio.preload = "none"; audio.crossOrigin = "anonymous";
+let playing = null, failed = null, scanning = false, scanList = [], scanAt = 0, back = [], actx = null, an = null, freq = null, wav = null;
+const BARS = 84, peaks = new Float32Array(BARS);
+try { const v = localStorage.getItem("en-vol"); audio.volume = v === null ? .8 : Math.min(1, Math.max(0, +v || 0)); } catch { audio.volume = .8; }
+$("vol").value = audio.volume * 100;
+$("vol").oninput = e => { audio.volume = e.target.value / 100; SP.volume(audio.volume); try { localStorage.setItem("en-vol", audio.volume); } catch {} };
+function wake() { // lets the page see the sound; playback works without it
+  try {
+    if (!actx) {
+      actx = new AudioContext(); const a = actx.createAnalyser(); a.fftSize = 1024; a.smoothingTimeConstant = .78;
+      actx.createMediaElementSource(audio).connect(a); a.connect(actx.destination);
+      freq = new Uint8Array(a.frequencyBinCount); wav = new Uint8Array(a.fftSize); an = a;
+    }
+    if (actx.state === "suspended") actx.resume();
+  } catch {}
+}
+// ---------- songs: each genre's example, then the songs Every Noise lists for it (data/songs, loaded as needed)
+const SHARDS = 64; // scripts/build_songs.py uses the same number
+function loadSongs(g) {
+  return g.songsLoading ||= new Promise(done => {
+    const k = g.i % SHARDS, first = { track: g.track, artist: g.artist, track_id: g.track_id, preview: g.preview, url: "", page: "", via: "" };
+    const fill = () => {
+      const rows = ((window.EN_SONGS || {})[k] || {})[g.slug] || [];
+      g.songs = [first, ...rows.filter(r => r[1] !== first.track_id).map(([preview, track_id, artist, track, key]) => ({ track, artist, track_id: track_id || "want:" + artist, preview, url: "", page: "", via: "", key: !!key, want: !track_id }))];
+      g.keys = rows.filter(r => r[4]).map(r => r[2]); { const had = new Set(g.keys.map(Apple.norm)); g.others = rows.filter(r => !r[4] && !had.has(Apple.norm(r[2])) && had.add(Apple.norm(r[2]))).map(r => r[2]); } g.at = 0; done(g.songs);
+    };
+    if ((window.EN_SONGS || {})[k]) return fill();
+    const sc = el("script", { src: `data/songs/${k}.js` });
+    sc.onload = fill; sc.onerror = () => { sc.remove(); fill(); }; document.head.append(sc);
+  });
+}
+// a genre carries its current song in track, artist, track_id and preview, so everything that shows or saves a song follows along
+function setSong(g, n) { if (!g.songs || !g.songs[n]) return; g.at = n; const { key, want, ...song } = g.songs[n]; Object.assign(g, { url: "", page: "", via: "" }, song); if (g === S.sel) showSong(g); }
+
+// ---------- what makes the sound: a 30-second preview, or the whole song through Spotify
+const SP = SpotifyLink.player;
+let full = false, misses = 0, turn = 0, keep = true;
+try { keep = localStorage.getItem("en-keep") !== "0"; } catch {}
+const isPaused = () => full ? SP.paused() : audio.paused, pos = () => full ? SP.pos() : audio.currentTime, dur = () => (full ? SP.dur() : audio.duration) || 0;
+const pauseAll = () => full ? SP.pause() : audio.pause();
+function clip(g) {
+  full = false; SP.pause();
+  if (!g.preview && !g.url) return missed(g, g.track_id);
+  audio.src = g.url || "https://p.scdn.co/mp3-preview/" + g.preview; playClip(g);
+}
+function playClip(g) {
+  const id = g.track_id;
+  audio.play().catch(err => {
+    if (err.name === "AbortError" || playing !== g || g.track_id !== id || full) return;
+    if (err.name === "NotAllowedError") { failed = "blocked"; return syncPlay(); }
+    missed(g, id);
+  });
+}
+function missed(g, id) { // this song can't be heard: say so, and move on if something is meant to follow
+  failed = g; syncPlay();
+  const t = turn;
+  if ((scanning || keep) && ++misses < 8) setTimeout(() => { if (t === turn && playing === g && g.track_id === id) scanning ? scanNext() : nextSong(true); }, 600);
+}
+function start(g) { // from the top of the genre's current song
+  const id = g.track_id; turn++; failed = null; peaks.fill(0); g.played = (g.played || new Set()).add(id); loadSongs(g);
+  if (g.url || !SP.on()) return clip(g);
+  full = true; audio.pause();
+  SP.start(id).catch(e => {
+    if (playing !== g || g.track_id !== id || !full) return;
+    if (e.message) SpotifyLink.toast(e.message, true);
+    clip(g); syncPlay();
+  });
+}
+function play(g, goingBack) {
+  if (playing === g && !isPaused()) { pauseAll(); return; }
+  wake(); SP.wake();
+  if (playing !== g) {
+    if (playing && !goingBack) remember();
+    playing = g; misses = 0; start(g);
+  } else if (failed && failed !== "blocked") start(g);
+  else if (full) SP.resume(); else playClip(g);
+  syncPlay();
+}
+const remember = () => { back.push([playing, playing.track_id]); if (back.length > 200) back.shift(); };
+// ---------- songs by a given artist: Spotify when it plays here, else Apple's previews
+async function songsBy(artist) {
+  if (SP.on()) { const s = await SP.byArtist(artist); if (s.length) return s; }
+  return Apple.songs(artist);
+}
+async function addSongs(g, artist, most, at) { // puts up to `most` new songs by the artist into the list; returns the first one's place
+  const found = (await songsBy(artist)).filter(x => !g.songs.some(o => o.track_id === x.track_id || Apple.norm(o.track) === Apple.norm(x.track) && Apple.norm(o.artist) === Apple.norm(x.artist))).slice(0, most).map(x => ({ key: true, ...x }));
+  const now = g.track_id; g.songs.splice(at, 0, ...found); g.at = Math.max(0, g.songs.findIndex(o => o.track_id === now));
+  return found.length ? at : -1;
+}
+async function playAt(g, n) { // a row may still need its song found
+  const s = g.songs[n]; if (!s.want) return playSong(g, n);
+  wake(); SP.wake();
+  const t = ++turn; SpotifyLink.toast(`Finding a song by ${s.artist}…`);
+  const k = await fillRow(g, s); if (t !== turn) return;
+  if (k < 0) return SpotifyLink.toast(k === -2 ? "Couldn't reach the song search. Try again in a moment." : `No playable song found for ${s.artist}.`, true);
+  playSong(g, k); showSongs(g);
+}
+async function fillRow(g, s) { // -1: nothing exists, so the row goes; -2: couldn't ask
+  let k; try { k = await addSongs(g, s.artist, 2, g.songs.indexOf(s)); } catch { return -2; }
+  const i = g.songs.indexOf(s); if (i < 0) return -1;
+  g.songs.splice(i, 1); g.at = Math.max(0, g.songs.findIndex(o => o.track_id === g.track_id));
+  if (k < 0) { (g.none = g.none || new Set()).add(s.artist); if (g === S.sel) { showSongs(g); showKey(g); } }
+  return k;
+}
+async function playArtist(g, artist) {
+  wake(); SP.wake();
+  const t = ++turn, me = Apple.norm(artist); await loadSongs(g);
+  const mine = () => g.songs.map((x, n) => [x, n]).filter(([x]) => !x.want && x.artist && (Apple.norm(x.artist) === me || x.by === me)), want = g.songs.find(x => x.want && Apple.norm(x.artist) === me);
+  SpotifyLink.toast(`Finding songs by ${artist}…`);
+  g.more = g.more || new Set();
+  if (!g.more.has(me)) {
+    g.more.add(me);
+    const at = want ? g.songs.indexOf(want) : mine().length ? mine()[mine().length - 1][1] + 1 : (g.at || 0) + 1;
+    try { await addSongs(g, artist, 4, at); for (const x of g.songs.slice(at, at + 4)) if (x.key && !x.want && x.track_id !== g.track_id && Apple.norm(x.artist).includes(me)) x.by = me; if (want && g.songs.includes(want)) g.songs.splice(g.songs.indexOf(want), 1); } catch { g.more.delete(me); }
+    g.at = Math.max(0, g.songs.findIndex(o => o.track_id === g.track_id));
+  }
+  if (t !== turn) return;
+  const own = mine(), next = own.find(([x]) => !(g.played && g.played.has(x.track_id)) && (x.preview || x.url || SP.on())) || own.find(([x]) => x.preview || x.url || SP.on());
+  if (!next) { if (g.more.has(me)) (g.none = g.none || new Set()).add(artist); if (g === S.sel) { showSongs(g); showKey(g); } return SpotifyLink.toast(g.more.has(me) ? `No playable song found for ${artist}.` : "Couldn't reach the song search. Try again in a moment.", true); }
+  playSong(g, next[1]); showSongs(g); showKey(g);
+}
+function playSong(g, n, goingBack) {
+  wake(); SP.wake();
+  if (scanning) setScan(false);
+  if (playing && !goingBack) remember();
+  setSong(g, n); playing = g; start(g); syncPlay();
+}
+async function nextSong(auto) { // another song of the same genre
+  const g = dockG(); if (!g) return surprise();
+  if (scanning) setScan(false);
+  const t = ++turn, list = await loadSongs(g);
+  if (t !== turn) return;
+  const can = s => s.want || SP.on() && !s.url || s.preview || s.url, fresh = ready => { for (let k = 1; k < list.length; k++) { const n = (g.at + k) % list.length; if (can(list[n]) && !(ready && list[n].want) && !(g.played && g.played.has(list[n].track_id))) return n; } return -1; };
+  let n = fresh();
+  if (n < 0 && SP.on()) { // all heard: ask Spotify for other songs by the same artists
+    for (const s of await SP.more(g, list)) list.push(s);
+    if (t !== turn) return;
+    n = fresh(); if (g === S.sel) showSongs(g);
+  }
+  if (n < 0) { // then free releases tagged with the genre
+    await freeSongs(g);
+    if (t !== turn) return;
+    n = fresh(); if (g === S.sel) showSongs(g);
+  }
+  if (n < 0) { // nothing new left, so go round again
+    if (list.filter(s => can(s) && !s.want).length < 2) return SpotifyLink.toast(`Only one song is listed for ${g.genre}.`);
+    g.played = new Set(); n = fresh();
+    if (n >= 0) SpotifyLink.toast(`You've heard all ${list.length} songs listed for ${g.genre}. Starting over.`);
+  }
+  for (let tries = 0; n >= 0 && list[n].want && tries < 6; tries++) { // a key artist whose song isn't known yet
+    const s = list[n], k = await fillRow(g, s); if (t !== turn) return;
+    n = k >= 0 ? k : fresh(k === -2); // search unreachable: go on to a song that is known
+    if (g === S.sel) showSongs(g);
+  }
+  if (n >= 0 && list[n].want) n = fresh(true);
+  if (n < 0) return SpotifyLink.toast("Couldn't reach the song search. Try again in a moment.", true);
+  if (!auto) misses = 0;
+  playSong(g, n);
+}
+async function freeSongs(g) { // adds up to three tracks, from releases not used yet
+  g.used = g.used || new Set(); let added = 0;
+  try {
+    const { list } = await Archive.releases(g.genre);
+    for (const r of list.filter(r => !g.used.has(r.id)).slice(0, 4)) {
+      g.used.add(r.id);
+      const tr = (await Archive.tracks(r)).filter(x => !g.songs.some(o => o.track_id === x.track_id));
+      if (!tr.length) continue;
+      g.songs.push({ ...tr[Math.floor(Math.random() * tr.length)], via: "free release" });
+      if (++added === 3) break;
+    }
+  } catch {}
+  return added;
+}
+async function playRelease(g, r) {
+  wake(); SP.wake();
+  const t = ++turn; let tr;
+  try { [tr] = await Promise.all([Archive.tracks(r), loadSongs(g)]); } catch { return SpotifyLink.toast("Couldn't reach the Internet Archive.", true); }
+  if (t !== turn) return;
+  if (!tr.length) return SpotifyLink.toast("That release has nothing that plays here.", true);
+  (g.used = g.used || new Set()).add(r.id);
+  for (const x of tr) x.via = "free release";
+  for (const x of tr) if (!g.songs.some(o => o.track_id === x.track_id)) g.songs.push(x);
+  playSong(g, g.songs.findIndex(o => o.track_id === tr[0].track_id)); showSongs(g); markFree();
+}
+async function anySong() { // any song of any genre, whatever the filters say
+  wake(); SP.wake();
+  const t = ++turn; let g, list, n = -1;
+  for (let k = 0; k < 20 && n < 0; k++) {
+    g = G[Math.floor(Math.random() * N)]; if (g === playing) continue;
+    list = await loadSongs(g); if (t !== turn) return;
+    n = Math.floor(Math.random() * list.length); if (list[n].want) n = -1;
+  }
+  if (n < 0) return;
+  setSong(g, n); select(g, false); playSong(g, n); centre(g);
+}
+$("any").onclick = anySong;
+function began() {
+  misses = 0; if (playing !== ranIn) { ranIn = playing; ran = 0; lastId = ""; } if (playing && playing.track_id !== lastId) { lastId = playing.track_id; ran++; }
+  if (playing && !heard.has(playing.slug)) { heard.add(playing.slug); saveHeard(); if (isWeird()) refreshWeirdPanel(); }
+}
+// ---- moving on by itself: after a few songs, one step further in the direction of the current mode
+let auto = true, autoN = 3, ranIn = null, ran = 0, lastId = "";
+try { auto = localStorage.getItem("en-auto") !== "0"; autoN = Math.max(1, Math.min(20, +localStorage.getItem("en-auto-n") || 3)); } catch {}
+const stepOf = g => isUnder() ? deeper(g) : isWeird() ? weirder(g) : isWorld() ? travel(g) : null;
+function autoStep() {
+  const g = playing; if (!auto || isExplore() || !g || ran < autoN || ranIn !== g) return false;
+  let next = stepOf(g), how = isUnder() ? "Going deeper" : isWeird() ? "Getting weirder" : "Travelling on";
+  if (!next) { const pool = results.filter(o => o !== g && !heard.has(o.slug)), any = pool.length ? pool : results.filter(o => o !== g); next = any[Math.floor(Math.random() * any.length)]; how = isUnder() ? "That was as deep as it gets. Starting again" : isWeird() ? "That was peak weird. Starting again" : "Nowhere new left. Starting again"; }
+  if (!next) return false;
+  SpotifyLink.toast(`${how}: ${next.genre}`);
+  if (S.sel === g) select(next, true); else play(next); // leave the panel alone when something else is open in it
+  if (S.sel === next || !S.sel) centre(next);
+  return true;
+}
+function renderAuto() {
+  const what = isUnder() ? "Go deeper" : isWeird() ? "Go weirder" : "Travel on";
+  document.querySelectorAll(".autoHost").forEach(h => {
+    const sw = el("input", { type: "checkbox", checked: auto, ariaLabel: `${what} by itself while it plays` }), n = el("select", { ariaLabel: "After how many songs" }, ...[1, 2, 3, 5, 10].map(v => new Option(v === 1 ? "1 song" : v + " songs", v)));
+    sw.setAttribute("role", "switch"); if (![...n.options].some(o => +o.value === autoN)) n.append(new Option(autoN + " songs", autoN)); n.value = autoN;
+    sw.onchange = () => { auto = sw.checked; try { localStorage.setItem("en-auto", auto ? "1" : "0"); } catch {} if (auto && !keep) setKeep(true); renderAuto(); };
+    n.onchange = () => { autoN = +n.value; try { localStorage.setItem("en-auto-n", autoN); } catch {} renderAuto(); };
+    h.replaceChildren(el("span", {}, what + " by itself after ", n), el("span", { className: "switches" }, sw));
+  });
+}
+function ended() { if (scanning) scanNext(); else if (keep && !autoStep()) nextSong(true); }
+audio.addEventListener("playing", () => { if (!full) began(); });
+["play", "pause", "ended"].forEach(t => audio.addEventListener(t, () => {
+  syncPlay(); if (t === "ended" && !full) ended();
+  if (t === "play" && !beat) beat = requestAnimationFrame(pulse);
+}));
+SP.onchange = () => { if (!full) return; if (!SP.paused()) { if (SP.begun()) began(); if (!beat) beat = requestAnimationFrame(pulse); } syncPlay(); };
+SP.onended = () => { if (full) ended(); };
+SP.onfail = () => { if (full && playing) { clip(playing); syncPlay(); } }; // Spotify can't play it here: use the preview
+SP.onswitch = () => { const g = playing; if (!g || full === SP.on()) return; const was = !isPaused(); pauseAll(); if (was) start(g); else playing = null; syncPlay(); if (S.sel) showSongs(S.sel); };
+function setKeep(v) {
+  keep = v; try { localStorage.setItem("en-keep", v ? "1" : "0"); } catch {}
+  $("keep").setAttribute("aria-pressed", v); $("keep").title = v ? "More songs will follow (R)" : "Stops after this song (R)";
+}
+$("keep").onclick = () => { setKeep(!keep); SpotifyLink.toast(keep ? auto && !isExplore() ? `Keeps playing, and moves on after ${autoN === 1 ? "1 song" : autoN + " songs"}.` : "Keeps playing songs from the same genre." : "Stops after each song."); };
+$("skip").onclick = () => nextSong(); setKeep(keep);
+let beat = 0;
+function pulse() { // runs only while something is playing
+  beat = 0;
+  if (an) {
+    an.getByteFrequencyData(freq); an.getByteTimeDomainData(wav);
+    let s = 0; for (const v of wav) s += (v - 128) ** 2;
+    if (!full && audio.duration && !audio.paused) { const n = Math.min(BARS - 1, Math.floor(audio.currentTime / audio.duration * BARS)); peaks[n] = Math.max(peaks[n], Math.min(1, Math.sqrt(s / wav.length) / 42 / Math.max(.15, audio.volume))); }
+  }
+  drawWave(); if (S.view === "map") paintFx();
+  if (!isPaused() && !document.hidden) beat = requestAnimationFrame(pulse);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !isPaused() && !beat) beat = requestAnimationFrame(pulse); });
+const wc = $("wave").getContext("2d");
+function sizeWave() { const c = $("wave"), r = devicePixelRatio || 1; c.width = Math.round(c.clientWidth * r); c.height = Math.round(c.clientHeight * r); drawWave(); }
+const mmss = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+let seeking = false;
+function drawWave() { // the preview's own waveform, drawn as it is heard
+  const c = $("wave"), w = c.width, h = c.height, css = getCSS(), live = dockG() === playing && dur(), at = live ? Math.min(1, pos() / dur()) : 0;
+  wc.clearRect(0, 0, w, h);
+  if (!w) return;
+  const bw = w / BARS, slim = c.clientHeight < 10;
+  if (slim) { wc.fillStyle = css.rest; wc.fillRect(0, 0, w, h); wc.fillStyle = css.accent; wc.fillRect(0, 0, w * at, h); }
+  else for (let i = 0; i < BARS; i++) {
+    const on = (i + .5) / BARS <= at, H2 = Math.max(bw * .5, (live ? peaks[i] : 0) * h);
+    wc.fillStyle = on ? css.accent : css.rest; wc.beginPath(); wc.roundRect(i * bw + bw * .22, (h - H2) / 2, bw * .56, H2, bw * .28); wc.fill();
+  }
+  if (!seeking) $("seek").value = at * 1000;
+  $("time").textContent = live ? `${mmss(pos())} / ${mmss(dur())}` : "";
+}
+audio.addEventListener("timeupdate", () => { if (!beat) drawWave(); });
+$("seek").oninput = e => { seeking = true; if (!full && audio.duration && dockG() === playing) audio.currentTime = e.target.value / 1000 * audio.duration; drawWave(); };
+$("seek").onchange = e => { seeking = false; if (full && dur() && dockG() === playing) SP.seek(e.target.value / 1000 * dur()); drawWave(); };
+
+const dockG = () => playing && !isPaused() ? playing : S.sel || playing;
+const isOn = g => !!g && playing === g && !isPaused();
+function syncPlay() {
+  const g = dockG(), on = isOn(g);
+  setIc("dPlayIc", on ? "pause" : "play"); $("dPlay").setAttribute("aria-label", on ? "Pause" : "Play");
+  $("dName").disabled = !g; $("seek").disabled = $("skip").disabled = !g; $("prev").disabled = !back.length;
+  $("dGenre").textContent = g ? g.genre : "Pick a dot, any dot";
+  $("dTrack").textContent = g ? failed === g ? "This song can't be played" : failed === "blocked" && g === playing ? "Press play to start" : `${g.track}, ${g.artist}` : "or press play for a surprise";
+  petals($("dPetal"), g ? SOUND.map(d => g[d]) : [70, 45, 85, 55, 65], g ? css3(readable(g.color)) : "var(--rest)");
+  $("dName").setAttribute("aria-label", g ? "Show " + g.genre : "Nothing playing");
+  const b = $("playBtn");
+  if (b) { const o = isOn(S.sel); b.replaceChildren(ic(o ? "pause" : "play")); b.setAttribute("aria-label", o ? "Pause" : "Play"); }
+  const e = $("playErr"); if (e) e.hidden = !(failed && failed === S.sel);
+  document.querySelectorAll(".row .play").forEach(x => x.firstChild.firstChild.setAttribute("href", isOn(x._g) ? "#i-pause" : "#i-play"));
+  SpotifyLink.focus(S.sel || playing); syncSave(); markSongs(); markFree(); markKey(); setAccent(); drawWave(); if (S.view === "map") paintFx();
+}
+function syncSave() {
+  const g = dockG(), s = g ? SpotifyLink.status(g) : {}, b = $("dSave");
+  b.disabled = !g || s.working || s.none; b.setAttribute("aria-pressed", !!s.saved);
+  b.title = s.none ? "This one isn't on Spotify" : !s.linked ? "Link Spotify to save this song" : s.saved ? "In your Spotify library" : "Save to Spotify (S)";
+  b.setAttribute("aria-label", b.title);
+}
+SpotifyLink.onchange = () => { syncSave(); if (S.sel) showSongs(S.sel); };
+$("dSave").onclick = () => { const g = dockG(); if (g) SpotifyLink.save(g); };
+function setScan(v) { scanning = v; $("scan").setAttribute("aria-pressed", v); $("scan").querySelector(".lbl").textContent = v ? "Stop scan" : "Scan"; }
+$("scan").onclick = () => {
+  if (scanning) { setScan(false); pauseAll(); return; }
+  scanList = results.slice(); scanAt = Math.max(0, S.sel ? scanList.indexOf(S.sel) : 0) - 1;
+  setScan(true); scanNext();
+};
+function scanNext() {
+  if (!scanning) return;
+  if (++scanAt >= scanList.length) return setScan(false);
+  const g = scanList[scanAt]; if (S.sel) select(g, false);
+  if (!isOn(g)) play(g); centre(g);
+}
+function surprise() {
+  if (scanning) return scanNext();
+  if (!isExplore()) return dig();
+  const pool = results.length > 1 ? results.filter(o => o !== dockG()) : results, g = pool[Math.floor(Math.random() * pool.length)];
+  if (g) { select(g, true); centre(g); }
+}
+function goBack() { const h = back.pop(); if (!h) return; const [g, id] = h; if (g !== S.sel) select(g, false); playSong(g, Math.max(0, (g.songs || []).findIndex(o => o.track_id === id)), true); centre(g); }
+function toggle() { const g = dockG(); if (!g) return surprise(); if (scanning && !isOn(g)) setScan(false); play(g); }
+$("random").onclick = surprise; $("prev").onclick = goBack; $("dPlay").onclick = toggle;
+$("dName").onclick = () => { const g = dockG(); if (g) { select(g, false); centre(g); } };
+
+// ---------- detail panel ----------
+let kin = [], kinSet = new Set();
+function similar(g, n) {
+  return G.filter(o => o !== g).map(o => [o, SOUND.reduce((s, d) => s + ((o[d] - g[d]) / stats[d].sd) ** 2, 0)])
+    .sort((a, b) => a[1] - b[1]).slice(0, n).map(x => x[0]);
+}
+function select(g, autoplay) {
+  const was = !!S.sel;
+  S.sel = g; kin = g ? similar(g, 10) : []; kinSet = new Set(kin); chromeDirty = true;
+  $("detail").hidden = !g; g ? document.body.dataset.detail = "" : delete document.body.dataset.detail;
+  if (g) {
+    if (!wide() && filtersOpen()) setFilters(false);
+    renderDetail(g); $("detail").scrollTop = 0;
+    if (autoplay) { if (scanning) setScan(false); if (isExplore() && S.artist && S.artist.set && S.artist.set.has(g.i)) playArtist(g, S.artist.n); else if (!isOn(g)) play(g); }
+  } else $("detail").replaceChildren();
+  if (S.view === "list") renderList();
+  if (was !== !!g && S.view === "map") layout(true);
+  syncPlay(); refreshRanges(); saveHash(); draw();
+}
+function renderDetail(g) {
+  const btn = (cls, txt, fn, icon) => { const b = el("button", { className: cls }, icon ? ic(icon) : null, txt); b.onclick = fn; return b; };
+  const pill = (txt, fn) => btn("", txt, fn);
+  const close = el("button", { className: "btn icon bare close", ariaLabel: "Close" }, ic("x")); close.onclick = () => select(null);
+  const pb = el("button", { id: "playBtn", className: "go" }); pb.onclick = () => { if (scanning) setScan(false); play(g); };
+  const near = btn("wide", "Show only genres like this", () => {
+    for (const d of SOUND) S.range[d] = [Math.max(0, Math.floor(g[d] - stats[d].sd * .5)), Math.min(100, Math.ceil(g[d] + stats[d].sd * .5))];
+    applyFilters(); fit();
+  });
+  const moves = [], why = [];
+  if (isUnder()) {
+    const next = deeper(g), go = btn("wide primary", next ? "Go deeper" : "As deep as it gets", () => { select(next, true); centre(next); }, "down"), no = btn("wide", "Not this", () => notThis(g), "no");
+    go.disabled = !next; go.title = "The closest sound among the results that fewer people know"; no.title = "Hides it and the 100 that sound closest";
+    moves.push(el("div", { className: "pair" }, go, no));
+    why.push(el("h3", { textContent: match[g.i] ? "Why it's here" : "Why it's not in the results" }), el("ul", { className: "why" }, ...underReasons(g).map(t => el("li", { textContent: t }))),
+      ...UM.map(m => { const i = el("i"); i.style.width = g[m.k] + "%"; return el("div", { className: "meter" }, el("span", { textContent: m.name }), el("u", {}, i), el("b", { textContent: Math.round(g[m.k]) })); }));
+  }
+  if (isWorld()) {
+    const next = travel(g), go = btn("wide primary", next ? "Travel on" : "Nowhere new left", () => { select(next, true); centre(next); }, "globe"), no = btn("wide", "Not this", () => notThis(g), "no");
+    go.disabled = !next; go.title = "The closest sound from another place"; no.title = "Hides it and the 100 that sound closest";
+    moves.push(el("div", { className: "pair" }, go, no));
+    why.push(el("h3", { textContent: match[g.i] ? "Why it's here" : "Why it's not in the results" }), el("ul", { className: "why" }, ...worldReasons(g).map(t => el("li", { textContent: t }))));
+  }
+  if (!isExplore()) moves.push(el("div", { className: "autoHost" }));
+  if (isWeird()) {
+    const next = weirder(g), go = btn("wide primary", next ? "Go weirder" : "Peak weird", () => { select(next, true); centre(next); }, "up"), no = btn("wide", "Not this", () => notThis(g), "no");
+    go.disabled = !next; no.title = "Hides it and the 100 that sound closest";
+    moves.unshift(el("div", { className: "pair" }, go, no));
+    why.push(el("h3", { textContent: "Why it doesn't fit" }), el("ul", { className: "why" }, ...reasons(g).map(t => el("li", { textContent: t }))),
+      ...MEASURES.map(m => { const i = el("i"); i.style.width = (g[m.k] ?? 0) + "%"; return el("div", { className: "meter", title: m.hint }, el("span", { textContent: m.name }), el("u", {}, i), el("b", { textContent: g[m.k] === null ? "n/a" : Math.round(g[m.k]) })); }));
+  }
+  const link = (t, href) => el("a", { textContent: t, href, target: "_blank", rel: "noopener" });
+  const tags = [...g.families.map(f => pill(f, () => { S.fam.clear(); S.famX.clear(); S.fam.add(f); applyFilters(); })), ...g.regions.map(r => pill(r, () => { S.reg.clear(); S.regX.clear(); S.reg.add(r); applyFilters(); }))];
+  const songsBox = el("div", { id: "songs" }), freeBox = el("div", { id: "free" }), keyBox = el("div", { id: "key" }), alsoBox = el("div", { id: "also" });
+  $("detail").replaceChildren(
+    el("div", { className: "face" }, el("p", { textContent: isUnder() ? `Underground score ${Math.round(g.uscore)} of 100` : isWorld() && g.world ? `${g.kind}, ${g.places.join(", ")}` : isWeird() && g.score >= 0 ? `Weirdness ${Math.round(g.score)} of 100` : `Number ${g.rank.toLocaleString("en")} of ${N.toLocaleString("en")} by popularity` }), close, el("h2", { textContent: g.genre }),
+      el("div", { className: "song" }, pb, el("div", {}, el("strong", { id: "sTrack", textContent: g.track }), el("span", { id: "sArtist", textContent: g.artist })))),
+    el("div", { className: "in" },
+      el("p", { className: "err", id: "playErr", hidden: true, textContent: "This song can't be played here. Try the Spotify link below." }),
+      SpotifyLink.mount(g), ...moves, keyBox, alsoBox, songsBox, freeBox, ...about(g), ...why,
+      el("h3", { textContent: "How it sounds, 0 to 100" }), bigPrint(g),
+      ...(isExplore() ? [near] : []),
+      ...(tags.length && isExplore() ? [el("h3", { textContent: "Filter by its tags" }), el("div", { className: "pills" }, ...tags)] : []),
+      el("h3", { textContent: "Sounds closest" }),
+      el("div", { className: "kin" }, ...kin.map(o => { const b = el("button", {}, glyph(o, css3(readable(o.color))), el("span", { textContent: o.genre })); b.onclick = () => { select(o, true); centre(o); }; return b; })),
+      ...relatedTo(g),
+      el("div", { className: "links" }, link("Artists in this genre on Every Noise", `https://everynoise.com/engenremap-${g.slug}.html`), Object.assign(g.url ? link(pageName(g), g.page) : link("This song on Spotify", "https://open.spotify.com/track/" + g.track_id), { id: "sLink" }), ...aboutLinks(g))));
+  showFree(g); renderAuto(); showAlso(g);
+  loadSongs(g).then(() => { if (S.sel === g) { showSongs(g); showKey(g); } });
+}
+// ---------- facts from other datasets (data/extra.js)
+const extra = g => (window.EN_EXTRA || {})[g.slug] || {};
+const names = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+function about(g) {
+  const x = extra(g), born = [x.y ? "in " + x.y : "", x.o ? "in " + names(x.o) : ""].filter(Boolean).join(", "), out = [];
+  if (x.d) out.push(el("p", { textContent: x.d[0].toUpperCase() + x.d.slice(1) + (/[.!?]$/.test(x.d) ? "" : ".") }));
+  if (born) out.push(el("p", { textContent: `Began ${born}.` }));
+  if (x.p) out.push(el("p", { textContent: `A kind of ${names(x.p)}.` }));
+  if (out.length && x.n) out.push(el("p", { className: "quiet", textContent: `Listed as “${x.n}”.` }));
+  return out.length ? [el("h3", { textContent: "About it" }), el("div", { className: "about" }, ...out)] : [];
+}
+function aboutLinks(g) {
+  const x = extra(g), a = (t, href) => el("a", { textContent: t, href, target: "_blank", rel: "noopener" });
+  return x.w ? [a("This genre on Wikipedia", "https://en.wikipedia.org/wiki/" + encodeURIComponent(x.w))] : x.q ? [a("This genre on Wikidata", "https://www.wikidata.org/wiki/" + x.q)] : [];
+}
+function relatedTo(g) {
+  const x = extra(g), pills = (title, ids) => ids && ids.length ? [el("h3", { textContent: title }), el("div", { className: "pills" }, ...ids.map(i => { const o = G[i], b = el("button", { textContent: o.genre }); b.onclick = () => { select(o, true); centre(o); }; return b; }))] : [];
+  return [...pills("Related on Every Noise", x.s), ...pills("Its opposite", x.x)];
+}
+
+// ---------- free releases from the Internet Archive
+let freeOpen = false, freeTimer = 0, freeAll = false;
+try { freeOpen = localStorage.getItem("en-free") === "1"; } catch {}
+function showFree(g) {
+  const box = $("free"); if (!box) return;
+  const body = el("div", { className: "freeBody" }), d = el("details", { open: freeOpen }, el("summary", {}, el("h3", { textContent: "Free full releases" })), body);
+  const load = () => {
+    body.replaceChildren(el("p", { className: "quiet", textContent: "Looking on the Internet Archive…" }));
+    clearTimeout(freeTimer);
+    freeTimer = setTimeout(() => Archive.releases(g.genre).then(r => fillFree(g, body, r), () => {
+      const b = el("button", { className: "link", textContent: "Try again" }); b.onclick = load;
+      body.replaceChildren(el("p", { className: "quiet", textContent: "Couldn't reach the Internet Archive." }), b);
+    }), 500); // so clicking through genres costs no requests
+  };
+  d.ontoggle = () => { if (d.open === freeOpen) return; freeOpen = d.open; try { localStorage.setItem("en-free", freeOpen ? "1" : "0"); } catch {} if (freeOpen && !body.childElementCount) load(); };
+  box.replaceChildren(d); if (freeOpen) load();
+}
+function fillFree(g, body, { list }) {
+  if (S.sel !== g) return;
+  if (!list.length) return body.replaceChildren(el("p", { className: "quiet", textContent: `Nothing in the netlabels collection is tagged “${g.genre}”.` }));
+  const more = el("button", { className: "link", textContent: freeAll ? "Show fewer" : `Show all ${list.length}` }); more.onclick = () => { freeAll = !freeAll; fillFree(g, body, { list }); };
+  body.replaceChildren(...(freeAll ? list : list.slice(0, 6)).map(r => {
+    const b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: r.title }), el("small", { textContent: [r.by, r.year, r.cc ? r.cc[1] ? "CC " + r.cc[1].toUpperCase() : "public domain" : ""].filter(Boolean).join(", ") }))); b._r = r;
+    b.onclick = () => { if (playing === g && g.page === r.page) play(g); else playRelease(g, r); };
+    return b;
+  }), ...(list.length > 6 ? [more] : []));
+  markFree();
+}
+function markFree() {
+  const g = S.sel;
+  document.querySelectorAll("#free .tune").forEach(b => { const on = !!g && g.page === b._r.page; b.classList.toggle("on", on); b.querySelector("use").setAttribute("href", on && isOn(g) ? "#i-pause" : "#i-play"); });
+}
+const pageName = g => g.via === "Apple preview" ? "This song on Apple Music" : "This release on the Internet Archive";
+// ---------- the artists who stand for the genre
+let allKey = false, allOthers = false;
+function showKey(g) {
+  const box = $("key"); if (!box || !g.songs) return;
+  const can = a => !(g.none && g.none.has(a)), out = [];
+  const part = (title, list, all, flip, few) => {
+    if (!list.length) return;
+    const more = el("button", { className: "link", textContent: all ? "Show fewer" : `Show all ${list.length}` }); more.onclick = flip;
+    out.push(el("h3", { textContent: title }), el("div", { className: "pills" }, ...(all ? list : list.slice(0, few)).map(a => {
+      const b = el("button", { textContent: a, title: "Play songs by " + a }); b._a = Apple.norm(a); b.onclick = () => playArtist(g, a); return b;
+    })), ...(list.length > few ? [more] : []));
+  };
+  const keys = (g.keys || []).filter(can), others = (g.others || []).filter(can);
+  part("Key artists", keys, allKey, () => { allKey = !allKey; showKey(g); }, 10);
+  part(keys.length ? "More artists on Every Noise" : "Artists", others, allOthers, () => { allOthers = !allOthers; showKey(g); }, keys.length ? 6 : 10);
+  box.replaceChildren(...out); markKey();
+}
+let allAlso = false;
+function showAlso(g) { // the other genres of the artist in the panel
+  const box = $("also"), artist = g.artist; if (!box) return;
+  loadArtists().then(() => {
+    if (S.sel !== g || g.artist !== artist || $("also") !== box) return;
+    const a = findArtist(artist), list = a ? [...a.set].filter(i => i !== g.i).map(i => G[i]) : [];
+    if (box._a === artist && box._n === list.length && box._all === allAlso) return;
+    Object.assign(box, { _a: artist, _n: list.length, _all: allAlso });
+    if (!list.length) return box.replaceChildren();
+    const more = el("button", { className: "link", textContent: allAlso ? "Show fewer" : `Show all ${list.length}` }); more.onclick = () => { allAlso = !allAlso; showAlso(g); };
+    box.replaceChildren(el("h3", { textContent: `${artist} is also in` }), el("div", { className: "pills" }, ...(allAlso ? list : list.slice(0, 8)).map(o => {
+      const b = el("button", { textContent: o.genre, title: `Play ${artist} in ${o.genre}` }); b.onclick = () => { select(o, false); centre(o); playArtist(o, artist); }; return b;
+    })), ...(list.length > 8 ? [more] : []));
+  }, () => {});
+}
+function markKey() { const g = S.sel; document.querySelectorAll("#key .pills button").forEach(b => b.classList.toggle("on", !!g && playing === g && (Apple.norm(g.artist) === b._a || (g.songs || []).some(x => x.track_id === g.track_id && x.by === b._a)))); }
+let allSongs = false;
+function showSongs(g) { // the list in the panel
+  const box = $("songs"); if (!box || !g.songs) return;
+  const was = box.contains(document.activeElement) ? document.activeElement : null, kept = was && (was._n !== undefined ? was._n : was.className && was === box.querySelector(".foot .link") ? "more" : null);
+  const list = g.songs, some = allSongs ? list : list.slice(0, Math.max(6, g.at < 10 ? g.at + 1 : 6));
+  const more = el("button", { className: "link", textContent: allSongs ? "Show fewer" : `Show all ${list.length}` }); more.onclick = () => { allSongs = !allSongs; showSongs(g); };
+  const how = el("button", { className: "link", textContent: SP.on() ? "Playing full songs" : "Play full songs" }); how.title = "Spotify settings"; how.onclick = () => SpotifyLink.open();
+  box.replaceChildren(el("h3", { textContent: `Songs in this genre (${list.length})` }), ...some.map((x, n) => {
+    const b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: x.want ? x.artist : x.track }), el("small", { textContent: x.want ? "Finds a song when you play it" : x.via ? `${x.artist}, ${x.via}` : x.artist }))); b._n = n;
+    b.disabled = !x.want && !x.preview && !x.url && !SP.on();
+    b.onclick = () => { if (g.at === n && playing === g) play(g); else playAt(g, n); };
+    return b;
+  }), el("div", { className: "foot" }, ...(list.length > 6 ? [more] : []), how));
+  if (kept === "more") more.focus({ preventScroll: true }); else if (kept !== null) { const b = [...box.querySelectorAll(".tune")].find(x => x._n === kept); if (b) b.focus({ preventScroll: true }); }
+  markSongs();
+}
+function markSongs() {
+  const g = S.sel;
+  document.querySelectorAll("#songs .tune").forEach(b => { const on = !!g && b._n === g.at; b.classList.toggle("on", on); on ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); b.querySelector("use").setAttribute("href", on && isOn(g) ? "#i-pause" : "#i-play"); });
+}
+function showSong(g) {
+  if (!$("sTrack")) return;
+  $("sTrack").textContent = g.track; $("sArtist").textContent = g.artist; Object.assign($("sLink"), g.url ? { href: g.page, textContent: pageName(g) } : { href: "https://open.spotify.com/track/" + g.track_id, textContent: "This song on Spotify" });
+  if (g.songs && !allSongs) showSongs(g);
+  showAlso(g);
+}
+
+// ---------- list ----------
+const numCols = () => isUnder() ? [["uscore", "Score"], ...UM.map(m => [m.k, m.short]), ["energy", "Energy"], ["instrumental", "Instrum."]] : isWeird() ? [["score", "Weird"], ...MEASURES.map(m => [m.k, m.short])] : DIMS.map(d => [d.k, { dynamics: "Varied", instrumental: "Instrum." }[d.k] || d.name]);
+let COLS = [], headBtn = {}, slim = false;
+const RH = 46, LW = $("listWrap");
+const head = el("div", { className: "row head" }, el("span")), space = el("div"); space.style.position = "relative";
+function buildHead() {
+  const nums = numCols(), isNum = new Set(nums.map(c => c[0]));
+  slim = innerWidth < 700; LW.classList.toggle("slim", slim); LW.style.setProperty("--nums", nums.length);
+  COLS = [["genre", "Genre"], ...(isWorld() ? [["kind", "Kind"], ["places", "Where"]] : [["families", "Family"], ["regions", "Region"]]), ...nums]; headBtn = {};
+  const sortBy = (key, flip) => { if (S.sort === key && flip) S.dir *= -1; else { S.sort = key; S.dir = isNum.has(key) ? -1 : 1; } sortResults(); renderList(true); };
+  if (slim) {
+    const s = el("select", { ariaLabel: "Sort by" }, ...[COLS[0], ...nums].map(([key, name]) => new Option(name, key))); s.value = S.sort; s.onchange = () => sortBy(s.value);
+    return head.replaceChildren(el("span"), el("span", { textContent: "Sort by" }), s);
+  }
+  head.replaceChildren(el("span"), ...COLS.map(([key, name]) => {
+    const b = el("button", { className: isNum.has(key) ? "num" : "" }); headBtn[key] = b; b._name = name; b.onclick = () => sortBy(key, true);
+    return b;
+  }));
+}
+LW.append(head, space);
+function renderList(top) {
+  if (top) LW.scrollTop = 0;
+  for (const [key] of COLS) if (headBtn[key]) headBtn[key].textContent = headBtn[key]._name + (S.sort === key ? (S.dir < 0 ? " ↓" : " ↑") : "");
+  space.style.height = results.length * RH + "px";
+  space.style.minWidth = slim ? "0" : `calc(500px + ${numCols().length * 96}px)`;
+  const a = Math.max(0, Math.floor(LW.scrollTop / RH) - 8), b = Math.min(results.length, a + Math.ceil(LW.clientHeight / RH) + 18), rows = [];
+  const nums = slim ? numCols().filter(([c]) => c === S.sort).concat([numCols()[isExplore() || isWorld() ? 5 : 0]]).slice(0, 1) : numCols();
+  for (let n = a; n < b; n++) {
+    const g = results[n], p = el("button", { className: "play", ariaLabel: "Play " + g.genre }, ic(isOn(g) ? "pause" : "play")); p._g = g;
+    p.onclick = e => { e.stopPropagation(); if (scanning) setScan(false); if (S.sel !== g) select(g, false); play(g); };
+    const tags = t => el("span", { className: "tags", textContent: t.join(", "), title: t.join(", ") }), [kindOf, whereOf] = isWorld() && g.world ? [[g.kind], g.places] : [g.families, g.regions];
+    const row = el("div", { className: "row body" + (g === S.sel ? " sel" : "") }, p, el("button", { className: "name", textContent: g.genre }),
+      ...(slim ? [] : [tags(kindOf), tags(whereOf)]),
+      ...nums.map(([c]) => { const i = el("i"); i.style.width = (g[c] ?? 0) + "%"; return el("span", { className: "num" }, el("u", {}, i), el("span", { textContent: g[c] === null ? "n/a" : Math.round(g[c]) })); }));
+    row.style.setProperty("--c", css3(readable(g.color)));
+    row.style.top = n * RH + "px"; row.onclick = () => select(g, false);
+    rows.push(row);
+  }
+  space.replaceChildren(...rows);
+}
+LW.addEventListener("scroll", () => renderList());
+function setView(v) {
+  S.view = v; document.body.dataset.view = v; $("mapWrap").hidden = v !== "map"; LW.hidden = v !== "list"; closeAxes();
+  $("vMap").setAttribute("aria-pressed", v === "map"); $("vList").setAttribute("aria-pressed", v === "list");
+  if (v === "list") { buildHead(); renderList(); } else resize();
+  saveHash();
+}
+$("vMap").onclick = () => setView("map"); $("vList").onclick = () => setView("list");
+
+const popToRank = ([a, b]) => [b, a].map(v => Math.max(1, Math.min(N, Math.round(1 + (100 - v) / 100 * (N - 1)))));
+
+// ---------- export ----------
+$("export").onclick = () => {
+  const cols = ["genre", "rank", ...DIMS.map(d => d.k), ...(isWeird() ? ["score", ...MEASURES.map(m => m.k)] : isUnder() ? ["uscore", ...UM.map(m => m.k)] : isWorld() ? ["kind", "places"] : []), "color", "families", "regions", "artist", "track", "track_id", "slug"];
+  const q = v => { v = Array.isArray(v) ? v.join("; ") : v === null ? "" : typeof v === "number" ? String(Math.round(v * 10) / 10) : String(v); if (/^[=+\-@\t]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  const csv = "﻿" + [cols.join(","), ...results.map(g => cols.map(c => q(g.songs && c in g.songs[0] ? g.songs[0][c] : g[c])).join(","))].join("\r\n");
+  const a = el("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: `every-noise-${results.length}-genres.csv` });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+// ---------- weird mode: rank by how badly a genre fits in, instead of filtering by what it is ----------
+const MEASURES = [
+  { k: "alone", name: "Sounds like nothing else", short: "Alone", hint: "Few genres have similar scores" },
+  { k: "offmap", name: "Far from the hits", short: "Off map", hint: "Unlike the 300 most popular genres" },
+  { k: "clash", name: "Shouldn't work", short: "Clash", hint: "Scores that rarely go together" },
+  { k: "misfit", name: "Black sheep", short: "Misfit", hint: "Unlike the rest of its own family" },
+  { k: "name", name: "Unnameable", short: "Name", hint: "No common style word in its name" },
+  { k: "obscure", name: "Obscure", short: "Obscure", hint: "Low in the popularity order" },
+];
+const PRESETS = [
+  ["All-round weird", [2, 2, 2, 2, 2, 1], "Some of everything"], ["Sonic loners", [4, 2, 0, 0, 0, 1], "Nothing sounds close"], ["Shouldn't work", [0, 0, 4, 0, 0, 1], "Clashing ingredients"],
+  ["Black sheep", [1, 0, 0, 4, 0, 1], "Family misfits"], ["Unnameable", [1, 0, 0, 0, 4, 2], "Names that tell you nothing"], ["Deepest cuts", [1, 1, 0, 0, 0, 4], "Barely heard of"],
+];
+const STOCK = /\b(?:sleep|asmr|spa|massage|healing|therapy|(?:white|pink|brown|black|color) noise|rain|water|ocean|environmental|shush|binaural|8d|brain waves|meditation|guided|mindfulness|zen|yoga|pilates|chakra|reiki|solfeggio|\d+hz|hz|singing bowl|bells|product|background|fondo|focus|study|bgm|sound effects|ringtone|birdsong|whale song|animal singing|pet calming|calming|relaxative|lullaby|pianissimo|cover\w*|music box|backing track|(?:lo-fi|chill|trap|drill|azonto)\s?beats|lo-fi (?:sleep|study|latino|brasileiro|jazzhop)|jazzhop|workout|tabata|ballet class|dinner jazz|light music|ambient worship|instrumental worship|piano worship|halloween|erotic\w*|subliminal|drift|classify|romantico|karaoke|christmas|easy listening)\b/;
+const SPOKEN = /\b(?:poetry|poesia|spoken word|mluvene slovo|reading|drama|hoerspiel|horspiel|hangoskonyvek|guidance|writing|motivation|comed\w*|komedi\w*|comic|kabar\w+|cabaret|rakugo|prank|language|oratory|bible|literature|lesen|tanci|rasskazy|pohadky|rozpravky|eventyr|barnsagor|barnasogur|bornehistorier|satuja|masallari|cuentos?|histoires?|humou?r|humoristique|piada|radio show|speech|erotik|story|stories|storytelling|theatre|bedtime|psalms|audiobook\w*|chinderlieder|detsk\w+|pisnicky|barn\w+|comptine|kinder\w*|hinos|clap and tap|football|fan chant)\b/;
+const TRAD = /\b(?:traditional|folk\w*|folclor\w*|native|indigenous|aboriginal|nadaswaram|djembe|taiko|koto|shehnai|organetto|tabla|landler|zither|balafon|shantykoren|horo|kolo|darbuka|santoor|santur|sitar|sarod|sarangi|veena|veenai|guqin|guzheng|gayageum|erhu|pipa|dizi|shamisen|shakuhachi|duduk|qanun|oud|kora|mbira|marimba\w*|kaba gaida|zampogna|bagpipes?|pibroch|fiddle|concertina|accordion|fisarmonica|bandoneon|washboard|jaw harp|gong|gamelan|tanbur|dombra|dambora|kantele|hardanger|nyckelharpa|alphorn|hang|handpan|steelpan|celtic harp|harp|ukulele|banjo|fife and drum|marching|military|militar|militaire|musikkorps|guggenmusik|marsmuziek|dweilorkest|stubenmusik|tanzlmusi|volksmusik|brass band|police band|concert band|marcha\w*|banda|guitarra portuguesa|himene tarava|canto a tenore|trallalero|kapa haka|powwow|joik|throat singing|polyphony|sacred harp|ceilidh|reel|tunes|santoor|bandolim|cavaquinho|choro\w*|cuatro|charango|murga|bal-musette|musette|klapa|rebetiko|raga|carnatic|hindustani|dhrupad|qawwali|ragni|ghazal|opera|chant|gregorian|orchestra|orquesta|quartet|quintet|ensemble|symphony|choir|chamber|baroque|renaissance|medieval|classical|violin|cello|flute|recorder|organ|clarinet|trombone|trumpet|tuba|euphonium|oboe|bassoon|saxophone|piano|gagaku|noh|pansori|gugak|minyo|enka|mugham|cante|flamenco|sevillanas|fado|polka|oompah|yodel\w*|jodeln|ranchera|son jarocho|huapango|huayno|joropo|cueca|marinera|bambuco|vallenato|forro|maracatu|capoeira|nyahbinghi|mento|gwoka|gwo ka|soukous|gnawa|griot|mande|fuji|juju|apala|sega|maloya|kizomba|western|boogie-woogie|ragtime|jug band|bluegrass|old-time|sufi|bhajan|kirtan|tarana|trouvere|minnesang|trecento|ars w+|troubadour|draaiorgel|schrammelmusik|zarzuela|jugendchor|handbells|huqin|quartetto|convent|kerkkoor|polca|contra dance|marci brijuzi|klezmer|naturjodel|schwyzerorgeli|oberkrainer|uilleann pipes|\w*dulcimer|hardingfele|trikiti|izvorna|cimbalom|tulum|tar|arpa|dechovka|boeremusiek|pasodobles?|pre-war|vintage|latmiya|nohay|bikutsi|sebene|guitarra|violao|panpipe|traditionnelle|alsacienne|chiapaneca|lagu|lampung|polyphonies|slack-key|sacred steel|second line|soninke|pygmy|sindhi|byzantine|danzon|son cubano|cuban|cubano|tanzorchester|skiffle|rhythm and boogie|beach music|bamboo|(?:chinese|viet|indian|thai|korean|japanese) instrumental|cornetas|swing|frevo|meenawati|rasiya|accordeon|ethnomusicology|alpenpanorama|oeteldonk|street band|irish dance|evangelica|fo jing|palm wine guitar|chorus|jazz (?:puertorriqueno|dominicano))\b/;
+// traditions fused with something odd stay in ("medieval black metal", "freak folk")
+const STILL_ODD = /\b(?:experimental|avant\S*|\w*noise|japanoise|electro\w*|freak|drone\w*|\w*scape|occult|dark|industrial|improvisation|acousmatic|\w*metal|\w*punk|\w*core|\w*gaze|psych\w*|glitch|techno|house|trance|rave|weird|\w*grind|doom|deconstructed)\b/;
+const TRAD_FAM = new Set(["Folk & Singer-songwriter", "Classical & Orchestral"]);
+const DEF_OUT = ["Pop", "Children's"];
+const WD = { w: PRESETS[0][1].slice(), n: 300, skip: 50, out: new Set(DEF_OUT), trad: true, stock: true, spoken: true, hits: true, unheard: false, rep: new Set() };
+let WM = null, gone = new Uint8Array(N), edgeX = new Float32Array(N), edgeY = new Float32Array(N), eligible = [], repHidden = new Set(), holdPos = false;
+let heard = new Set(); try { heard = new Set(JSON.parse(localStorage.getItem("en-heard") || "[]")); } catch {}
+function isWeird() { return S.mode === "weird"; }
+const tX = i => isWeird() ? edgeX[i] : G[i][S.ax], tY = i => isWeird() ? edgeY[i] : G[i][S.ay];
+
+function ensureMetrics() {
+  if (WM) return;
+  WM = WeirdMetrics.compute(G);
+  G.forEach((g, i) => { Object.assign(g, WM.of[i], { obscure: 100 - g.popularity, stock: STOCK.test(g.text), spokenWord: SPOKEN.test(g.text), trad: (TRAD.test(g.text) || any(g.fam, TRAD_FAM)) && !STILL_ODD.test(g.text) }); });
+}
+const zdist = (a, b) => { let s = 0; for (let c = 0; c < WM.D; c++) s += (WM.Z[a * WM.D + c] - WM.Z[b * WM.D + c]) ** 2; return s; };
+const closest = (g, n, pool = G) => pool.filter(o => o !== g).map(o => [o, zdist(g.i, o.i)]).sort((a, b) => a[1] - b[1]).slice(0, n).map(x => x[0]);
+
+function applyWeird() {
+  ensureMetrics();
+  const groups = parseQuery(S.q), total = WD.w.reduce((a, b) => a + b, 0);
+  repHidden = new Set();
+  for (const slug of WD.rep) { const g = bySlug.get(slug); if (g) { repHidden.add(g); closest(g, 100).forEach(o => repHidden.add(o)); } }
+  let lo = Infinity, hi = -Infinity;
+  for (const g of G) {
+    let s = 0, w = 0;
+    MEASURES.forEach((m, j) => { const v = g[m.k]; if (WD.w[j] && v !== null) { s += WD.w[j] * v; w += WD.w[j]; } });
+    // without a family there is no "black sheep" verdict: use the other measures, or nothing
+    g.score = w ? s / w : total ? -1 : 0;
+    if (g.score >= 0) { lo = Math.min(lo, g.score); hi = Math.max(hi, g.score); }
+  }
+  eligible = [];
+  for (const g of G) {
+    const t = S.qArtist ? g.text2 : g.text;
+    const ok = g.score >= 0 && g.popularity <= 100 - WD.skip && !any(g.fam, WD.out) &&
+      !(WD.trad && g.trad) && !(WD.stock && g.stock) && !(WD.spoken && g.spokenWord) && !(WD.hits && g.offmap < 50) &&
+      !(WD.unheard && heard.has(g.slug) && g !== S.sel) && !repHidden.has(g) &&
+      (!groups.length || groups.some(gr => gr.every(x => x.test(t) !== x.not)));
+    gone[g.i] = ok ? 0 : 1; match[g.i] = 0;
+    if (ok) eligible.push(g);
+    const r = Math.pow(Math.max(0, (g.score - lo) / Math.max(1e-6, hi - lo)), 1.7) * 50;
+    const a = Math.atan2(WM.Z[g.i * WM.D], WM.Z[g.i * WM.D + 1]);
+    edgeX[g.i] = 50 + r * Math.cos(a); edgeY[g.i] = 50 + r * Math.sin(a);
+  }
+  eligible.sort((a, b) => b.score - a.score || b.rank - a.rank);
+  results = eligible.slice(0, WD.n);
+  const last = results[results.length - 1];
+  WD.ring = last && eligible.length > results.length ? Math.pow((last.score - lo) / Math.max(1e-6, hi - lo), 1.7) * 50 : 0;
+  results.forEach(g => { match[g.i] = 1; });
+  sortResults();
+  refreshWeirdPanel(); renderChips();
+  $("count").textContent = `${results.length.toLocaleString("en")} weirdest of ${eligible.length.toLocaleString("en")} left`;
+  if (!anim && !holdPos) setPositions();
+  afterFilter();
+}
+
+function glide() { holdPos = true; applyWeird(); holdPos = false; animateTo(); }
+
+// ---- panel
+const weightUI = [], outUI = new Map(), presetUI = [];
+for (const [name, w, say] of PRESETS) {
+  const mixBars = el("span", { className: "mix" }, ...w.map(v => { const i = el("i"); i.style.height = v * 25 + "%"; return i; })); mixBars.setAttribute("aria-hidden", "true");
+  const b = el("button", {}, mixBars, el("strong", { textContent: name }), el("span", { textContent: say }));
+  b.onclick = () => { WD.w = w.slice(); S.sort = "score"; S.dir = -1; glide(); };
+  presetUI.push([b, w]); $("presets").append(b);
+}
+MEASURES.forEach((m, j) => {
+  const r = el("input", { type: "range", min: 0, max: 4, step: 1, ariaLabel: m.name }), v = el("b");
+  r.oninput = () => { WD.w[j] = +r.value; queueFilters(); };
+  weightUI.push([r, v]);
+  $("weights").append(el("div", { className: "slide" }, el("div", { className: "lab" }, el("span", { textContent: m.name }), v), r, el("div", { className: "hint", textContent: m.hint })));
+});
+const rangeRow = (id, prop) => { $(id).oninput = e => { WD[prop] = +e.target.value; queueFilters(); }; };
+rangeRow("wN", "n"); rangeRow("wSkip", "skip");
+for (const [id, prop] of [["wTrad", "trad"], ["wHits", "hits"], ["wStock", "stock"], ["wSpoken", "spoken"], ["wUnheard", "unheard"]]) $(id).onchange = e => { WD[prop] = e.target.checked; applyWeird(); };
+for (const f of DATA.families) {
+  const cb = el("input", { type: "checkbox" });
+  cb.onchange = () => { cb.checked ? WD.out.add(f) : WD.out.delete(f); applyWeird(); };
+  outUI.set(f, cb); $("outFamilies").append(el("label", {}, cb, el("span", { textContent: f })));
+}
+$("wReset").onclick = () => {
+  Object.assign(WD, { w: PRESETS[0][1].slice(), n: 300, skip: 50, out: new Set(DEF_OUT), trad: true, stock: true, spoken: true, hits: true, unheard: false, rep: new Set() });
+  S.q = $("q").value = ""; glide();
+};
+$("wForget").onclick = () => { heard.clear(); saveHeard(); applyWeird(); };
+function refreshWeirdPanel() {
+  weightUI.forEach(([r, v], j) => { r.value = WD.w[j]; v.textContent = ["off", "a little", "some", "a lot", "most"][WD.w[j]]; });
+  presetUI.forEach(([b, w]) => b.setAttribute("aria-pressed", String(w) === String(WD.w)));
+  $("wN").value = WD.n; $("wNv").textContent = WD.n; $("wSkip").value = WD.skip; $("wSkipv").textContent = WD.skip + "%";
+  $("wTrad").checked = WD.trad; $("wHits").checked = WD.hits; $("wStock").checked = WD.stock; $("wSpoken").checked = WD.spoken; $("wUnheard").checked = WD.unheard;
+  outUI.forEach((cb, f) => { cb.checked = WD.out.has(f); }); $("outCount").textContent = WD.out.size ? `${WD.out.size} out` : "none";
+  $("wForget").hidden = !heard.size; $("wForget").textContent = `Forget the ${heard.size.toLocaleString("en")} played`;
+}
+function saveHeard() { try { localStorage.setItem("en-heard", JSON.stringify([...heard])); } catch {} }
+
+// ---- moves
+function dig() { // a random pick from the results, unheard first
+  let pool = results.filter(g => !heard.has(g.slug) && g !== S.sel);
+  if (!pool.length) pool = results.filter(g => g !== S.sel);
+  if (!pool.length) pool = results;
+  const g = pool[Math.floor(Math.random() * pool.length)];
+  if (g) { select(g, true); centre(g); }
+}
+$("dig").onclick = dig;
+const weirder = g => closest(g, 1, eligible.filter(o => o.score > g.score + .5 && !heard.has(o.slug)))[0];
+function notThis(g) { (isUnder() ? UD : isWorld() ? GD : WD).rep.add(g.slug); applyFilters(); if (results.length) dig(); else select(null); }
+
+function reasons(g) {
+  const say = {
+    alone: () => `Almost nothing sounds like it. The closest is ${closest(g, 1)[0].genre}, and that is still far off.`,
+    offmap: () => "Nowhere near what the popular genres sound like.",
+    clash: () => {
+      let best = [0];
+      for (let a = 0; a < WM.D; a++) for (let b = a + 1; b < WM.D; b++) { const s = -WM.R[a][b] * WM.Q[a][g.i] * WM.Q[b][g.i]; if (s > best[0]) best = [s, a, b]; }
+      const word = j => { const d = DIM[WM.SOUND[j]]; return (WM.Q[j][g.i] > 0 ? d.hi : d.lo).toLowerCase(); };
+      return best[0] > 0 ? `“${word(best[1])}” and “${word(best[2])}” rarely go together.` : "An unusual mix of scores.";
+    },
+    misfit: () => `Sounds unlike most other ${g.families.join(" or ")} genres.`,
+    name: () => "Its name contains no common style word.",
+    obscure: () => `Number ${g.rank.toLocaleString("en")} of ${N.toLocaleString("en")} by popularity.`,
+  };
+  const top = MEASURES.filter(m => g[m.k] !== null && g[m.k] >= 85).sort((a, b) => g[b.k] - g[a.k]).slice(0, 3);
+  return top.length ? top.map(m => say[m.k]()) : ["A little odd in several ways, extreme in none."];
+}
+
+function setMode(m, animate) {
+  S.mode = m; if (m === "weird") ensureMetrics();
+  const w = m === "weird", u = m === "underground", o = m === "world"; document.body.dataset.mode = m; cssCache = null; accentKey = "";
+  S.sort = w ? "score" : u ? "uscore" : "popularity"; S.dir = -1;
+  gone.fill(0); setBox(false); setHover(null); stopCam(); k = 1; tx = ty = 0; closeAxes();
+  $("explorePanel").hidden = w || u || o; $("weirdPanel").hidden = !w; $("underPanel").hidden = !u; $("worldPanel").hidden = !o; $("boxBtn").hidden = w || u || o; $("axBtn").hidden = w; $("fScroll").scrollTop = 0;
+  $("fTitle").textContent = w ? "Weird finder" : u ? "Underground" : o ? "World music" : "Filters";
+  $("mode").setAttribute("aria-pressed", w); $("mUnder").setAttribute("aria-pressed", u); $("mWorld").setAttribute("aria-pressed", o); $("mExplore").setAttribute("aria-pressed", !w && !u && !o);
+  const d = w || u || o; setIc("nextIc", d ? "dig" : "next"); $("random").title = d ? "Dig something up (N)" : "Surprise me (N)"; $("random").setAttribute("aria-label", d ? "Dig something up" : "Surprise me");
+  setAccent(); buildHead(); recolor(); holdPos = animate; applyFilters(); holdPos = false;
+  renderAuto(); if (S.sel) renderDetail(S.sel);
+  syncPlay(); refreshRanges();
+  if (animate) animateTo(); else { setPositions(); draw(); }
+}
+const toMode = m => { if (S.mode === m) return; if (scanning) setScan(false); setMode(m, true); };
+$("mode").onclick = () => toMode("weird"); $("mUnder").onclick = () => toMode("underground"); $("mWorld").onclick = () => toMode("world"); $("mExplore").onclick = () => toMode("explore");
+
+// ---------- underground mode: take out what was made to sell, let in what shows signs of being made for its own sake
+function isUnder() { return S.mode === "underground"; }
+function isExplore() { return S.mode === "explore"; }
+const UG = window.Underground, UM = [
+  { k: "uName", name: "Its name says so", short: "Name" }, { k: "uKin", name: "The company it keeps", short: "Company" }, { k: "uObs", name: "How few know it", short: "Obscure" },
+];
+const UDEF = () => ({ out: new Set(UG.OUT.map(o => o.k)), signs: new Set(UG.SIGNS.map(s => s.k)), words: "", skip: 1500, lean: 10, byName: true, bySound: true, byScene: false, cap: 40, unheard: false, rep: new Set() });
+const UD = UDEF(); let UC = null, uLean = null, funnel = [], uScorePool = [];
+function ensureUnder() {
+  if (UC) return;
+  const trad = g => (TRAD.test(g.text) || any(g.fam, TRAD_FAM)) && !STILL_ODD.test(g.text);
+  UC = UG.compute(G, trad, g => STOCK.test(g.text), g => SPOKEN.test(g.text)); uLean = new Uint8Array(N);
+}
+const uHits = i => { const h = UC.info[i].hit; return UG.SIGNS.filter(s => UD.signs.has(s.k) && h[s.k]); };
+// extreme metal has its own sound, so it does not get to vouch for everything that sounds like it
+const uSeed = i => uHits(i).some(s => s.k !== "extreme");
+const uOwn = () => UG.make(UD.words.toLowerCase().split(",").map(s => s.trim()).filter(Boolean));
+function applyUnder() {
+  ensureUnder();
+  const groups = parseQuery(S.q), own = uOwn(), seed = G.map((_, i) => uSeed(i) ? 1 : 0);
+  const outC = {}, signC = {}, waysC = { byName: 0, bySound: 0, byScene: 0 };
+  let hid = new Set();
+  if (UD.rep.size) { ensureMetrics(); for (const slug of UD.rep) { const g = bySlug.get(slug); if (g) { hid.add(g); closest(g, 100).forEach(o => hid.add(o)); } } }
+  let a = [], steps = [["All genres", N]];
+  for (const g of G) {
+    const x = UC.info[g.i];
+    let l = 0; for (let n = 0; n < UC.K; n++) l += seed[UC.near[g.i * UC.K + n]];
+    uLean[g.i] = l; gone[g.i] = 0; match[g.i] = 0;
+    for (const key in x.out) outC[key] = (outC[key] || 0) + 1;
+    const hits = uHits(g.i);
+    g.uName = hits.length ? 100 : UD.byScene && x.scene ? 50 : 0; g.uKin = Math.min(100, l / (UC.K / 2) * 100); g.uObs = 100 - g.popularity;
+    g.uscore = (g.uName + g.uKin + g.uObs) / 3;
+    g.why = Object.keys(x.out).filter(key => UD.out.has(key)); g.ownWord = own ? (own.exec(g.text) || [null])[0] : null;
+    if (!g.why.length && !g.ownWord && !hid.has(g)) a.push(g);
+  }
+  steps.push(["Not made to sell", a.length]);
+  a = a.filter(g => g.rank > UD.skip && !(UD.unheard && heard.has(g.slug) && g !== S.sel));
+  steps.push([UD.skip ? `Below rank ${num(UD.skip)}` : "Any popularity", a.length]);
+  a = a.filter(g => {
+    const x = UC.info[g.i], n = uHits(g.i), s = uLean[g.i] >= UD.lean;
+    for (const h of n) signC[h.k] = (signC[h.k] || 0) + 1;
+    if (n.length) waysC.byName++; if (s) waysC.bySound++; if (x.scene) waysC.byScene++;
+    return UD.byName && n.length || UD.bySound && s || UD.byScene && x.scene;
+  });
+  steps.push(["Show a sign of it", a.length]);
+  if (groups.length) { a = a.filter(g => { const t = S.qArtist ? g.text2 : g.text; return groups.some(gr => gr.every(x => x.test(t) !== x.not)); }); steps.push(["Match your search", a.length]); }
+  a.sort((p, q) => q.uscore - p.uscore || q.rank - p.rank);
+  if (UD.cap < 200) {
+    const c = new Map();
+    a = a.filter(g => { if (g.families.some(f => (c.get(f) || 0) >= UD.cap)) return false; g.families.forEach(f => c.set(f, (c.get(f) || 0) + 1)); return true; });
+    steps.push([`At most ${UD.cap} per family`, a.length]);
+  }
+  results = a; results.forEach(g => { match[g.i] = 1; }); funnel = steps;
+  sortResults(); refreshUnder(outC, signC, waysC); renderChips();
+  $("count").textContent = `${results.length.toLocaleString("en")} underground genres`;
+  afterFilter();
+}
+// ---- panel
+const uUI = { out: new Map(), signs: new Map() };
+function wordRow(host, map, item, set, words) {
+  const cb = el("input", { type: "checkbox", ariaLabel: item.name }), n = el("b"); cb.setAttribute("role", "switch");
+  cb.onclick = e => e.stopPropagation(); cb.onchange = () => { cb.checked ? set().add(item.k) : set().delete(item.k); applyFilters(); };
+  const sw = el("span", { className: "switches" }, cb); sw.onclick = e => e.stopPropagation();
+  host.append(el("div", { className: "grp" }, el("details", {}, el("summary", {}, el("span", { textContent: item.name }), n), el("p", { textContent: words })), sw));
+  map.set(item.k, { cb, n });
+}
+for (const o of UG.OUT) wordRow($("uOut"), uUI.out, o, () => UD.out, o.k === "trad" ? "Names of folk, classical and traditional styles and instruments, plus those two families. Anything also named as experimental, noise, metal or similar stays. The list is TRAD in app.js." : "Words: " + o.list.join(", ").replace(/\*/g, "…") + (o.k === "use" || o.k === "spoken" ? ", and the longer list Weird mode uses" : ""));
+for (const s of UG.SIGNS) wordRow($("uSigns"), uUI.signs, s, () => UD.signs, "Words: " + s.list.join(", ").replace(/\*/g, "…"));
+for (const key of ["byName", "bySound", "byScene", "unheard"]) $("u-" + key).onchange = e => { UD[key] = e.target.checked; applyFilters(); };
+for (const key of ["skip", "lean", "cap"]) $("u-" + key).oninput = e => { UD[key] = +e.target.value; queueFilters(); };
+$("uWords").onchange = e => { UD.words = e.target.value; applyFilters(); };
+$("uReset").onclick = () => { Object.assign(UD, UDEF()); S.q = $("q").value = ""; applyFilters(); };
+$("uDig").onclick = dig;
+function refreshUnder(outC, signC, waysC) {
+  uUI.out.forEach(({ cb, n }, key) => { cb.checked = UD.out.has(key); n.textContent = (outC[key] || 0).toLocaleString("en"); });
+  uUI.signs.forEach(({ cb, n }, key) => { cb.checked = UD.signs.has(key); n.textContent = (signC[key] || 0).toLocaleString("en"); });
+  for (const key of ["byName", "bySound", "byScene"]) { $("u-" + key).checked = UD[key]; $("n-" + key).textContent = waysC[key].toLocaleString("en"); }
+  $("u-unheard").checked = UD.unheard; if (document.activeElement !== $("uWords")) $("uWords").value = UD.words;
+  for (const key of ["skip", "lean", "cap"]) $("u-" + key).value = UD[key];
+  $("v-skip").textContent = UD.skip ? `top ${num(UD.skip)}` : "none"; $("v-lean").textContent = `${UD.lean} of 40`; $("v-cap").textContent = UD.cap >= 200 ? "no limit" : UD.cap;
+  $("funnel").replaceChildren(...funnel.map(([t, n], i) => { const b = el("i"); b.style.width = Math.max(.8, n / N * 100) + "%"; return el("div", { className: i === funnel.length - 1 ? "end" : "" }, el("span", { textContent: t }), el("b", { textContent: n.toLocaleString("en") }), el("u", {}, b)); }));
+}
+function underReasons(g) {
+  const x = UC.info[g.i], out = [];
+  if (!match[g.i]) {
+    if (g.why.length) out.push(...g.why.map(key => { const o = UG.OUT.find(o => o.k === key); return `Taken out by ${o.name}${key === "trad" ? "" : `: “${x.out[key]}”`}.`; }));
+    if (g.ownWord) out.push(`Taken out by your word “${g.ownWord}”.`);
+    if (g.rank <= UD.skip) out.push(`Taken out for being number ${num(g.rank)} by popularity.`);
+    if (!out.length) out.push("Not in the results right now: no sign strong enough, its family is full, or you hid it.");
+  }
+  const hits = uHits(g.i);
+  if (hits.length) out.push(`Its name says “${x.hit[hits[0].k]}” (${hits[0].name.toLowerCase()}).`);
+  const pals = []; for (let n = 0; n < UC.K && pals.length < 3; n++) { const j = UC.near[g.i * UC.K + n]; if (uSeed(j)) pals.push(G[j].genre); }
+  out.push(uLean[g.i] ? `${uLean[g.i]} of the 40 genres that sound closest are named as underground${pals.length ? `, such as ${pals.join(", ")}` : ""}. About 3 would be usual.` : "None of the 40 genres that sound closest are named as underground.");
+  if (x.scene) out.push(`A local scene: ${g.regions.join(", ")} and “${x.scene}”.`);
+  out.push(`Number ${num(g.rank)} of ${num(N)} by popularity.`);
+  return out;
+}
+// ---------- world mode: music that belongs to a place, by place and by kind
+function isWorld() { return S.mode === "world"; }
+const GW = window.World, GDEF = () => ({ kinds: new Set(GW.KINDS.filter(x => x.on).map(x => x.k)), in: new Set(), skip: 1000, unheard: false, rep: new Set() });
+const GD = GDEF(); let worldDone = false;
+const KIND = Object.fromEntries(GW.KINDS.map(x => [x.k, x]));
+function ensureWorld() {
+  if (worldDone) return; worldDone = true;
+  GW.compute(G, extra, g => STOCK.test(g.text), g => SPOKEN.test(g.text)).forEach((w, i) => { const g = G[i]; g.world = w; g.kind = w ? KIND[w.kind].name : ""; g.places = w ? w.places : []; });
+}
+function applyWorld() {
+  ensureWorld();
+  const groups = parseQuery(S.q), kindC = {}, placeC = new Map(), hid = new Set();
+  if (GD.rep.size) { ensureMetrics(); for (const slug of GD.rep) { const g = bySlug.get(slug); if (g) { hid.add(g); closest(g, 100).forEach(o => hid.add(o)); } } }
+  results = [];
+  for (const g of G) {
+    match[g.i] = gone[g.i] = 0;
+    const w = g.world; if (!w || hid.has(g) || g.rank <= GD.skip || GD.unheard && heard.has(g.slug) && g !== S.sel) continue;
+    const t = S.qArtist ? g.text2 : g.text; if (groups.length && !groups.some(gr => gr.every(x => x.test(t) !== x.not))) continue;
+    const here = !GD.in.size || w.places.some(p => GD.in.has(p)), kind = GD.kinds.has(w.kind);
+    if (here) kindC[w.kind] = (kindC[w.kind] || 0) + 1; // a list's counts ignore its own picks
+    if (kind) for (const p of w.places) placeC.set(p, (placeC.get(p) || 0) + 1);
+    if (here && kind) { match[g.i] = 1; results.push(g); }
+  }
+  sortResults(); refreshWorld(kindC, placeC); renderChips();
+  $("count").textContent = `${results.length.toLocaleString("en")} world genres`;
+  afterFilter();
+}
+const gUI = { kinds: new Map(), places: new Map(), groups: [] };
+for (const x of GW.KINDS) wordRow($("gKinds"), gUI.kinds, x, () => GD.kinds, (x.k === "local" ? "Any name from outside Europe and North America with no global style word in it, plus: " : "Words: ") + x.list.join(", ").replace(/\*/g, "…"));
+for (const [name, list] of GW.PLACES) {
+  const all = el("button", { className: "link", textContent: "All of it" }), sum = el("b"), box = el("div", { className: "facet" });
+  all.onclick = () => { const on = list.every(p => GD.in.has(p)); for (const p of list) on ? GD.in.delete(p) : GD.in.add(p); applyFilters(); };
+  for (const p of list) { const cb = el("input", { type: "checkbox" }), n = el("b"), row = el("label", {}, cb, el("span", { textContent: p }), n); cb.onchange = () => { cb.checked ? GD.in.add(p) : GD.in.delete(p); applyFilters(); }; gUI.places.set(p, { cb, n, row }); box.append(row); }
+  const d = el("details", {}, el("summary", {}, el("span", { textContent: name }), sum), el("div", {}, ...(list.length > 1 ? [all] : []), box));
+  gUI.groups.push({ list, sum, all, d }); $("gPlaces").append(d);
+}
+$("g-skip").oninput = e => { GD.skip = +e.target.value; queueFilters(); };
+$("g-unheard").onchange = e => { GD.unheard = e.target.checked; applyFilters(); };
+$("gReset").onclick = () => { Object.assign(GD, GDEF()); S.q = $("q").value = ""; applyFilters(); };
+$("gDig").onclick = dig;
+function refreshWorld(kindC, placeC) {
+  gUI.kinds.forEach(({ cb, n }, key) => { cb.checked = GD.kinds.has(key); n.textContent = (kindC[key] || 0).toLocaleString("en"); });
+  gUI.places.forEach(({ cb, n, row }, p) => { const c = placeC.get(p) || 0; cb.checked = GD.in.has(p); n.textContent = c.toLocaleString("en"); row.classList.toggle("zero", !c && !cb.checked); });
+  for (const { list, sum, all } of gUI.groups) {
+    const picked = list.filter(p => GD.in.has(p)).length, c = list.reduce((s, p) => s + (placeC.get(p) || 0), 0);
+    sum.textContent = picked ? `${picked === list.length ? "all" : picked} picked` : c.toLocaleString("en"); sum.classList.toggle("on", !!picked); all.textContent = picked === list.length ? "None of it" : "All of it";
+  }
+  $("g-skip").value = GD.skip; $("v-gskip").textContent = GD.skip ? `top ${num(GD.skip)}` : "none"; $("g-unheard").checked = GD.unheard;
+}
+function worldReasons(g) {
+  const w = g.world, out = [];
+  if (!w) return ["Nothing in its name ties it to a place or a tradition."];
+  if (!match[g.i]) {
+    if (!GD.kinds.has(w.kind)) out.push(`“${g.kind}” is switched off.`);
+    if (GD.in.size && !w.places.some(p => GD.in.has(p))) out.push("It is from somewhere you haven't picked.");
+    if (g.rank <= GD.skip) out.push(`Left out for being number ${num(g.rank)} by popularity.`);
+    if (!out.length) out.push("Hidden by your search, or by a genre you said no to.");
+  }
+  const m = KIND[w.kind].re.exec(g.text);
+  out.push(`${g.kind}${m ? `: its name says “${m[0]}”` : ": a local name with no global style in it"}.`);
+  out.push(w.places[0] === GW.UNPLACED ? "Not tied to a single place." : `From ${w.places.join(", ")}.`, `Number ${num(g.rank)} of ${num(N)} by popularity.`);
+  return out;
+}
+const travel = g => { const from = new Set(g.places || []); return similarIn(g, results.filter(o => !heard.has(o.slug) && !o.places.some(p => from.has(p)))); };
+const deeper = g => similarIn(g, results.filter(o => o.rank > g.rank + 150 && !heard.has(o.slug)));
+const similarIn = (g, pool) => { let best = null, bd = Infinity; for (const o of pool) if (o !== g) { let s = 0; for (const d of SOUND) s += ((o[d] - g[d]) / stats[d].sd) ** 2; if (s < bd) { bd = s; best = o; } } return best; };
+
+// ---------- artists: every artist in the data and the genres they are in (data/artists.js, fetched when first needed)
+let artistsAsked = null, AL = [], AM = new Map();
+const fold = s => { s = s.toLowerCase(); return /^[ -~]*$/.test(s) ? s : s.normalize("NFKD").replace(/\p{M}/gu, ""); };
+const loadArtists = () => artistsAsked = artistsAsked || new Promise((ok, no) => {
+  const s = el("script", { src: "data/artists.js?v=20261203c" });
+  s.onload = () => {
+    const of = t => t ? t.split(",").map(x => parseInt(x, 36)) : [], many = t => t ? t.split(",").length : 0;
+    AL = window.EN_ARTISTS.split("\n").map(l => {
+      const [n, a, b] = l.split("\t"); let set;
+      return { n, f: fold(n), many: many(a) * 2 + many(b), get set() { return set = set || new Set([...of(a), ...of(b)]); } };
+    });
+    for (const a of AL) if (!AM.has(a.f)) AM.set(a.f, a);
+    ok();
+  };
+  s.onerror = () => { artistsAsked = null; no(); };
+  document.head.append(s);
+});
+const findArtist = n => AM.get(fold(n));
+function artistHits(q) {
+  q = fold(q.trim()); const out = [];
+  if (q.length < 2) return out;
+  for (const a of AL) {
+    const at = a.f.indexOf(q); if (at < 0 || at > 0 && q.length < 3) continue;
+    const edge = at === 0 || /[^\p{L}\p{N}]/u.test(a.f[at - 1]);
+    out.push([a.f === q ? 0 : at === 0 ? 1 : edge ? 2 : 3, a]);
+  }
+  return out.sort((x, y) => x[0] - y[0] || y[1].many - x[1].many || x[1].n.length - y[1].n.length).slice(0, 6).map(x => x[1]);
+}
+let hitTurn = 0;
+function showHits() {
+  const q = $("q").value, t = ++hitTurn, box = $("hits");
+  if (q.trim().length < 2 || /["|]|(^|\s)-/.test(q)) return hideHits();
+  loadArtists().then(() => {
+    if (t !== hitTurn || document.activeElement !== $("q")) return;
+    const list = artistHits(q); if (!list.length) return hideHits();
+    box.replaceChildren(el("p", { textContent: "Artists" }), ...list.map(a => {
+      const of = [...a.set].map(i => G[i].genre), b = el("button", {}, el("strong", { textContent: a.n }), el("span", { textContent: of.slice(0, 3).join(", ") + (of.length > 3 ? ` and ${of.length - 3} more` : "") }));
+      b.onclick = () => pickArtist(a); return b;
+    }));
+    box.hidden = false;
+  }, () => {});
+}
+function hideHits() { hitTurn++; $("hits").hidden = true; }
+function pickArtist(a) { // shows only this artist's genres, and plays them
+  hideHits(); if (scanning) setScan(false);
+  if (!isExplore()) setMode("explore", false);
+  S.q = $("q").value = ""; for (const s of ["fam", "reg", "famX", "regX"]) S[s].clear(); S.range = {}; S.artist = a;
+  applyFilters(); const g = G[[...a.set][0]];
+  select(g, false); fit(); playArtist(g, a.n);
+}
+$("q").addEventListener("input", showHits); $("q").addEventListener("focus", showHits);
+$("q").addEventListener("keydown", e => { if (e.key === "ArrowDown" && !$("hits").hidden) { e.preventDefault(); $("hits").querySelector("button").focus(); } });
+$("hits").addEventListener("keydown", e => {
+  const b = [...$("hits").querySelectorAll("button")], i = b.indexOf(document.activeElement);
+  if (e.key === "ArrowDown") { e.preventDefault(); b[Math.min(b.length - 1, i + 1)].focus(); }
+  if (e.key === "ArrowUp") { e.preventDefault(); i > 0 ? b[i - 1].focus() : $("q").focus(); }
+});
+document.querySelector(".search").addEventListener("focusout", e => { if (!e.currentTarget.contains(e.relatedTarget)) hideHits(); });
+
+// ---------- controls ----------
+for (const d of DIMS) { $("ax").append(new Option(d.name, d.k)); $("ay").append(new Option(d.name, d.k)); }
+$("ac").append(new Option("Original", "original"), ...DIMS.map(d => new Option(d.name, d.k)));
+for (const id of ["ax", "ay"]) $(id).onchange = e => { S[id] = e.target.value; animateTo(); saveHash(); };
+$("ac").onchange = e => { S.ac = e.target.value; recolor(); draw(); saveHash(); };
+$("fade").onchange = e => { S.fade = e.target.checked; draw(); };
+function closeAxes() { $("axes").hidden = true; $("axBtn").setAttribute("aria-expanded", "false"); }
+$("axBtn").onclick = () => { const o = $("axes").hidden; $("axes").hidden = !o; $("axBtn").setAttribute("aria-expanded", o); };
+$("q").addEventListener("input", e => { S.q = e.target.value; queueFilters(); });
+$("qArtist").onchange = e => { S.qArtist = e.target.checked; queueFilters(); };
+function retheme() {
+  cssCache = null; accentKey = ""; setIc("themeIc", getCSS().dark ? "sun" : "moon"); recolor(); setAccent(); refreshRanges(); syncPlay(); draw();
+  if (S.sel) renderDetail(S.sel), syncPlay(); if (S.view === "list") renderList();
+}
+$("theme").onclick = () => { const t = getCSS().dark ? "light" : "dark"; document.documentElement.dataset.theme = t; try { localStorage.setItem("en-theme", t); } catch {} retheme(); };
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme);
+function setFilters(open) {
+  open ? document.body.dataset.filters = "open" : delete document.body.dataset.filters;
+  $("toggleFilters").setAttribute("aria-expanded", open);
+  if (open && !wide() && S.sel) select(null);
+  refreshRanges(); layout(true); setTimeout(() => { chromeDirty = true; draw(); if (S.view === "list") renderList(); }, 340);
+}
+$("toggleFilters").onclick = () => setFilters(!filtersOpen());
+$("fClose").onclick = () => { setFilters(false); $("toggleFilters").focus(); };
+document.querySelectorAll("#explorePanel details").forEach(d => d.addEventListener("toggle", refreshRanges));
+$("aboutBtn").onclick = () => $("aboutDialog").showModal(); $("abClose").onclick = () => $("aboutDialog").close();
+for (const id of ["aboutDialog", "spDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
+petals($("logo"), [92, 62, 100, 74, 86], ["#f0532d", "#e8a20c", "#3f9b1f", "#2f7de0", "#a24fd0"]);
+document.addEventListener("keydown", e => {
+  if (document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
+  if (e.key === "Escape") {
+    if (!$("hits").hidden) { if ($("hits").contains(t)) $("q").focus(); hideHits(); } else if (!$("axes").hidden) closeAxes(); else if (boxMode) setBox(false); else if (field && t.value) return; else if (field) t.blur(); else if (!wide() && filtersOpen()) setFilters(false); else if (S.sel) select(null);
+    return;
+  }
+  if (field) return;
+  if (e.key === "/") { e.preventDefault(); $("q").focus(); }
+  else if (e.key === " " && !press) { e.preventDefault(); toggle(); }
+  else if (!e.repeat) ({ n: () => results.length && surprise(), p: goBack, j: () => nextSong(), x: anySong, r: () => $("keep").click(), f: () => setFilters(!filtersOpen()), w: () => toMode(isWeird() ? "explore" : "weird"), u: () => toMode(isUnder() ? "explore" : "underground"), g: () => toMode(isWorld() ? "explore" : "world") }[e.key.toLowerCase()] || (() => {}))();
+});
+
+// ---------- shareable URL ----------
+function saveHash() {
+  const p = new URLSearchParams();
+  if (S.q.trim()) p.set("q", S.q.trim());
+  if (S.qArtist) p.set("artists", 1);
+  if (S.fam.size) p.set("family", [...S.fam].join("~"));
+  if (S.reg.size) p.set("region", [...S.reg].join("~"));
+  if (S.famX.size) p.set("nofamily", [...S.famX].join("~"));
+  if (S.regX.size) p.set("noregion", [...S.regX].join("~"));
+  for (const [d, r] of Object.entries(S.range)) p.set(d, r.join("-"));
+  if (S.ax !== "bouncy") p.set("x", S.ax);
+  if (S.ay !== "electric") p.set("y", S.ay);
+  if (S.ac !== "original") p.set("colour", S.ac);
+  if (S.view !== "map") p.set("view", S.view);
+  if (isWeird()) {
+    p.set("mode", "weird"); p.set("w", WD.w.join("")); p.set("n", WD.n); p.set("skip", WD.skip);
+    p.set("out", [...WD.out].join("~")); p.set("flags", [WD.hits, WD.stock, WD.spoken, WD.unheard, WD.trad].map(Number).join(""));
+    if (WD.rep.size) p.set("not", [...WD.rep].join("~"));
+  }
+  if (isUnder()) {
+    p.set("mode", "underground"); p.set("take", [...UD.out].join("~")); p.set("signs", [...UD.signs].join("~"));
+    p.set("u", [UD.skip, UD.lean, UD.cap].join("-")); p.set("ways", [UD.byName, UD.bySound, UD.byScene, UD.unheard].map(Number).join(""));
+    if (UD.words.trim()) p.set("words", UD.words.trim());
+    if (UD.rep.size) p.set("not", [...UD.rep].join("~"));
+  }
+  if (isWorld()) {
+    p.set("mode", "world"); p.set("kinds", [...GD.kinds].join("~")); p.set("g", [GD.skip, +GD.unheard].join("-"));
+    if (GD.in.size) p.set("where", [...GD.in].join("~"));
+    if (GD.rep.size) p.set("not", [...GD.rep].join("~"));
+  }
+  if (isExplore() && S.artist) p.set("artist", S.artist.n);
+  if (S.sel) p.set("genre", S.sel.slug);
+  const s = p.toString();
+  if (location.hash.slice(1) !== s) history.replaceState(null, "", s ? "#" + s : location.pathname + location.search);
+}
+function loadHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  S.q = $("q").value = p.get("q") || ""; S.qArtist = $("qArtist").checked = p.has("artists");
+  S.fam = new Set((p.get("family") || "").split("~").filter(x => famUI.has(x)));
+  S.reg = new Set((p.get("region") || "").split("~").filter(x => regUI.has(x)));
+  S.famX = new Set((p.get("nofamily") || "").split("~").filter(x => famUI.has(x))); S.regX = new Set((p.get("noregion") || "").split("~").filter(x => regUI.has(x)));
+  S.range = {};
+  for (const { k: d } of DIMS) { const m = /^(\d+)-(\d+)$/.exec(p.get(d) || ""); if (m && +m[1] <= +m[2] && +m[2] <= 100) S.range[d] = [+m[1], +m[2]]; }
+  if (S.range.popularity) { S.range.rank = popToRank(S.range.popularity); delete S.range.popularity; } // links made before ranks
+  { const m = /^(\d+)-(\d+)$/.exec(p.get("rank") || ""); if (m && +m[1] >= 1 && +m[1] <= +m[2] && +m[2] <= N) S.range.rank = [+m[1], +m[2]]; }
+  S.ax = DIM[p.get("x")] ? p.get("x") : "bouncy"; S.ay = DIM[p.get("y")] ? p.get("y") : "electric";
+  S.ac = DIM[p.get("colour")] ? p.get("colour") : "original";
+  $("ax").value = S.ax; $("ay").value = S.ay; $("ac").value = S.ac;
+  const g = bySlug.get(p.get("genre")), view = p.get("view") === "list" ? "list" : "map";
+  S.sel = null; kin = []; kinSet = new Set(); S.view = view; if (S.reg.size || S.regX.size) $("regBox").open = true;
+  if (p.get("mode") === "weird") {
+    if (/^[0-4]{6}$/.test(p.get("w"))) WD.w = [...p.get("w")].map(Number);
+    const num = (key, a, b, d) => { const v = parseInt(p.get(key), 10); return v >= a && v <= b ? v : d; };
+    WD.n = num("n", 25, 1500, 300); WD.skip = num("skip", 0, 95, 50);
+    if (p.has("out")) WD.out = new Set(p.get("out").split("~").filter(f => outUI.has(f)));
+    if (/^[01]{5}$/.test(p.get("flags"))) [WD.hits, WD.stock, WD.spoken, WD.unheard, WD.trad] = [...p.get("flags")].map(c => c === "1");
+    WD.rep = new Set((p.get("not") || "").split("~").filter(s => bySlug.has(s)));
+  }
+  if (p.get("mode") === "underground") {
+    const keys = (name, list, all) => p.has(name) ? new Set(p.get(name).split("~").filter(x => list.some(o => o.k === x))) : all;
+    Object.assign(UD, UDEF()); UD.out = keys("take", UG.OUT, UD.out); UD.signs = keys("signs", UG.SIGNS, UD.signs); UD.words = (p.get("words") || "").slice(0, 300);
+    const m = /^(\d{1,4})-(\d{1,2})-(\d{1,3})$/.exec(p.get("u") || ""); if (m) { UD.skip = Math.min(5500, +m[1]); UD.lean = Math.max(1, Math.min(40, +m[2])); UD.cap = Math.max(5, Math.min(200, +m[3])); }
+    if (/^[01]{4}$/.test(p.get("ways"))) [UD.byName, UD.bySound, UD.byScene, UD.unheard] = [...p.get("ways")].map(c => c === "1");
+    UD.rep = new Set((p.get("not") || "").split("~").filter(x => bySlug.has(x)));
+  }
+  if (p.get("mode") === "world") {
+    Object.assign(GD, GDEF());
+    if (p.has("kinds")) GD.kinds = new Set(p.get("kinds").split("~").filter(x => KIND[x]));
+    GD.in = new Set((p.get("where") || "").split("~").filter(x => gUI.places.has(x)));
+    const m = /^(\d{1,4})-([01])$/.exec(p.get("g") || ""); if (m) { GD.skip = Math.min(5500, +m[1]); GD.unheard = m[2] === "1"; }
+    GD.rep = new Set((p.get("not") || "").split("~").filter(x => bySlug.has(x)));
+    for (const { list, d } of gUI.groups) if (list.some(x => GD.in.has(x))) d.open = true;
+  }
+  { const n = p.get("artist"); S.artist = n ? { n, set: null } : null; // the list is still to come
+    if (n) loadArtists().then(() => { if (!S.artist || S.artist.n !== n) return; S.artist = findArtist(n) || null; if (isExplore()) applyFilters(); }, () => {}); }
+  setMode(["weird", "underground", "world"].includes(p.get("mode")) ? p.get("mode") : "explore", false); setView(view);
+  select(g || null, false); if (g) centre(g);
+}
+addEventListener("hashchange", loadHash);
+
+if (innerWidth >= 1180) document.body.dataset.filters = "open"; else $("toggleFilters").setAttribute("aria-expanded", "false");
+setIc("themeIc", getCSS().dark ? "sun" : "moon");
+if (innerWidth < 560) $("q").placeholder = "Search";
+recolor(); resize();
+loadHash();
+})();

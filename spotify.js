@@ -1,0 +1,345 @@
+"use strict";
+/* Links the listener's own Spotify account, saves tracks to their library and, if they allow it,
+   plays full songs in the page with Spotify's Web Playback SDK (Premium only).
+   Authorization Code with PKCE: no client secret and no server. Tokens stay in this
+   browser's localStorage and are sent only to accounts.spotify.com and api.spotify.com. */
+(() => {
+const SCOPES = "user-library-modify user-library-read";
+const PLAY_SCOPES = "streaming user-modify-playback-state user-read-email user-read-private"; // the SDK asks for the last two; nothing here reads them
+const AUTH = "https://accounts.spotify.com/authorize", TOKEN = "https://accounts.spotify.com/api/token", API = "https://api.spotify.com/v1";
+const K = { id: "en-sp-client", tok: "en-sp-token", pend: "en-sp-pending" };
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+
+const read = (s, k) => { try { return JSON.parse(s.getItem(k)); } catch { return null; } };
+const write = (s, k, v) => { try { v == null ? s.removeItem(k) : s.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+let token = read(localStorage, K.tok);
+const saved = new Map(); // track id -> boolean, for this visit
+let notice = "", busy = false, current = null;
+
+class SpotifyError extends Error { constructor(msg, kind) { super(msg); this.kind = kind; } }
+const linked = () => !!token;
+const clientId = () => read(localStorage, K.id) || "";
+const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, "");
+const onLoopback = location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "[::1]";
+
+// ---------- PKCE ----------
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const random = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+const challenge = async v => b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)));
+
+async function authorizeUrl(id, full) {
+  const verifier = random(48), state = random(16);
+  if (!write(sessionStorage, K.pend, { verifier, state, id, uri: redirectUri(), hash: location.hash }))
+    throw new SpotifyError("This browser is blocking storage, so sign-in can't work here.");
+  return AUTH + "?" + new URLSearchParams({
+    client_id: id, response_type: "code", redirect_uri: redirectUri(), state, scope: full ? SCOPES + " " + PLAY_SCOPES : SCOPES,
+    code_challenge_method: "S256", code_challenge: await challenge(verifier),
+  });
+}
+async function tokenRequest(body) {
+  let r;
+  try { r = await fetch(TOKEN, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body), credentials: "omit" }); }
+  catch { throw new SpotifyError("Couldn't reach Spotify. Check your connection.", "network"); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new SpotifyError(
+    d.error === "invalid_client" ? "Spotify doesn't recognise that Client ID." :
+    d.error === "invalid_grant" ? "The Spotify link has expired. Link it again." : `Spotify sign-in failed (${d.error || r.status}).`,
+    d.error || "http");
+  return d;
+}
+function storeToken(d, old = {}) {
+  token = { access: d.access_token, refresh: d.refresh_token || old.refresh, expires: Date.now() + (d.expires_in || 3600) * 1000,
+    id: old.id, name: old.name || "", scope: d.scope || old.scope || "" };
+  write(localStorage, K.tok, token);
+}
+function forget(msg = "") { token = null; stopPlayer(); saved.clear(); write(localStorage, K.tok, null); notice = msg; render(); }
+
+async function accessToken(force) {
+  if (!token) throw new SpotifyError("Spotify isn't linked.", "unlinked");
+  const stale = t => Date.now() > t.expires - 60000;
+  if (!force && !stale(token)) return token.access;
+  const before = token.access;
+  const run = async () => { // one refresh at a time, across tabs: refresh tokens can rotate
+    token = read(localStorage, K.tok) || token;
+    if (token.access !== before && !stale(token)) return token.access;
+    const old = token;
+    try { storeToken(await tokenRequest({ grant_type: "refresh_token", refresh_token: old.refresh, client_id: old.id }), old); }
+    catch (e) { if (e.kind === "invalid_grant" || e.kind === "invalid_client") forget(e.message); throw e; }
+    return token.access;
+  };
+  return navigator.locks ? navigator.locks.request("en-sp-refresh", run) : run();
+}
+
+// ---------- API ----------
+async function api(method, path, retried, body) {
+  const t = await accessToken(retried);
+  let r;
+  try { r = await fetch(API + path, { method, headers: { Authorization: "Bearer " + t, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), credentials: "omit" }); }
+  catch { throw new SpotifyError("Couldn't reach Spotify. Check your connection.", "network"); }
+  if (r.status === 401 && !retried) return api(method, path, true, body);
+  if (!r.ok) {
+    const d = await r.json().catch(() => ({})), why = (d.error && (d.error.reason || d.error.message)) || "";
+    const player = path.startsWith("/me/player");
+    const msg = (player && { 403: "Spotify won't play this song here.", 404: "Spotify's player in this page isn't ready.", 400: "Spotify couldn't play this song." }[r.status]) || {
+      401: "Spotify no longer accepts this link. Unlink and link again.",
+      403: "Spotify refused. The app owner needs Premium, and your account must be added under User Management in the Spotify dashboard.",
+      429: why === "QUOTA_EXCEEDED" ? "Spotify's daily limit for your app is used up. Try again later." : "Too many requests. Wait a moment and try again.",
+      400: "Spotify couldn't find this track. It may have been removed.", 404: "Spotify couldn't find this track. It may have been removed.",
+    }[r.status] || `Spotify error ${r.status}.`;
+    throw new SpotifyError(msg, r.status);
+  }
+  const text = await r.text();
+  try { return text ? JSON.parse(text) : null; } catch { return null; }
+}
+const uris = id => "?" + new URLSearchParams({ uris: "spotify:track:" + id });
+const okId = id => /^[A-Za-z0-9]{22}$/.test(id);
+
+async function save(id) { await api("PUT", "/me/library" + uris(id)); saved.set(id, true); }
+async function remove(id) { await api("DELETE", "/me/library" + uris(id)); saved.set(id, false); }
+async function check(id) {
+  const d = await api("GET", "/me/library/contains" + uris(id));
+  if (Array.isArray(d) && !saved.has(id)) saved.set(id, !!d[0]);
+}
+
+// ---------- returning from Spotify (runs before app.js reads the address) ----------
+const back = new URLSearchParams(location.search);
+const pend = read(sessionStorage, K.pend);
+const returning = back.has("state") && (back.has("code") || back.has("error"));
+if (returning) {
+  write(sessionStorage, K.pend, null); // single use
+  history.replaceState(null, "", location.pathname + ((pend && pend.hash) || ""));
+  finish();
+}
+async function finish() {
+  if (!pend || back.get("state") !== pend.state) { notice = "That sign-in didn't start here, so it was ignored. Try linking again."; return after(); }
+  if (back.has("error")) { notice = back.get("error") === "access_denied" ? "You cancelled the Spotify link." : `Spotify said: ${back.get("error")}`; return after(); }
+  busy = true;
+  try {
+    const d = await tokenRequest({ grant_type: "authorization_code", code: back.get("code"), redirect_uri: pend.uri, client_id: pend.id, code_verifier: pend.verifier });
+    storeToken(d, { id: pend.id });
+    notice = "";
+    try { const me = await api("GET", "/me"); if (token) { token.name = me.display_name || me.id || ""; write(localStorage, K.tok, token); } }
+    catch (e) { notice = e.message; }
+    toast(notice || (can() ? "Spotify linked. Songs now play in full." : "Spotify linked. Press S to save the playing song."));
+    if (token && can()) { setFull(true); }
+  } catch (e) { notice = e.message; }
+  busy = false; after();
+}
+function after() { const go = () => { render(); if (notice) open(); }; document.readyState === "loading" ? addEventListener("DOMContentLoaded", go) : go(); }
+
+// ---------- toast ----------
+let toastTimer = 0;
+function toast(msg, bad) {
+  const show = () => {
+    const t = $("toast"); t.textContent = msg; t.classList.toggle("bad", !!bad); t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 7000 : 3500);
+  };
+  document.readyState === "loading" ? addEventListener("DOMContentLoaded", show) : show();
+}
+
+// ---------- full songs: Spotify's own player, running in this page ----------
+const can = () => !!token && (token.scope || "").split(" ").includes("streaming");
+let full = (() => { try { return localStorage.getItem("en-sp-full") !== "0"; } catch { return true; } })();
+let sdk = null, device = "", ready = null, broken = "", st = { paused: true, pos: 0, dur: 0, at: 0 }, want = "", cur = "", old = "", begun = false, over = false, watch = 0, vol = .8;
+const on = () => full && can() && !broken;
+function setFull(v) { full = v; broken = ""; try { localStorage.setItem("en-sp-full", v ? "1" : "0"); } catch {} if (on()) boot().catch(() => {}); if (P.onswitch) P.onswitch(); render(); }
+function stopPlayer() { clearTimeout(watch); if (sdk) sdk.disconnect(); sdk = null; device = ""; ready = null; st = { paused: true, pos: 0, dur: 0, at: 0 }; }
+function fatal(msg) { const was = on(); broken = msg; clearTimeout(watch); stopPlayer(); if (was) toast(msg + " Playing 30-second previews instead.", true); render(); }
+function boot() { // resolves once this page is a Spotify device
+  return ready ||= new Promise((res, rej) => {
+    const no = msg => { fatal(msg); rej(new SpotifyError("", "fatal")); };
+    const timer = setTimeout(() => { if (!device) no("Spotify's player didn't start."); }, 15000);
+    const make = () => {
+      if (!token) return no("Spotify isn't linked.");
+      sdk = new Spotify.Player({ name: "Every Noise Explorer", volume: vol, getOAuthToken: cb => accessToken().then(cb, () => {}) });
+      sdk.addListener("ready", d => { device = d.device_id; clearTimeout(timer); res(); });
+      sdk.addListener("not_ready", () => { device = ""; ready = null; });
+      sdk.addListener("initialization_error", () => no("This browser can't run Spotify's player."));
+      sdk.addListener("authentication_error", () => no("Spotify didn't accept the permission to play. Link again."));
+      sdk.addListener("account_error", () => no("Full songs need Spotify Premium."));
+      sdk.addListener("playback_error", () => fail());
+      sdk.addListener("autoplay_failed", () => { st.paused = true; if (P.onchange) P.onchange(); toast("Press play to start."); clearTimeout(watch); });
+      sdk.addListener("player_state_changed", changed);
+      sdk.connect().then(ok => { if (!ok) no("Spotify's player couldn't connect."); });
+    };
+    if (window.Spotify && window.Spotify.Player) return make();
+    window.onSpotifyWebPlaybackSDKReady = make;
+    const s = el("script", { src: "https://sdk.scdn.co/spotify-player.js", async: true });
+    s.onerror = () => { s.remove(); clearTimeout(timer); no("Couldn't load Spotify's player."); };
+    document.head.append(s);
+  });
+}
+const now = () => st.paused ? st.pos : Math.min(st.dur || Infinity, st.pos + Date.now() - st.at);
+function fail() { clearTimeout(watch); if (!want || begun) return; want = ""; st = { paused: true, pos: 0, dur: 0, at: 0 }; if (sdk) sdk.pause().catch(() => {}); if (P.onfail) P.onfail(); }
+function changed(s) {
+  if (!want) return;
+  if (!s) { st = { ...st, pos: now(), paused: true, at: Date.now() }; return P.onchange && P.onchange(); } // playback moved to another device
+  const t = s.track_window.current_track, uri = t && t.uri;
+  if (!begun) { // until our song starts, late news about the song before it is ignored
+    if (!uri || s.paused || (uri === old && old !== "spotify:track:" + want)) return;
+    begun = true; over = false; cur = uri; clearTimeout(watch);
+  } else if (!over) {
+    const near = st.dur && now() > st.dur - 2500, done = s.paused && s.position === 0 && (near || (s.track_window.previous_tracks || []).some(x => x.uri === cur));
+    if (uri !== cur || done) { over = true; st = { ...st, paused: true, pos: 0, at: Date.now() }; if (P.onchange) P.onchange(); if (P.onended) P.onended(); return; }
+  }
+  if (over) { if (s.paused || uri !== cur) return; over = false; } // started again by hand
+  st = { paused: s.paused, pos: s.position, dur: s.duration, at: Date.now() };
+  if (P.onchange) P.onchange();
+}
+async function startSong(id) {
+  if (!okId(id)) throw new SpotifyError("", "id");
+  want = id; old = cur; begun = over = false; st = { paused: false, pos: 0, dur: 0, at: Date.now() }; clearTimeout(watch);
+  try {
+    await boot();
+    if (want !== id || st.paused) return;
+    const go = () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), false, { uris: ["spotify:track:" + id] });
+    try { await go(); }
+    catch (e) { if (e.kind !== 404) throw e; await new Promise(r => setTimeout(r, 1200)); if (want !== id) return; await go(); } // a new device can take a moment
+    if (want === id && st.paused && !begun) sdk.pause().catch(() => {});
+    if (want === id && !begun) watch = setTimeout(() => { if (want === id) fail(); }, 8000);
+  } catch (e) { if (want === id) { want = ""; st = { paused: true, pos: 0, dur: 0, at: 0 }; } throw e; }
+}
+async function more(g, list) { // other songs by the artists listed for this genre
+  const asked = g.asked || (g.asked = new Set()), have = new Set(list.map(x => x.track_id)), found = [];
+  const left = [...new Set(list.map(x => x.artist))].filter(a => !asked.has(a)), take = left.length > 3 ? 3 : 10;
+  for (const a of left.slice(0, 4)) {
+    asked.add(a);
+    let d; try { d = await api("GET", "/search?" + new URLSearchParams({ q: `artist:"${a.replace(/"/g, "")}"`, type: "track", limit: "10" })); } catch { break; }
+    const own = ((d && d.tracks && d.tracks.items) || []).filter(t => t && okId(t.id) && !have.has(t.id) && t.is_playable !== false && t.artists.some(x => x.name.toLowerCase() === a.toLowerCase()));
+    for (const t of own.slice(0, take)) { have.add(t.id); found.push({ track: t.name, artist: a, track_id: t.id, preview: "" }); }
+  }
+  return found;
+}
+async function byArtist(a) {
+  let d; try { d = await api("GET", "/search?" + new URLSearchParams({ q: `artist:"${a.replace(/"/g, "")}"`, type: "track", limit: "10" })); } catch { return []; }
+  const same = s => s.toLowerCase().replace(/&/g, "and").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, "").replace(/^the(?=.{3})/, "");
+  return ((d && d.tracks && d.tracks.items) || []).filter(t => t && okId(t.id) && t.is_playable !== false && t.artists.some(x => same(x.name) === same(a)))
+    .map(t => ({ track: t.name, artist: t.artists.map(x => x.name).join(", "), track_id: t.id, preview: "", url: "", page: "", via: "" }));
+}
+const P = {
+  on, start: startSong, more, byArtist, onchange: null, onended: null, onfail: null, onswitch: null,
+  paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000,
+  pause() { clearTimeout(watch); if (st.paused && !want) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; if (sdk) sdk.pause().catch(() => {}); if (P.onchange) P.onchange(); },
+  resume() { if (!sdk) return; if (!begun) { const id = want; if (id) startSong(id).catch(() => P.onfail && P.onfail()); return; } st = { ...st, paused: false, at: Date.now() }; sdk.resume().catch(() => {}); if (P.onchange) P.onchange(); },
+  seek(s) { if (!sdk) return; st = { ...st, pos: s * 1000, at: Date.now() }; sdk.seek(Math.round(s * 1000)).catch(() => {}); },
+  volume(v) { vol = v; if (sdk) sdk.setVolume(v).catch(() => {}); },
+  wake() { if (on() && sdk && sdk.activateElement) sdk.activateElement(); }, // must run inside a click
+};
+
+// ---------- save button in the genre panel ----------
+const working = new Set();
+async function act(g, kind) {
+  const id = g.track_id, title = g.track, by = g.artist;
+  if (!linked()) return open();
+  if (working.has(id) || !okId(id)) return okId(id) ? undefined : toast("This one isn't on Spotify.");
+  if (kind === "save" && saved.get(id)) return toast("Already in your library.");
+  working.add(id); render();
+  try {
+    if (kind === "save") { await save(id); toast(`Saved “${title}” by ${by}`); }
+    else { await remove(id); toast(`Removed “${title}” from your library`); }
+  } catch (e) { toast(e.message, true); }
+  working.delete(id); render();
+}
+let checkTimer = 0, currentId = "";
+function focus(g) { // the genre the S key saves
+  if (g === current && (!g || g.track_id === currentId)) return;
+  current = g; currentId = g ? g.track_id : ""; clearTimeout(checkTimer);
+  const box = $("saveBox"); if (g && box && box._g === g) fill(box, g);
+  if (!g) return;
+  if (linked() && !saved.has(g.track_id) && okId(g.track_id)) // wait, so scanning past genres costs no requests
+    checkTimer = setTimeout(() => check(g.track_id).then(render, () => {}), 400);
+}
+function mount(g) { // returns the node app.js puts in the panel
+  const box = el("div", { id: "saveBox" }); box._g = g;
+  fill(box, g);
+  return box;
+}
+const status = g => ({ none: !okId(g.track_id), linked: linked(), saved: !!saved.get(g.track_id), working: working.has(g.track_id) });
+function fill(box, g) {
+  if (!okId(g.track_id)) return box.replaceChildren(el("p", { className: "quiet", textContent: "This one isn't from Spotify, so it can't be saved there. Its page is linked at the bottom." }));
+  const id = g.track_id, on = saved.get(id), wait = working.has(id);
+  const b = el("button", { className: "wide save" + (on ? " saved" : ""), disabled: wait || !!on });
+  b.textContent = wait ? "Working…" : !linked() ? "Save to Spotify (link your account)" : on ? "✓ In your Spotify library" : "Save to my Spotify library";
+  b.title = linked() && !on ? "Shortcut: S" : "";
+  b.onclick = () => act(g, "save");
+  let rm = null;
+  if (linked() && on && !wait) { rm = el("button", { className: "link", textContent: "Remove from library" }); rm.onclick = () => act(g, "remove"); }
+  box.replaceChildren(b, ...(rm ? [rm] : []));
+}
+
+// ---------- link dialog ----------
+function open() { render(); const d = $("spDialog"); if (!d.open) d.showModal(); }
+async function start(again) {
+  const id = again === true ? (token && token.id) || clientId() : $("spId").value.trim(), withPlay = again === true || $("spFull").checked;
+  if (!/^[0-9a-f]{32}$/i.test(id)) { notice = "A Client ID is 32 letters and numbers. Copy it from your app's page in the Spotify dashboard."; return render(); }
+  write(localStorage, K.id, id);
+  try { location.assign(await authorizeUrl(id, withPlay)); } catch (e) { notice = e.message; render(); }
+}
+function fullBody() {
+  if (!can()) {
+    const b = el("button", { className: "primary", textContent: "Allow full songs" }); b.onclick = () => start(true);
+    return [el("h3", { textContent: "Full songs" }), el("p", { textContent: "Right now you hear 30-second previews. To play whole songs in this page, Spotify asks you to approve a few more permissions: playing music here, and your account type and email, which Spotify's player requires. This page never reads them. Needs Premium." }), b];
+  }
+  const box = el("input", { type: "checkbox", checked: full }); box.setAttribute("role", "switch"); box.onchange = () => setFull(box.checked);
+  return [el("h3", { textContent: "Full songs" }), el("div", { className: "switches" }, el("label", {}, "Play full songs", box)),
+    el("p", { className: "hint", textContent: broken ? broken + " Switch this off and on to try again." : full ? "Songs play in this page through your Spotify account. The moving waveform only works with previews." : "Playing 30-second previews." })];
+}
+function dialogBody() {
+  const ext = (t, href) => el("a", { textContent: t, href, target: "_blank", rel: "noopener" });
+  const note = notice ? [el("p", { className: "spNote", textContent: notice, role: "alert" })] : [];
+  if (busy) return [el("p", { textContent: "Finishing the link…" })];
+  if (linked()) {
+    const un = el("button", { textContent: "Unlink" }); un.onclick = () => forget();
+    return [...note, el("p", { textContent: token.name ? `Linked as ${token.name}.` : "Your Spotify account is linked." }),
+      el("p", { textContent: "Use the button in a genre's panel, or press S, to save its song. Spotify asks you to link again every 6 months." }),
+      ...fullBody(),
+      el("p", {}, "Unlink deletes the sign-in from this browser. To revoke access completely, remove the app at ", ext("spotify.com/account/apps", "https://www.spotify.com/account/apps/"), "."), un];
+  }
+  if (!onLoopback) {
+    const alt = location.hostname === "localhost" ? el("a", { textContent: "Open this page at 127.0.0.1 instead", href: location.href.replace("//localhost", "//127.0.0.1") }) : null;
+    return [...note, el("p", { textContent: alt ? "Spotify doesn't allow sign-in from “localhost”." : "Spotify doesn't allow sign-in from a file opened directly." }),
+      alt || el("p", {}, "Close this tab and double-click ", el("b", { textContent: "Start Every Noise.bat" }), " in the project folder.")];
+  }
+  const copy = el("button", { textContent: "Copy" });
+  copy.onclick = async () => { try { await navigator.clipboard.writeText(redirectUri()); copy.textContent = "Copied"; } catch { copy.textContent = "Select and copy it"; } };
+  const input = el("input", { id: "spId", type: "text", autocomplete: "off", spellcheck: false, placeholder: "Client ID", value: ($("spId") && $("spId").value) || clientId() });
+  input.setAttribute("aria-label", "Client ID");
+  input.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); start(); } };
+  const fullBox = el("input", { id: "spFull", type: "checkbox", checked: !($("spFull") && $("spFull").checked === false) }); fullBox.setAttribute("role", "switch");
+  const go = el("button", { className: "primary", textContent: "Link Spotify" }); go.onclick = () => start();
+  return [...note,
+    el("p", { textContent: "Spotify requires each person to register their own free app. You do this once. It needs a Premium account." }),
+    el("ol", {},
+      el("li", {}, "Open the ", ext("Spotify developer dashboard", "https://developer.spotify.com/dashboard"), " and choose Create app. Any name works. Tick Web API and Web Playback SDK."),
+      el("li", {}, "Add this exact Redirect URI:", el("span", { className: "spUri" }, el("code", { textContent: redirectUri() }), copy)),
+      el("li", {}, "Save, then paste the app's Client ID here. Never paste the Client secret; it isn't needed.")),
+    el("div", { className: "switches" }, el("label", {}, "Also play full songs here (asks for more permissions)", fullBox)),
+    el("div", { className: "spRow" }, input, go),
+    el("p", { className: "hint", textContent: "You sign in on Spotify's own page. This page never sees your password." })];
+}
+function render() {
+  const b = $("spBtn"); if (!b) return;
+  $("spLabel").textContent = linked() ? "Spotify linked" : "Link Spotify";
+  b.title = linked() ? (token.name ? "Linked as " + token.name : "Linked") : "Link Spotify to save songs and play them in full";
+  b.setAttribute("aria-label", b.title);
+  $("spBody").replaceChildren(...dialogBody());
+  const box = $("saveBox"); if (box && box._g) fill(box, box._g);
+  if (window.SpotifyLink && SpotifyLink.onchange) SpotifyLink.onchange();
+}
+function init() {
+  $("spBtn").onclick = () => { notice = ""; open(); };
+  $("spClose").onclick = () => $("spDialog").close();
+  $("spDialog").addEventListener("close", () => { notice = ""; });
+  addEventListener("storage", e => { if (e.key === K.tok) { token = read(localStorage, K.tok); if (!token) { saved.clear(); stopPlayer(); } render(); } });
+  document.addEventListener("keydown", e => {
+    if (e.key.toLowerCase() !== "s" || e.ctrlKey || e.metaKey || e.altKey || e.repeat || document.querySelector("dialog[open]")) return;
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== "range" && e.target.type !== "checkbox") return;
+    if (current) act(current, "save"); // saves only, never removes
+  });
+  render();
+  if (on()) boot().catch(() => {}); // so the first click can start it
+}
+document.readyState === "loading" ? addEventListener("DOMContentLoaded", init) : init();
+window.SpotifyLink = { mount, focus, status, save: g => act(g, "save"), onchange: null, challenge, authorizeUrl, open, toast, player: P };
+})();

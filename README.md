@@ -1,0 +1,110 @@
+# Every Noise Explorer
+
+A map, filter and player for the 6,291 genres of [Every Noise at Once](https://everynoise.com/).
+**Live: https://acosmiccake.github.io/every-noise-explorer/**
+
+To run your own copy, double-click `Start Every Noise.bat` (needed for Spotify), or just open `index.html`. Previews need an internet connection.
+
+## Using it
+
+- **Map**: every dot is a genre. Click one to hear it. Scroll to zoom, drag to pan. The whole page takes the colour of the genre you are on.
+- **Player**: the bar along the bottom. It keeps playing when you close a genre. The waveform is drawn from the sound as you hear it, and clicking it jumps.
+- **Keep playing** (on by default): when a song ends, another song from the same genre follows. In Weird, Underground and World it moves on by itself after 3 songs (see below). The skip button jumps to it. Most genres have about 24 songs, key artists first, then Every Noise's order, listed in the genre's panel. When all have been heard it adds free releases tagged with the genre, then starts over.
+- **Key artists** (in the panels of 2,774 genres): the artists who best stand for the genre, up to 20, playing first. Click one for more of their songs. About 13,900 of the 37,386 entries have no fitting song in the Every Noise data; those are looked up when played, on Spotify if full songs are on, else as Apple previews, which can't be saved to Spotify. In a sample of 60, Apple had songs for 47; a name shared by two acts can bring up the wrong one. The other genres keep Every Noise's order.
+- **Artists**: the panel also lists every other artist the Every Noise data has for the genre (up to 24). **is also in** lists the playing artist's other genres.
+- **Artist search**: type a name in the search box and pick it to see only that artist's genres and play them. It covers 119,036 artists, matched by name, so two acts with one name are merged. The full artist lists on everynoise.com are longer, but no public copy of them was found.
+- 339 genres, such as urbano latino, list only their one example song.
+- **Random song** (the dice, or `X`): any song of any genre, whatever the filters say. The arrows beside it pick a random genre from the current results instead.
+- **Free full releases** (in a genre's panel): whole albums from small labels that give them away, from the Internet Archive. They play in full without Spotify. A release shows up when its uploader tagged it with exactly the genre's name, so big or very specific names may have none.
+- **About it, Related on Every Noise, Its opposite**: facts and links for genres the other datasets cover.
+- **Five petals**: a genre's sound. Clockwise from the top: electric, bouncy, energy, dynamic variation, instrumental.
+- **Lines on the map** join the selected genre to the ten that sound closest.
+- **Charts** (left): the six numbers you can filter by, five sound scores from 0 to 100 and the popularity rank from 1 to 6,291. Drag across a chart, drag its handles, or type the numbers. Bars count the genres that fit everything else you picked. The triangle marks the selected genre. Double-click to reset.
+- **Family and Region**: click once to include, twice to leave out. Several included picks in one list are OR; everything else combines with AND.
+- **Search**: space means AND, `|` means OR, `-word` excludes, `"word"` matches whole words only. **Songs too** also searches artists and tracks.
+- **Axes button** (right): pick any score for either axis or the colour. Shift-drag, or the dashed-square button, filters to a rectangle.
+- **Show only genres like this**: in the panel of a selected genre.
+- **List**: the same results as a sortable table. The download button saves them as CSV. **Scan** plays one song from each.
+- Filters are kept in the address bar, so a link reproduces the view.
+- Keys: `Space` play or pause, `J` next song in this genre, `X` random song, `R` keep playing on or off, `N` random genre from the results, `P` previous, `S` save to Spotify, `/` search, `F` filters, `W` Weird, `U` Underground, `G` World, `Esc` close.
+
+## Weird mode
+
+For finding what fits nowhere. Instead of choosing what a genre *is*, it ranks genres by how badly they fit in, and you choose what to keep out.
+The map becomes a target: normal in the middle, weird at the rim. The angle shows the sound, and the dashed ring is the cut-off.
+
+| Measure | Meaning |
+|---|---|
+| Sounds like nothing else | Far from its 8 nearest neighbours in the five sound scores |
+| Far from the hits | Far from anything the 300 most popular genres sound like |
+| Shouldn't work | A combination of scores that rarely goes together |
+| Black sheep | Unlike the rest of its own family (n/a without a family tag) |
+| Unnameable | Even the most common word in its name is rare |
+| Obscure | Low in the popularity order |
+
+- **Dig** plays a random find you have not played yet. **Go weirder** steps to the nearest-sounding genre that is weirder.
+- **Not this** hides a genre and the 100 that sound closest to it.
+- Pop, children's music, the most popular half, anything close to the hits, traditional and classical music, spa and stock sound, and spoken word are kept out by default. Each can be let back in.
+- The measures are calculated by `weird-metrics.js`. The keep-out lists are word matches at the top of the weird mode block in `app.js`.
+
+## Underground mode
+
+For music not made to sell. The bars at the top of the panel show how many genres each step leaves.
+
+1. **Take out**: ten groups of words, such as pop, virality, commercial dance, chart rap, music with a job, and worship. Open one to read its words, switch it off, or add your own. Traditional, folk and classical is one of them.
+2. **Skip the most popular**: the top 1,500 by default.
+3. **Let in because**: its name says so (eight groups, such as experimental, improvised, noise, DIY), it sounds like those (at least 10 of its 40 closest are named that way; about 3 is usual), or it is a local scene (off by default).
+4. **Balance**: at most 40 from any one family, so metal cannot fill the list.
+
+The score is the plain average of three numbers from 0 to 100: its name, the company it keeps, and how few know it. A name that is experimental, improvised, noise or sound art survives the take-out words, except pop, stock and spoken.
+**Go deeper** steps to the closest-sounding result that is less popular. Selecting any genre says why it is in or out.
+
+All of it is guesswork from names, order and sound. Nothing in the data says why anyone made their music. The word lists are at the top of `underground.js`.
+
+## World mode
+
+Music that belongs to a place. Pick a **kind** (traditional and folk, sacred, classical and court, one instrument, local popular and dance, fusions) and a **place** (13 parts of the world with 90 regions, plus one for no single place; none picked means everywhere).
+Local versions of global styles, such as Turkish trap or Indonesian metal, are off by default, and so are the 1,000 most popular genres.
+**Travel on** steps to the closest sound from another place. `world.js` holds the word lists and the place names. Kind and place are guessed from names, plus the country of origin on Wikidata, so some are wrong or missing.
+
+## Moving on by itself
+
+While Keep playing is on, Weird, Underground and World take one step after 3 songs in a genre: **Go weirder**, **Go deeper** or **Travel on**. When there is no further step it starts again from a random result. The switch and the number of songs are below the Dig button and in the genre's panel.
+
+## Spotify: saving and full songs
+
+Spotify requires you to register your own app once, and the app owner needs Premium.
+
+1. Open the live site, or run `Start Every Noise.bat`, so the page is at `http://127.0.0.1:8765/`. Spotify refuses `localhost` and opened files.
+2. In the [Spotify dashboard](https://developer.spotify.com/dashboard) create an app, tick Web API and Web Playback SDK, and add the Redirect URI `https://acosmiccake.github.io/every-noise-explorer/` or `http://127.0.0.1:8765/` exactly, or both.
+3. Choose **Link Spotify**, paste the Client ID (not the secret) and sign in on Spotify's page.
+4. Use **Save to my Spotify library** in a genre's panel, the heart in the player, or press `S`. It saves the song shown.
+
+**Full songs** need Premium and extra permissions. If you linked before this existed, open **Spotify linked** and choose **Allow full songs**. Songs then play in this page through Spotify's own player, which loads from `sdk.scdn.co`. Anything Spotify refuses falls back to its 30-second preview. After a genre's listed songs run out, it looks up other songs by the same artists. The moving waveform only works with previews.
+
+Saving asks to read and change your saved library. Full songs also ask to play music and for your account type and email; Spotify's player requires those two, and nothing here reads them. The sign-in is kept in this browser's local storage; Unlink deletes it.
+Spotify ends links after 6 months, then you link again. Up to 5 people can use your app, each added under User Management.
+
+## Data
+
+| Field | Where it comes from |
+|---|---|
+| `electric`, `bouncy` | Vertical and horizontal position on the original map, rescaled to 0 to 100. The site calls the calibration fuzzy, and positions were nudged for readability. |
+| `energy`, `dynamics`, `instrumental` | Red, green and blue of the genre's colour, rescaled to 0 to 100. The meaning is from [glenn mcdonald's 2014 post](https://furia.com/log/419); it may have changed later. |
+| `popularity`, `rank` | Order of genres on the page, which follows label size. Half of all genres share the smallest size, so order among them may not be meaningful. |
+| `artist`, `track`, `preview` | The example track on the original map. |
+| `data/songs/` | 161,278 entries in 5,952 genres: the key artists, then the top artists on each genre's Every Noise page, with one song each. 13,892 entries are artists whose song is looked up when played. From [HoangTran0410/everynoise](https://github.com/HoangTran0410/everynoise), a third-party copy with no licence. Split by `scripts/build_songs.py`. |
+| `data/artists.js` | 119,036 artists and the genres they are in, for the artist search. Built by `scripts/build_songs.py` from the same lists |
+| `data/key_artists.json` | **Ranked here**, by `scripts/build_artists.py`, from Wikidata (style, home place, job), Wikipedia (the genre's article and its categories of musicians, through PetScan), MusicBrainz tags (CC BY-NC-SA, for 560 genres) and the Every Noise lists. For names like "danish jazz" it takes artists from that place listed under that style. Some misfits get through, such as members of a band in place of the band. |
+| `scripts/hand_picked.json` | **Claude's own picks** for 72 offbeat genres that nothing else documents well, put first, plus names to drop. Edit it, then run `python scripts/build_artists.py work work/genre_artists.json` and `python scripts/build_songs.py work work/genre_artists.json`. The `work` folder holds everything fetched, so nothing is downloaded again; it is not in the repository (74 MB), and neither is `data/raw`, the saved copy of the original page that `build_data.py` reads. |
+| Apple previews | Looked up live in Apple's public search. Only the artist's name is sent. |
+| `data/extra.js` | Description, start, place, parent styles and Wikipedia page from [Wikidata](https://www.wikidata.org/) (CC0), for the 1,790 genres whose name matches exactly one music genre there. Related and opposite genres for 3,561 genres are Every Noise's own lists as of 2020, from [sofielange98](https://github.com/sofielange98/every-noise-network-analysis) (no licence). Built by `scripts/build_extra.py`. |
+| Free releases | Looked up live in the [Internet Archive's netlabels collection](https://archive.org/details/netlabels), about 80,000 releases. Only the genre's name is sent. Licences are shown where given. |
+| `families`, `regions` | **Not source data.** Guessed from words in the name by `scripts/tags.py`. Many genres have none. |
+
+The map is frozen at 2023-11-19. Source file: [quint-t/Every-Noise-at-Once](https://github.com/quint-t/Every-Noise-at-Once),
+checked against [mb6611/eno-graph](https://github.com/mb6611/eno-graph) (all names, colours, sizes and example tracks match).
+The genre data is glenn mcdonald's and none of the copies carries a licence. No licence is claimed or granted here for any of the data. If it is yours and you want it taken down, open an issue.
+This is an unofficial fan project, not connected with Every Noise at Once, Spotify or Apple.
+
+Rebuild after editing the tags: `python scripts/build_data.py`. If the genres themselves change, also run `build_extra.py`, `fetch_artists.py` (takes hours), `build_artists.py` and `build_songs.py`, in that order (each says what it needs at the top).

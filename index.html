@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Every Noise Explorer</title>
+<meta http-equiv="Content-Security-Policy" content="connect-src https://accounts.spotify.com https://api.spotify.com https://archive.org https://itunes.apple.com; media-src https://p.scdn.co https://archive.org https://*.archive.org https://audio-ssl.itunes.apple.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css?v=20261203e">
+<script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+</head>
+<body data-mode="explore">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8a.8.8 0 0 0-1.2.7z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5.8v12.4L8.5 12z" fill="currentColor"/><path d="M6 5.5v13"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M13.500 10c1-1.700 2.200-3 4-3H21"/><path d="M18 4l3 3-3 3M18 14l3 3-3 3"/></symbol>
+  <symbol id="i-skip" viewBox="0 0 24 24"><path d="M6 5.8v12.4L15.5 12z" fill="currentColor"/><path d="M18 5.5v13"/></symbol>
+  <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><g fill="currentColor" stroke="none"><circle cx="8.600" cy="8.600" r="1.500"/><circle cx="15.400" cy="8.600" r="1.500"/><circle cx="12" cy="12" r="1.500"/><circle cx="8.600" cy="15.400" r="1.500"/><circle cx="15.400" cy="15.400" r="1.500"/></g></symbol>
+  <symbol id="i-loop" viewBox="0 0 24 24"><path d="M4 11V9.500a3.500 3.500 0 0 1 3.500-3.500H19"/><path d="M16 3l3 3-3 3"/><path d="M20 13v1.500a3.500 3.500 0 0 1-3.500 3.500H5"/><path d="M8 15l-3 3 3 3"/></symbol>
+  <symbol id="i-dig" viewBox="0 0 24 24"><path d="M12 3v11"/><path d="M7 14h10v2.500a5 5 0 0 1-10 0z" fill="currentColor"/><path d="M9 3h6"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 6h11M4 12h8M4 18h8"/><path d="M16 12v7l5-3.500z" fill="currentColor"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20S4 15.200 4 9.300A4.300 4.300 0 0 1 12 7a4.300 4.300 0 0 1 8 2.300C20 15.200 12 20 12 20z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.600"/><circle cx="9" cy="17" r="2.600"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="6" cy="8" r="2.200"/><circle cx="13" cy="5" r="1.500"/><circle cx="18" cy="11" r="2.800"/><circle cx="10" cy="15" r="3.200"/><circle cx="18.500" cy="18.500" r="1.500"/><circle cx="4.500" cy="18" r="1.400"/></g></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7.500 11l4.500 4.500L16.500 11M5 20h14"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><path d="M9.200 9a2.900 2.900 0 1 1 4.200 2.600c-.9.500-1.400 1.100-1.400 2.200M12 17.500v.2"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="3.500 3"/></symbol>
+  <symbol id="i-axes" viewBox="0 0 24 24"><path d="M5 4v15h15M5 4 2.800 6.500M5 4l2.200 2.500M20 19l-2.500-2.200M20 19l-2.500 2.200"/><circle cx="12" cy="11" r="1.600" fill="currentColor"/><circle cx="16.500" cy="7.500" r="1.200" fill="currentColor"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" fill="currentColor"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17c-5-5-5-12 0-17z"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 18 18 6M9 6h9v9"/></symbol>
+  <symbol id="i-no" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 5H5v14h14v-5M13 5h6v6M19 5l-9 9"/></symbol>
+</svg>
+
+<!-- ground: the map, or the list -->
+<main id="stage">
+  <div id="mapWrap">
+    <canvas id="map" tabindex="0" role="img" aria-label="Scatter map of genres. The List view has the same data as a table."></canvas>
+    <canvas id="fx" aria-hidden="true"></canvas>
+    <div id="tip" hidden></div>
+    <div id="box" hidden></div>
+    <div id="legend"></div>
+  </div>
+  <div id="listWrap" hidden tabindex="0" aria-label="Genre list"></div>
+  <div id="empty" hidden><p>Nothing here. Loosen a filter and it fills back up.</p><button class="btn solid" id="clear2">Clear all filters</button></div>
+</main>
+
+<header id="topbar">
+  <h1 class="brand"><svg id="logo" viewBox="-50 -50 100 100" aria-hidden="true"></svg><span>Every Noise</span></h1>
+  <div class="seg" role="group" aria-label="Mode">
+    <button id="mExplore" aria-pressed="true">Explore</button><button id="mode" aria-pressed="false" title="Rank genres by how badly they fit in (W)">Weird</button><button id="mUnder" aria-pressed="false" title="Leave out music made to sell (U)">Underground</button><button id="mWorld" aria-pressed="false" title="Music that belongs to a place (G)">World</button>
+  </div>
+  <button id="toggleFilters" class="btn" aria-expanded="true" aria-controls="filters" title="Show or hide filters (F)"><svg class="ic"><use href="#i-filter"/></svg><span class="lbl">Filters</span><b id="fCount" hidden></b></button>
+  <div class="search">
+    <svg class="ic"><use href="#i-search"/></svg>
+    <input id="q" type="search" autocomplete="off" spellcheck="false" aria-label="Search genres and artists" placeholder="Search genres and artists" title="space = and, | = or, -word excludes, &quot;word&quot; = whole word (/)">
+    <label class="tick" title="Also match the example artist and track"><input type="checkbox" id="qArtist"><span>Songs too</span></label>
+    <div id="hits" class="panel" hidden></div>
+  </div>
+  <div class="seg icons" role="group" aria-label="View">
+    <button id="vMap" aria-pressed="true" aria-label="Map" title="Map"><svg class="ic"><use href="#i-map"/></svg></button><button id="vList" aria-pressed="false" aria-label="List" title="List"><svg class="ic"><use href="#i-list"/></svg></button>
+  </div>
+  <button id="spBtn" class="btn"><svg class="ic"><use href="#i-heart"/></svg><span class="lbl" id="spLabel">Link Spotify</span></button>
+  <button id="export" class="btn icon" aria-label="Download these results as CSV" title="Download these results as CSV"><svg class="ic"><use href="#i-down"/></svg></button>
+  <button id="theme" class="btn icon" aria-label="Switch between light and dark" title="Light or dark"><svg class="ic"><use id="themeIc" href="#i-sun"/></svg></button>
+  <button id="aboutBtn" class="btn icon" aria-label="Help and credits" title="Help and credits"><svg class="ic"><use href="#i-info"/></svg></button>
+</header>
+
+<div id="strip"><p id="count" role="status"></p><div id="chips"></div></div>
+
+<aside id="filters" class="panel" aria-label="Filters">
+  <div class="phead"><h2 id="fTitle">Filters</h2><button class="link" id="clear" hidden>Clear all</button><button class="btn icon bare" id="fClose" aria-label="Hide filters"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div id="fScroll">
+    <div id="weirdPanel" hidden>
+      <p class="lead">Ignores what a genre is. Ranks how badly it fits in.</p>
+      <button id="dig" class="btn solid big" title="A random pick from the results, unplayed first (N)"><svg class="ic"><use href="#i-dig"/></svg>Dig something up</button>
+      <div class="autoHost"></div>
+      <div class="sechead"><h3>What kind of weird</h3><button class="link" id="wReset">Reset</button></div>
+      <div id="presets"></div>
+      <label class="slide"><span class="lab"><span>How many</span><b id="wNv"></b></span><input id="wN" type="range" min="25" max="1500" step="25"></label>
+      <label class="slide"><span class="lab"><span>Skip the most popular</span><b id="wSkipv"></b></span><input id="wSkip" type="range" min="0" max="95" step="5"></label>
+      <h3>Keep out</h3>
+      <div class="switches">
+        <label><span>Sounds close to the hits</span><input type="checkbox" role="switch" id="wHits"></label>
+        <label><span>Traditional, folk, classical</span><input type="checkbox" role="switch" id="wTrad"></label>
+        <label><span>Spa, sleep, covers, stock</span><input type="checkbox" role="switch" id="wStock"></label>
+        <label><span>Spoken word and comedy</span><input type="checkbox" role="switch" id="wSpoken"></label>
+        <label><span>Ones I have played</span><input type="checkbox" role="switch" id="wUnheard"></label>
+      </div>
+      <button class="link" id="wForget" hidden></button>
+      <details><summary>Whole families to keep out<b id="outCount"></b></summary><div id="outFamilies" class="facet out"></div></details>
+      <details><summary>Mix your own recipe</summary><div id="weights"></div></details>
+      <p class="note">Weirdness is calculated here from the map's scores and names. It is not part of the Every Noise data, and the keep-out lists are word matches, so a few slip through.</p>
+    </div>
+    <div id="underPanel" hidden>
+      <p class="lead">Takes out music made to sell. Lets in what shows signs of being made for its own sake.</p>
+      <button id="uDig" class="btn solid big" title="A random pick from the results, unplayed first (N)"><svg class="ic"><use href="#i-dig"/></svg>Dig something up</button>
+      <div class="autoHost"></div>
+      <div id="funnel" aria-label="How many genres each step leaves"></div>
+      <div class="sechead"><h3>Take out</h3><button class="link" id="uReset">Reset</button></div>
+      <p class="hint">How many genres each one covers. Open one to see its exact words.</p>
+      <div id="uOut" class="grps"></div>
+      <label class="field">Your own words to take out<input id="uWords" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="indie, trance, surf*"></label>
+      <label class="slide"><span class="lab"><span>Skip the most popular</span><b id="v-skip"></b></span><input id="u-skip" type="range" min="0" max="5500" step="100"></label>
+      <h3>Let in because</h3>
+      <div class="switches ways">
+        <label><span>Its name says so</span><b id="n-byName"></b><input type="checkbox" role="switch" id="u-byName"></label>
+      </div>
+      <div id="uSigns" class="grps inset"></div>
+      <div class="switches ways">
+        <label><span>It sounds like those</span><b id="n-bySound"></b><input type="checkbox" role="switch" id="u-bySound"></label>
+      </div>
+      <label class="slide inset"><span class="lab"><span>How many of its 40 closest</span><b id="v-lean"></b></span><input id="u-lean" type="range" min="1" max="40"></label>
+      <div class="switches ways">
+        <label><span>It is a local scene: a place plus a style</span><b id="n-byScene"></b><input type="checkbox" role="switch" id="u-byScene"></label>
+      </div>
+      <h3>Balance</h3>
+      <label class="slide"><span class="lab"><span>Most from one family</span><b id="v-cap"></b></span><input id="u-cap" type="range" min="5" max="200" step="5"></label>
+      <div class="switches"><label><span>Hide ones I have played</span><input type="checkbox" role="switch" id="u-unheard"></label></div>
+      <p class="note">No data here says why anyone made their music. These are guesses from names, popularity order and sound, and you can see and switch off every one. Words are matched in the genre's name only.</p>
+    </div>
+    <div id="worldPanel" hidden>
+      <p class="lead">Music that belongs to a place.</p>
+      <button id="gDig" class="btn solid big" title="A random pick from the results, unplayed first (N)"><svg class="ic"><use href="#i-dig"/></svg>Dig something up</button>
+      <div class="autoHost"></div>
+      <div class="sechead"><h3>What kind</h3><button class="link" id="gReset">Reset</button></div>
+      <div id="gKinds" class="grps"></div>
+      <h3>Where</h3>
+      <p class="hint">Pick none for everywhere.</p>
+      <div id="gPlaces"></div>
+      <h3>Balance</h3>
+      <label class="slide"><span class="lab"><span>Skip the most popular</span><b id="v-gskip"></b></span><input id="g-skip" type="range" min="0" max="5500" step="100"></label>
+      <div class="switches"><label><span>Hide ones I have played</span><input type="checkbox" role="switch" id="g-unheard"></label></div>
+      <p class="note">Kind and place are guessed from each genre's name, so some are wrong and some are missing. Spa, sleep, spoken word and children's music are always left out.</p>
+    </div>
+    <div id="explorePanel">
+      <p class="hint">Drag across a chart, or type the numbers.</p>
+      <div id="ranges"></div>
+      <details open><summary>Family<b id="famSum"></b></summary><div><p class="hint">Click once to include, twice to leave out.</p><div id="families" class="facet"></div></div></details>
+      <details id="regBox"><summary>Region<b id="regSum"></b></summary><div><input id="regionSearch" type="search" placeholder="Find a region" aria-label="Find a region"><div id="regions" class="facet"></div></div></details>
+      <p class="note">The five sound scores come from the map's layout and colours. Family and region are guessed from words in each genre's name, so many genres have none.</p>
+    </div>
+  </div>
+</aside>
+
+<div id="rail">
+  <div class="zoom">
+    <button id="zIn" aria-label="Zoom in" title="Zoom in"><svg class="ic"><use href="#i-plus"/></svg></button>
+    <button id="zOut" aria-label="Zoom out" title="Zoom out"><svg class="ic"><use href="#i-minus"/></svg></button>
+    <button id="zFit" aria-label="Fit to results" title="Fit to the current results"><svg class="ic"><use href="#i-fit"/></svg></button>
+    <button id="boxBtn" aria-pressed="false" aria-label="Filter by rectangle" title="Drag a rectangle to filter (or hold Shift)"><svg class="ic"><use href="#i-box"/></svg></button>
+    <button id="axBtn" aria-expanded="false" aria-controls="axes" aria-label="Axes and colour" title="Axes and colour"><svg class="ic"><use href="#i-axes"/></svg></button>
+  </div>
+  <div id="axes" class="panel" hidden>
+    <label>Across<select id="ax"></select></label>
+    <label>Up<select id="ay"></select></label>
+    <label>Colour<select id="ac"></select></label>
+    <div class="switches"><label><span>Keep the rest, faded</span><input type="checkbox" role="switch" id="fade" checked></label></div>
+  </div>
+</div>
+
+<aside id="detail" class="panel" hidden aria-label="Selected genre"></aside>
+
+<section id="dock" aria-label="Player">
+  <button id="dName" class="now" aria-label="Show this genre"><svg class="petal" id="dPetal" viewBox="-50 -50 100 100" aria-hidden="true"></svg><span class="txt"><strong id="dGenre"></strong><span id="dTrack"></span></span></button>
+  <div class="ctl">
+    <button id="prev" class="btn icon bare" aria-label="Previous" title="Previous (P)" disabled><svg class="ic"><use href="#i-prev"/></svg></button>
+    <button id="dPlay" class="go" aria-label="Play" title="Play or pause (Space)"><svg class="ic"><use id="dPlayIc" href="#i-play"/></svg></button>
+    <button id="skip" class="btn icon bare" aria-label="Next song in this genre" title="Next song in this genre (J)" disabled><svg class="ic"><use href="#i-skip"/></svg></button>
+    <button id="any" class="btn icon bare" aria-label="Random song, from any genre" title="Random song, from any genre (X)"><svg class="ic"><use href="#i-dice"/></svg></button>
+    <button id="random" class="btn icon bare" aria-label="Surprise me" title="Random genre from the current results (N)"><svg class="ic"><use id="nextIc" href="#i-next"/></svg></button>
+  </div>
+  <div class="wave"><canvas id="wave" aria-hidden="true"></canvas><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><span id="time"></span></div>
+  <div class="side">
+    <button id="dSave" class="btn icon bare" aria-label="Save to Spotify" title="Save to Spotify (S)" aria-pressed="false"><svg class="ic"><use href="#i-heart"/></svg></button>
+    <button id="keep" class="btn" aria-pressed="true"><svg class="ic"><use href="#i-loop"/></svg><span class="lbl">Keep playing</span></button>
+    <button id="scan" class="btn" title="Play one song from each of the current results, in order" aria-pressed="false"><svg class="ic"><use href="#i-scan"/></svg><span class="lbl">Scan</span></button>
+    <label class="vol" title="Volume"><svg class="ic"><use href="#i-vol"/></svg><input type="range" id="vol" min="0" max="100" aria-label="Volume"></label>
+  </div>
+</section>
+
+<dialog id="spDialog" aria-labelledby="spTitle">
+  <div class="ttl"><h2 id="spTitle">Spotify</h2><button id="spClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div id="spBody"></div>
+</dialog>
+<dialog id="aboutDialog" aria-labelledby="abTitle">
+  <div class="ttl"><h2 id="abTitle">How this works</h2><button id="abClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <p>Every dot is a genre. Click one to hear it. Its place, its colour and its five-petal shape all come from how it sounds.</p>
+  <dl class="keys">
+    <dt><kbd>Space</kbd></dt><dd>Play or pause</dd><dt><kbd>N</kbd></dt><dd>Random genre from the results</dd><dt><kbd>J</kbd></dt><dd>Next song in this genre</dd><dt><kbd>X</kbd></dt><dd>Random song, any genre</dd><dt><kbd>R</kbd></dt><dd>Keep playing, on or off</dd><dt><kbd>P</kbd></dt><dd>Back to the last one</dd><dt><kbd>S</kbd></dt><dd>Save the song to Spotify</dd>
+    <dt><kbd>/</kbd></dt><dd>Search</dd><dt><kbd>F</kbd></dt><dd>Filters</dd><dt><kbd>W</kbd></dt><dd>Weird</dd><dt><kbd>U</kbd></dt><dd>Underground</dd><dt><kbd>G</kbd></dt><dd>World music</dd><dt><kbd>Esc</kbd></dt><dd>Close</dd>
+  </dl>
+  <p>Type an artist in the search box to see every genre they are in. In Weird, Underground and World, playing moves on by itself after a few songs: stranger, less known, or to another place. Switch that off below the Dig button.</p>
+  <p>In search, a space means and, <code>|</code> means or, <code>-word</code> excludes and <code>"word"</code> matches whole words. Hold Shift and drag on the map to filter by a rectangle. The address bar always holds your current view, so you can bookmark or share it.</p>
+  <p class="note">Data: <a href="https://everynoise.com/" target="_blank" rel="noopener">Every Noise at Once</a> by glenn mcdonald, final map of 6,291 genres (2023-11-19), via the <a href="https://github.com/quint-t/Every-Noise-at-Once" target="_blank" rel="noopener">quint-t archive</a>. The other songs in each genre are from its Every Noise page, via <a href="https://github.com/HoangTran0410/everynoise" target="_blank" rel="noopener">HoangTran0410/everynoise</a>. Free releases: <a href="https://archive.org/details/netlabels" target="_blank" rel="noopener">Internet Archive netlabels</a>. Key artists: ranked here from <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>, Wikipedia, MusicBrainz and hand-picks, with Apple previews where Every Noise has no song. Facts: <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>. Related and opposite genres: Every Noise in 2020, via <a href="https://github.com/sofielange98/every-noise-network-analysis" target="_blank" rel="noopener">sofielange98</a>.</p>
+</dialog>
+<div id="toast" role="status" hidden></div>
+
+<script src="spotify.js?v=20261203e"></script>
+<script src="data/genres.js?v=20261203e"></script>
+<script src="data/extra.js?v=20261203e"></script>
+<script src="weird-metrics.js?v=20261203e"></script>
+<script src="underground.js?v=20261203e"></script>
+<script src="world.js?v=20261203e"></script>
+<script src="archive.js?v=20261203e"></script>
+<script src="apple.js?v=20261203e"></script>
+<script src="app.js?v=20261203e"></script>
+</body>
+</html>
