@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="connect-src https://accounts.spotify.com https://api.spotify.com https://archive.org https://itunes.apple.com; media-src https://p.scdn.co https://archive.org https://*.archive.org https://audio-ssl.itunes.apple.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261203e">
+<link rel="stylesheet" href="style.css?v=20261203f">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -145,8 +145,6 @@
       <p class="note">Kind and place are guessed from each genre's name, so some are wrong and some are missing. Spa, sleep, spoken word and children's music are always left out.</p>
     </div>
     <div id="explorePanel">
-      <p class="hint">Drag across a chart, or type the numbers.</p>
-      <div id="ranges"></div>
       <details open><summary>Family<b id="famSum"></b></summary><div><p class="hint">Click once to include, twice to leave out.</p><div id="families" class="facet"></div></div></details>
       <details id="regBox"><summary>Region<b id="regSum"></b></summary><div><input id="regionSearch" type="search" placeholder="Find a region" aria-label="Find a region"><div id="regions" class="facet"></div></div></details>
       <p class="note">The five sound scores come from the map's layout and colours. Family and region are guessed from words in each genre's name, so many genres have none.</p>
@@ -207,14 +205,14 @@
 </dialog>
 <div id="toast" role="status" hidden></div>
 
-<script src="spotify.js?v=20261203e"></script>
-<script src="data/genres.js?v=20261203e"></script>
-<script src="data/extra.js?v=20261203e"></script>
-<script src="weird-metrics.js?v=20261203e"></script>
-<script src="underground.js?v=20261203e"></script>
-<script src="world.js?v=20261203e"></script>
-<script src="archive.js?v=20261203e"></script>
-<script src="apple.js?v=20261203e"></script>
-<script src="app.js?v=20261203e"></script>
+<script src="spotify.js?v=20261203f"></script>
+<script src="data/genres.js?v=20261203f"></script>
+<script src="data/extra.js?v=20261203f"></script>
+<script src="weird-metrics.js?v=20261203f"></script>
+<script src="underground.js?v=20261203f"></script>
+<script src="world.js?v=20261203f"></script>
+<script src="archive.js?v=20261203f"></script>
+<script src="apple.js?v=20261203f"></script>
+<script src="app.js?v=20261203f"></script>
 </body>
 </html>

@@ -68,10 +68,9 @@ function parseQuery(q) {
 const any = (set, want) => { for (const w of want) if (set.has(w)) return true; return false; };
 const passes = (set, inc, exc) => (!inc.size || any(set, inc)) && !(exc.size && any(set, exc));
 
-// ---------- filter parameters: every number the filters use, in its own units
-const PARAMS = [...DIMS.slice(0, 5).map(d => ({ ...d, min: 0, max: 100 })), { k: "rank", name: "Popularity rank", lo: "1, most popular", hi: `${N.toLocaleString("en")}, least`, min: 1, max: N }];
-const BINS = 40, binOf = (p, v) => Math.min(BINS - 1, Math.floor((v - p.min) / (p.max - p.min) * BINS));
-const hist = Object.fromEntries(PARAMS.map(p => [p.k, { n: new Uint32Array(BINS), eg: new Array(BINS) }]));
+// ---------- score limits, set by the map rectangle and by "Show only genres like this"
+const PARAMS = [...DIMS.slice(0, 5), { k: "rank", name: "Popularity rank" }];
+const num = v => Math.round(v).toLocaleString("en");
 
 function applyFilters() {
   if (isWeird()) return applyWeird();
@@ -79,27 +78,21 @@ function applyFilters() {
   if (isWorld()) return applyWorld();
   const groups = parseQuery(S.q), ranges = Object.entries(S.range);
   const famC = new Map(), regC = new Map(), bump = (m, set) => { for (const t of set) m.set(t, (m.get(t) || 0) + 1); };
-  for (const p of PARAMS) { hist[p.k].n.fill(0); hist[p.k].eg.fill(null); }
   results = [];
   for (const g of G) {
     const t = S.qArtist ? g.text2 : g.text;
     match[g.i] = 0;
     if (S.artist && S.artist.set && !S.artist.set.has(g.i)) continue;
     if (groups.length && !groups.some(gr => gr.every(x => x.test(t) !== x.not))) continue;
-    let fails = 0, which = null;
-    for (const [key, [a, b]] of ranges) if (g[key] < a || g[key] > b) { which = key; if (++fails > 1) break; }
-    if (fails > 1) continue;
+    if (ranges.some(([key, [a, b]]) => g[key] < a || g[key] > b)) continue;
     const f = passes(g.fam, S.fam, S.famX), r = passes(g.reg, S.reg, S.regX);
-    if (!fails) { if (r) bump(famC, g.fam); if (f) bump(regC, g.reg); } // a list's counts ignore its own picks
+    if (r) bump(famC, g.fam); if (f) bump(regC, g.reg); // a list's counts ignore its own picks
     if (!f || !r) continue;
-    for (const p of PARAMS) if (!fails || which === p.k) { // and so does each chart
-      const h = hist[p.k], n = binOf(p, g[p.k]); if (!h.n[n]++) h.eg[n] = g;
-    }
-    if (!fails) { match[g.i] = 1; results.push(g); }
+    match[g.i] = 1; results.push(g);
   }
   sortResults();
   updateFacet(famUI, famC, S.fam, S.famX, "famSum"); updateFacet(regUI, regC, S.reg, S.regX, "regSum");
-  refreshRanges(); renderChips();
+  renderChips();
   $("count").textContent = results.length === N ? `${N.toLocaleString("en")} genres` : `${results.length.toLocaleString("en")} of ${N.toLocaleString("en")} genres`;
   afterFilter();
 }
@@ -117,84 +110,6 @@ function sortResults() {
   const val = k === "genre" ? g => g.genre : k === "kind" ? g => g.kind || "" : k === "families" || k === "regions" || k === "places" ? g => (g[k] || []).join(", ") || "￿" : null;
   results.sort((a, b) => (val ? val(a).localeCompare(val(b)) : (a[k] ?? -1) - (b[k] ?? -1)) * d || a.rank - b.rank);
 }
-
-// ---------- parameter charts: drag across one, or type the numbers
-const rangeUI = {};
-const num = v => Math.round(v).toLocaleString("en");
-for (const p of PARAMS) {
-  const box = (who, v) => el("input", { type: "number", min: p.min, max: p.max, step: 1, value: v, ariaLabel: `${p.name}, ${who}`, id: `p-${p.k}-${who === "from" ? "a" : "b"}` });
-  const A = box("from", p.min), B = box("to", p.max), c = el("canvas"), ends = el("div", { className: "ends" }), say = el("div", { className: "say", hidden: true }), reset = el("button", { className: "btn bare xs", ariaLabel: `Reset ${p.name}`, title: "Reset" }, ic("x"));
-  ends.append(el("span", { textContent: p.lo }), el("span", { textContent: p.hi }));
-  const row = el("div", { className: "par" }, el("div", { className: "lab" }, el("span", { className: "nm", textContent: p.name }), reset, el("span", { className: "nums" }, A, "to", B)), el("div", { className: "plot" }, c), el("div", { className: "foot" }, ends, say));
-  $("ranges").append(row);
-  const cur = () => S.range[p.k] || [p.min, p.max];
-  const set = (a, b) => {
-    a = Math.max(p.min, Math.min(p.max, Math.round(a))); b = Math.max(p.min, Math.min(p.max, Math.round(b)));
-    if (a > b) [a, b] = [b, a];
-    if (a === p.min && b === p.max) delete S.range[p.k]; else S.range[p.k] = [a, b];
-    refresh(); queueFilters();
-  };
-  A.onchange = () => set(A.value === "" ? p.min : +A.value, cur()[1]); B.onchange = () => set(cur()[0], B.value === "" ? p.max : +B.value);
-  reset.onclick = () => set(p.min, p.max);
-  const M = 9, X = v => M + (v - p.min) / (p.max - p.min) * (c.clientWidth - 2 * M), V = x => p.min + (x - M) / (c.clientWidth - 2 * M) * (p.max - p.min);
-  function refresh() {
-    const [a, b] = cur(), on = !!S.range[p.k], w = c.clientWidth, h = c.clientHeight, r = devicePixelRatio || 1;
-    A.value = a; B.value = b; row.classList.toggle("on", on); reset.hidden = !on;
-    if (!w) return;
-    c.width = w * r; c.height = h * r;
-    const q = c.getContext("2d"), css = getCSS(), n = hist[p.k].n, max = Math.max(1, ...n), bw = (w - 2 * M) / BINS, base = h - 12, span = (p.max - p.min) / BINS;
-    q.scale(r, r);
-    for (let i = 0; i < BINS; i++) if (n[i]) {
-      const lo = p.min + i * span, inside = lo + span > a && lo <= b, H = Math.max(2, n[i] / max * (base - 3));
-      q.fillStyle = inside ? css.accent : css.rest; q.beginPath(); q.roundRect(M + i * bw + .75, base - H, bw - 1.5, H, [2, 2, 0, 0]); q.fill();
-    }
-    q.fillStyle = css.rest; q.fillRect(M, base + 3, w - 2 * M, 3); q.fillStyle = css.accent; q.fillRect(X(a), base + 3, X(b) - X(a), 3);
-    for (const v of [a, b]) { q.fillStyle = css.panel; q.beginPath(); q.arc(X(v), base + 4.5, 7.5, 0, 7); q.fill(); q.fillStyle = css.ink; q.beginPath(); q.arc(X(v), base + 4.5, 5.5, 0, 7); q.fill(); }
-    if (S.sel) { // where the selected genre sits
-      const x = X(S.sel[p.k]); q.fillStyle = css.ink; q.fillRect(x - 1, 0, 2, base); q.beginPath(); q.moveTo(x - 5, 0); q.lineTo(x + 5, 0); q.lineTo(x, 6); q.fill();
-      q.font = `600 13px ${FONT}`; q.textBaseline = "top"; q.lineJoin = "round"; const t = num(S.sel[p.k]), right = x + 10 + q.measureText(t).width < w;
-      q.textAlign = right ? "left" : "right"; q.strokeStyle = css.panel; q.lineWidth = 4; q.strokeText(t, x + (right ? 8 : -8), 1); q.fillText(t, x + (right ? 8 : -8), 1);
-    }
-    if (!dragging && say._hover == null) tell(null);
-  }
-  function tell(bin) {
-    say._hover = bin;
-    if (bin == null) {
-      say.hidden = true; ends.hidden = false; return;
-    }
-    const span = (p.max - p.min) / BINS, n = hist[p.k].n[bin], e = hist[p.k].eg[bin];
-    say.textContent = `${num(p.min + bin * span)} to ${num(p.min + (bin + 1) * span)}: ${n.toLocaleString("en")} genre${n === 1 ? "" : "s"}${e ? `, like ${e.genre}` : ""}`;
-    say.hidden = false; ends.hidden = true;
-  }
-  let drag = null, dragging = false;
-  const px = e => e.clientX - c.getBoundingClientRect().left;
-  const part = x => { const [a, b] = cur(), da = Math.abs(x - X(a)), db = Math.abs(x - X(b)); return Math.min(da, db) < 11 ? (da < db || da === db && x < X(a) ? "a" : "b") : S.range[p.k] && x > X(a) && x < X(b) ? "move" : "new"; };
-  c.addEventListener("pointerdown", e => {
-    if (e.button) return; try { c.setPointerCapture(e.pointerId); } catch {}
-    const x = px(e); drag = { x, kind: part(x), from: cur(), moved: false }; dragging = true;
-  });
-  c.addEventListener("pointermove", e => {
-    const x = px(e), v = V(x);
-    if (!drag) { c.style.cursor = { a: "ew-resize", b: "ew-resize", move: "grab", new: "crosshair" }[part(x)]; return tell(Math.max(0, binOf(p, Math.max(p.min, Math.min(p.max, v))))); }
-    if (Math.abs(x - drag.x) > 3) drag.moved = true;
-    if (!drag.moved) return;
-    const [a, b] = drag.from, s = V(drag.x);
-    if (drag.kind === "a") set(Math.min(v, b), b); else if (drag.kind === "b") set(a, Math.max(v, a));
-    else if (drag.kind === "new") set(s, v);
-    else { const d = Math.max(p.min - a, Math.min(p.max - b, v - s)); set(a + d, b + d); }
-    say.textContent = `${num(cur()[0])} to ${num(cur()[1])}`; say.hidden = false; ends.hidden = true;
-  });
-  const end = e => {
-    if (!drag) return; const d = drag; drag = null; dragging = false;
-    if (!d.moved && e.type === "pointerup" && (d.kind === "new" || d.kind === "move")) { const v = V(d.x), w = (p.max - p.min) / 20; set(v - w, v + w); } // a click takes a tenth of the scale
-    tell(null);
-  };
-  c.addEventListener("pointerup", end); c.addEventListener("pointercancel", end);
-  c.addEventListener("pointerleave", () => { if (!drag) tell(null); });
-  c.addEventListener("dblclick", () => set(p.min, p.max));
-  rangeUI[p.k] = { refresh };
-}
-const refreshRanges = () => { if (filtersOpen() && isExplore()) PARAMS.forEach(p => rangeUI[p.k].refresh()); };
 
 // ---------- facets: first click includes, second leaves out, third clears
 function buildFacet(host, key, names) {
@@ -288,7 +203,6 @@ function setAccent() {
   const st = document.documentElement.style;
   st.setProperty("--accent", key);
   st.setProperty("--on", contrast(c, [255, 255, 255]) >= contrast(c, [20, 12, 22]) ? "#ffffff" : "#140c16");
-  refreshRanges();
 }
 const rampFor = dark => dark ? RAMP.slice().reverse() : RAMP;
 function recolor() {
@@ -551,7 +465,7 @@ function resize() {
   const r = devicePixelRatio || 1; for (const c of [cv, fx]) { c.width = Math.round(W * r); c.height = Math.round(H * r); }
   stopPad(); Object.assign(PAD, padTarget()); hazeDirty = chromeDirty = true;
   if (k === 1 || first) tx = ty = 0; else { tx = W / 2 - bx(cx) * k; ty = H / 2 - by(cy) * k; }
-  paint(); refreshRanges(); sizeWave();
+  paint(); sizeWave();
 }
 new ResizeObserver(() => { resize(); if (S.view === "list") { buildHead(); renderList(); } }).observe($("stage"));
 
@@ -1013,7 +927,7 @@ function select(g, autoplay) {
   } else $("detail").replaceChildren();
   if (S.view === "list") renderList();
   if (was !== !!g && S.view === "map") layout(true);
-  syncPlay(); refreshRanges(); saveHash(); draw();
+  syncPlay(); saveHash(); draw();
 }
 function renderDetail(g) {
   const btn = (cls, txt, fn, icon) => { const b = el("button", { className: cls }, icon ? ic(icon) : null, txt); b.onclick = fn; return b; };
@@ -1390,7 +1304,7 @@ function setMode(m, animate) {
   const d = w || u || o; setIc("nextIc", d ? "dig" : "next"); $("random").title = d ? "Dig something up (N)" : "Surprise me (N)"; $("random").setAttribute("aria-label", d ? "Dig something up" : "Surprise me");
   setAccent(); buildHead(); recolor(); holdPos = animate; applyFilters(); holdPos = false;
   renderAuto(); if (S.sel) renderDetail(S.sel);
-  syncPlay(); refreshRanges();
+  syncPlay();
   if (animate) animateTo(); else { setPositions(); draw(); }
 }
 const toMode = m => { if (S.mode === m) return; if (scanning) setScan(false); setMode(m, true); };
@@ -1631,7 +1545,7 @@ $("axBtn").onclick = () => { const o = $("axes").hidden; $("axes").hidden = !o; 
 $("q").addEventListener("input", e => { S.q = e.target.value; queueFilters(); });
 $("qArtist").onchange = e => { S.qArtist = e.target.checked; queueFilters(); };
 function retheme() {
-  cssCache = null; accentKey = ""; setIc("themeIc", getCSS().dark ? "sun" : "moon"); recolor(); setAccent(); refreshRanges(); syncPlay(); draw();
+  cssCache = null; accentKey = ""; setIc("themeIc", getCSS().dark ? "sun" : "moon"); recolor(); setAccent(); syncPlay(); draw();
   if (S.sel) renderDetail(S.sel), syncPlay(); if (S.view === "list") renderList();
 }
 $("theme").onclick = () => { const t = getCSS().dark ? "light" : "dark"; document.documentElement.dataset.theme = t; try { localStorage.setItem("en-theme", t); } catch {} retheme(); };
@@ -1640,11 +1554,10 @@ function setFilters(open) {
   open ? document.body.dataset.filters = "open" : delete document.body.dataset.filters;
   $("toggleFilters").setAttribute("aria-expanded", open);
   if (open && !wide() && S.sel) select(null);
-  refreshRanges(); layout(true); setTimeout(() => { chromeDirty = true; draw(); if (S.view === "list") renderList(); }, 340);
+  layout(true); setTimeout(() => { chromeDirty = true; draw(); if (S.view === "list") renderList(); }, 340);
 }
 $("toggleFilters").onclick = () => setFilters(!filtersOpen());
 $("fClose").onclick = () => { setFilters(false); $("toggleFilters").focus(); };
-document.querySelectorAll("#explorePanel details").forEach(d => d.addEventListener("toggle", refreshRanges));
 $("aboutBtn").onclick = () => $("aboutDialog").showModal(); $("abClose").onclick = () => $("aboutDialog").close();
 for (const id of ["aboutDialog", "spDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
 petals($("logo"), [92, 62, 100, 74, 86], ["#f0532d", "#e8a20c", "#3f9b1f", "#2f7de0", "#a24fd0"]);

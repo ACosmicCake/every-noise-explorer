@@ -19,7 +19,6 @@ To run your own copy, double-click `Start Every Noise.bat` (needed for Spotify),
 - **About it, Related on Every Noise, Its opposite**: facts and links for genres the other datasets cover.
 - **Five petals**: a genre's sound. Clockwise from the top: electric, bouncy, energy, dynamic variation, instrumental.
 - **Lines on the map** join the selected genre to the ten that sound closest.
-- **Charts** (left): the six numbers you can filter by, five sound scores from 0 to 100 and the popularity rank from 1 to 6,291. Drag across a chart, drag its handles, or type the numbers. Bars count the genres that fit everything else you picked. The triangle marks the selected genre. Double-click to reset.
 - **Family and Region**: click once to include, twice to leave out. Several included picks in one list are OR; everything else combines with AND.
 - **Search**: space means AND, `|` means OR, `-word` excludes, `"word"` matches whole words only. **Songs too** also searches artists and tracks.
 - **Axes button** (right): pick any score for either axis or the colour. Shift-drag, or the dashed-square button, filters to a rectangle.
