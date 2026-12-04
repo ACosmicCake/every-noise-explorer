@@ -15,6 +15,7 @@ To run your own copy, double-click `Start Every Noise.bat` (needed for Spotify),
 - **Artist search**: type a name in the search box and pick it to see only that artist's genres and play them. It covers 119,036 artists, matched by name, so two acts with one name are merged. The full artist lists on everynoise.com are longer, but no public copy of them was found.
 - 339 genres, such as urbano latino, list only their one example song.
 - **Random song** (the dice, or `X`): any song of any genre, whatever the filters say. The arrows beside it pick a random genre from the current results instead.
+- **More by** (in a genre's panel): other songs by the artist playing. The button with a person in the player, or `A`, plays the next one, and **Stay with this artist** keeps to them. Songs come from Apple's search and are matched to Spotify by ListenBrainz's public lookup; in a sample, 12 of 14 key artists and 7 of 14 others had several songs on Spotify. The rest are Apple previews. Two acts with one name can be mixed up.
 - **Free full releases** (in a genre's panel): whole albums from small labels that give them away, from the Internet Archive. They play in full without Spotify. A release shows up when its uploader tagged it with exactly the genre's name, so big or very specific names may have none.
 - **About it, Related on Every Noise, Its opposite**: facts and links for genres the other datasets cover.
 - **Five petals**: a genre's sound. Clockwise from the top: electric, bouncy, energy, dynamic variation, instrumental.

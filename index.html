@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Every Noise Explorer</title>
-<meta http-equiv="Content-Security-Policy" content="connect-src https://accounts.spotify.com https://api.spotify.com https://archive.org https://itunes.apple.com; media-src https://p.scdn.co https://archive.org https://*.archive.org https://audio-ssl.itunes.apple.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="connect-src https://accounts.spotify.com https://api.spotify.com https://archive.org https://itunes.apple.com https://labs.api.listenbrainz.org; media-src https://p.scdn.co https://archive.org https://*.archive.org https://audio-ssl.itunes.apple.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261203i">
+<link rel="stylesheet" href="style.css?v=20261203k">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -18,6 +18,7 @@
   <symbol id="i-next" viewBox="0 0 24 24"><path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M13.500 10c1-1.700 2.200-3 4-3H21"/><path d="M18 4l3 3-3 3M18 14l3 3-3 3"/></symbol>
   <symbol id="i-skip" viewBox="0 0 24 24"><path d="M6 5.8v12.4L15.5 12z" fill="currentColor"/><path d="M18 5.5v13"/></symbol>
   <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><g fill="currentColor" stroke="none"><circle cx="8.600" cy="8.600" r="1.500"/><circle cx="15.400" cy="8.600" r="1.500"/><circle cx="12" cy="12" r="1.500"/><circle cx="8.600" cy="15.400" r="1.500"/><circle cx="15.400" cy="15.400" r="1.500"/></g></symbol>
+  <symbol id="i-byartist" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.600"/><path d="M2.800 19.500c.4-3.900 2.900-6 6.200-6 1.700 0 3.100.5 4.200 1.500"/><path d="M15.500 13.800v6.400l4.200-3.200z" fill="currentColor"/><path d="M21.500 13.500v7"/></symbol>
   <symbol id="i-loop" viewBox="0 0 24 24"><path d="M4 11V9.500a3.500 3.500 0 0 1 3.500-3.500H19"/><path d="M16 3l3 3-3 3"/><path d="M20 13v1.500a3.500 3.500 0 0 1-3.500 3.500H5"/><path d="M8 15l-3 3 3 3"/></symbol>
   <symbol id="i-dig" viewBox="0 0 24 24"><path d="M12 3v11"/><path d="M7 14h10v2.500a5 5 0 0 1-10 0z" fill="currentColor"/><path d="M9 3h6"/></symbol>
   <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 6h11M4 12h8M4 18h8"/><path d="M16 12v7l5-3.500z" fill="currentColor"/></symbol>
@@ -176,6 +177,7 @@
     <button id="prev" class="btn icon bare" aria-label="Previous" title="Previous (P)" disabled><svg class="ic"><use href="#i-prev"/></svg></button>
     <button id="dPlay" class="go" aria-label="Play" title="Play or pause (Space)"><svg class="ic"><use id="dPlayIc" href="#i-play"/></svg></button>
     <button id="skip" class="btn icon bare" aria-label="Next song in this genre" title="Next song in this genre (J)" disabled><svg class="ic"><use href="#i-skip"/></svg></button>
+    <button id="byNext" class="btn icon bare" aria-label="Another song by this artist" title="Another song by this artist (A)" disabled><svg class="ic"><use href="#i-byartist"/></svg></button>
     <button id="any" class="btn icon bare" aria-label="Random song, from any genre" title="Random song, from any genre (X)"><svg class="ic"><use href="#i-dice"/></svg></button>
     <button id="random" class="btn icon bare" aria-label="Surprise me" title="Random genre from the current results (N)"><svg class="ic"><use id="nextIc" href="#i-next"/></svg></button>
   </div>
@@ -197,25 +199,26 @@
   <div class="ttl"><h2 id="abTitle">How this works</h2><button id="abClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
   <p>Every dot is a genre. Click one to hear it. Its place, its colour and its five-petal shape all come from how it sounds.</p>
   <dl class="keys">
-    <dt><kbd>Space</kbd></dt><dd>Play or pause</dd><dt><kbd>N</kbd></dt><dd>Random genre from the results</dd><dt><kbd>J</kbd></dt><dd>Next song in this genre</dd><dt><kbd>X</kbd></dt><dd>Random song, any genre</dd><dt><kbd>R</kbd></dt><dd>Keep playing, on or off</dd><dt><kbd>P</kbd></dt><dd>Back to the last one</dd><dt><kbd>S</kbd></dt><dd>Save the song to Spotify</dd>
+    <dt><kbd>Space</kbd></dt><dd>Play or pause</dd><dt><kbd>N</kbd></dt><dd>Random genre from the results</dd><dt><kbd>J</kbd></dt><dd>Next song in this genre</dd><dt><kbd>A</kbd></dt><dd>Another song by this artist</dd><dt><kbd>X</kbd></dt><dd>Random song, any genre</dd><dt><kbd>R</kbd></dt><dd>Keep playing, on or off</dd><dt><kbd>P</kbd></dt><dd>Back to the last one</dd><dt><kbd>S</kbd></dt><dd>Save the song to Spotify</dd>
     <dt><kbd>/</kbd></dt><dd>Search</dd><dt><kbd>F</kbd></dt><dd>Filters</dd><dt><kbd>W</kbd></dt><dd>Weird</dd><dt><kbd>U</kbd></dt><dd>Underground</dd><dt><kbd>G</kbd></dt><dd>World music</dd><dt><kbd>Esc</kbd></dt><dd>Close</dd>
   </dl>
   <p>Type an artist in the search box to see every genre they are in. In Weird, Underground and World, playing moves on by itself after a few songs: stranger, less known, or to another place. Switch that off below the Dig button.</p>
+  <p>More by, in a genre's panel, lists other songs by the artist playing. Switch on Stay with this artist to keep hearing only them.</p>
   <p>In search, a space means and, <code>|</code> means or, <code>-word</code> excludes and <code>"word"</code> matches whole words. Hold Shift and drag on the map to filter by a rectangle. The address bar always holds your current view, so you can bookmark or share it.</p>
   <p>The heart button at the top connects Spotify. Anyone can play through Spotify's own player with the login already in their browser, and save with its +. Linking your account instead gives this page its own player and save button. <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
-  <p class="note">Data: <a href="https://everynoise.com/" target="_blank" rel="noopener">Every Noise at Once</a> by glenn mcdonald, final map of 6,291 genres (2023-11-19), via the <a href="https://github.com/quint-t/Every-Noise-at-Once" target="_blank" rel="noopener">quint-t archive</a>. The other songs in each genre are from its Every Noise page, via <a href="https://github.com/HoangTran0410/everynoise" target="_blank" rel="noopener">HoangTran0410/everynoise</a>. Free releases: <a href="https://archive.org/details/netlabels" target="_blank" rel="noopener">Internet Archive netlabels</a>. Key artists: ranked here from <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>, Wikipedia, MusicBrainz and hand-picks, with Apple previews where Every Noise has no song. Facts: <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>. Related and opposite genres: Every Noise in 2020, via <a href="https://github.com/sofielange98/every-noise-network-analysis" target="_blank" rel="noopener">sofielange98</a>.</p>
+  <p class="note">Data: <a href="https://everynoise.com/" target="_blank" rel="noopener">Every Noise at Once</a> by glenn mcdonald, final map of 6,291 genres (2023-11-19), via the <a href="https://github.com/quint-t/Every-Noise-at-Once" target="_blank" rel="noopener">quint-t archive</a>. The other songs in each genre are from its Every Noise page, via <a href="https://github.com/HoangTran0410/everynoise" target="_blank" rel="noopener">HoangTran0410/everynoise</a>. Free releases: <a href="https://archive.org/details/netlabels" target="_blank" rel="noopener">Internet Archive netlabels</a>. Key artists: ranked here from <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>, Wikipedia, MusicBrainz and hand-picks, with Apple previews where Every Noise has no song. Songs by the same artist: Apple's search, matched to Spotify by <a href="https://listenbrainz.org/" target="_blank" rel="noopener">ListenBrainz</a>. Facts: <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>. Related and opposite genres: Every Noise in 2020, via <a href="https://github.com/sofielange98/every-noise-network-analysis" target="_blank" rel="noopener">sofielange98</a>.</p>
 </dialog>
 <div id="toast" role="status" hidden></div>
 
-<script src="embed.js?v=20261203i"></script>
-<script src="spotify.js?v=20261203i"></script>
-<script src="data/genres.js?v=20261203i"></script>
-<script src="data/extra.js?v=20261203i"></script>
-<script src="weird-metrics.js?v=20261203i"></script>
-<script src="underground.js?v=20261203i"></script>
-<script src="world.js?v=20261203i"></script>
-<script src="archive.js?v=20261203i"></script>
-<script src="apple.js?v=20261203i"></script>
-<script src="app.js?v=20261203i"></script>
+<script src="embed.js?v=20261203k"></script>
+<script src="spotify.js?v=20261203k"></script>
+<script src="data/genres.js?v=20261203k"></script>
+<script src="data/extra.js?v=20261203k"></script>
+<script src="weird-metrics.js?v=20261203k"></script>
+<script src="underground.js?v=20261203k"></script>
+<script src="world.js?v=20261203k"></script>
+<script src="archive.js?v=20261203k"></script>
+<script src="apple.js?v=20261203k"></script>
+<script src="app.js?v=20261203k"></script>
 </body>
 </html>

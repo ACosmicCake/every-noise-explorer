@@ -262,11 +262,13 @@ body[data-view=list] #rail, body[data-view=list] #strip #chips:empty { display: 
 #songs .foot { display: flex; justify-content: space-between; gap: 12px; margin: 4px 0 6px; }
 .quiet { font-size: 13px; color: var(--ink2); }
 .about { display: grid; gap: 6px; }
-#free summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-top: 10px; }
-#free summary::-webkit-details-marker { display: none; }
-#free summary h3 { margin: 0; }
-#free summary::after { content: ""; width: 8px; height: 8px; margin: 0 6px 4px 0; border: solid var(--ink2); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-#free details[open] summary::after { transform: rotate(225deg); margin-bottom: -4px; }
+:is(#by, #free) summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-top: 10px; }
+:is(#by, #free) summary::-webkit-details-marker { display: none; }
+:is(#by, #free) summary h3 { margin: 0; }
+:is(#by, #free) summary::after { content: ""; width: 8px; height: 8px; margin: 0 6px 4px 0; border: solid var(--ink2); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+:is(#by, #free) details[open] summary::after { transform: rotate(225deg); margin-bottom: -4px; }
+
+#by details { border: 0; } #by .switches { margin: 6px 0 4px; }
 
 /* player */
 #dock { position: fixed; z-index: 7; left: var(--gap); right: var(--gap); bottom: var(--gap); height: var(--dock); display: grid; grid-template-columns: minmax(200px, 1.1fr) auto minmax(160px, 1.5fr) auto; gap: 20px; align-items: center; padding: 0 20px 0 12px; border-radius: 26px; border: 1px solid var(--line); background: var(--panel); }
