@@ -8,26 +8,29 @@ To run your own copy, double-click `Start Every Noise.bat` (needed for Spotify),
 ## Using it
 
 - **Map**: every dot is a genre. Click one to hear it. Scroll to zoom, drag to pan. The whole page takes the colour of the genre you are on.
-- **Player**: the bar along the bottom. It keeps playing when you close a genre. The waveform is drawn from the sound as you hear it, and clicking it jumps.
+- **Top bar**: the mode menu (Explore, Weird, Underground, World), Filters, search, the four views (map, list, timeline, where they began), and a menu with your favorites, Spotify, download, light or dark, and help.
+- **Player**: the bar along the bottom: previous, play, next song in this genre, a random genre, and the heart to save (to Spotify, or to your favorites here when the song isn't on Spotify). Its ⋯ menu has another song by this artist, a song from any genre, Keep playing and Scan. It keeps playing when you close a genre. The waveform is drawn from the sound as you hear it, and clicking it jumps.
+- **A genre's panel** has three tabs. **Listen**: its artists and songs, the artist's other genres, and free releases. **Story**: what it is, where and when it began, and its family tree. **Similar**: how it sounds, the genres that sound closest, related ones and its opposite. The tab you pick stays open for the next genre. The star by the genre's name adds it to your favorites.
+- **Favorites**: genres you star and songs you save, kept in this browser only. **Your favorites** in the top-right menu lists them: click one to open or play it, or take it out. A song that isn't on Spotify gets **Save to my favorites**, plus links that search YouTube and Spotify for it. Nothing is downloaded.
 - **Keep playing** (on by default): when a song ends, another song from the same genre follows. In Weird, Underground and World it moves on by itself after 3 songs (see below). The skip button jumps to it. Most genres have about 24 songs, key artists first, then Every Noise's order, listed in the genre's panel. When all have been heard it adds free releases tagged with the genre, then starts over.
-- **Artists** (in a genre's panel): one list of the genre's artists, each with the song it plays. Key artists come first, marked: the artists who best stand for the genre, up to 20, in 2,736 genres. Then come the other artists the Every Noise data has for the genre (up to 24). Click a row to play that artist. The artist playing opens up to show their other songs (see More by). **Best known / Oldest first** orders the list. Oldest first sorts key artists by the year they started, from Wikidata. **Play one song by each, down the list** plays the list in its order, so in Oldest first it plays the genre's history. About 35,266 of the 12,500 key artist entries have no fitting song in the Every Noise data; those are looked up when played, on Spotify if full songs are on, else as Apple previews, which can't be saved to Spotify. In a sample of 60, Apple had songs for 47; a name shared by two acts can bring up the wrong one.
+- **Artists** (Listen tab): one list of the genre's artists, each with the song it plays. Key artists come first, marked: the artists who best stand for the genre, up to 20, in 2,736 genres. Then come the other artists the Every Noise data has for the genre (up to 24). Click a row to play that artist. The artist playing opens up to show their other songs (see More by). **Best known / Oldest first** orders the list. Oldest first sorts key artists by the year they started, from Wikidata. **Play one song by each, down the list** plays the list in its order, so in Oldest first it plays the genre's history. About 12,500 of the 35,266 key artist entries have no fitting song in the Every Noise data; those are looked up when played, on Spotify if full songs are on, else as Apple previews, which can't be saved to Spotify. In a sample of 60, Apple had songs for 47; a name shared by two acts can bring up the wrong one.
 - **is also in**: the playing artist's other genres.
 - **Artist search**: type a name in the search box and pick it to see only that artist's genres and play them. It covers 118,123 artists, matched by name, so two acts with one name are merged. The full artist lists on everynoise.com are longer, but no public copy of them was found.
 - 339 genres, such as urbano latino, list only their one example song.
-- **Random song** (the dice, or `X`): any song of any genre, whatever the filters say. The arrows beside it pick a random genre from the current results instead.
-- **More by** (under the playing artist in the Artists list): their other songs. **Hide their songs** folds it away. The button with a person in the player, or `A`, plays the next one, and **Stay with this artist** keeps to them. Songs come from Apple's search and are matched to Spotify by ListenBrainz's public lookup; in a sample, 12 of 14 key artists and 7 of 14 others had several songs on Spotify. The rest are Apple previews. Two acts with one name can be mixed up.
-- **Free full releases** (in a genre's panel): whole albums from small labels that give them away, from the Internet Archive. They play in full without Spotify. A release shows up when its uploader tagged it with exactly the genre's name, so big or very specific names may have none.
-- **About it, Related on Every Noise, Its opposite**: facts and links for genres the other datasets cover.
+- **A song from any genre** (in the player's ⋯ menu, or `X`): any song of any genre, whatever the filters say. The arrows in the player pick a random genre from the current results instead.
+- **More by** (in the playing artist's card in the Artists list): their other songs, listed under their name. **Hide their songs** folds it away. **Another song by** in the player's ⋯ menu, or `A`, plays the next one, and **Stay with this artist** keeps to them. Songs come from Apple's search and are matched to Spotify by ListenBrainz's public lookup; in a sample, 12 of 14 key artists and 7 of 14 others had several songs on Spotify. The rest are Apple previews. Two acts with one name can be mixed up.
+- **Free full releases** (Listen tab): whole albums from small labels that give them away, from the Internet Archive. They play in full without Spotify. A release shows up when its uploader tagged it with exactly the genre's name, so big or very specific names may have none.
+- **About it** (Story tab), **Related on Every Noise** and **Its opposite** (Similar tab): facts and links for genres the other datasets cover.
 - **Five petals**: a genre's sound. Clockwise from the top: electric, bouncy, energy, dynamic variation, instrumental.
 - **Lines on the map** join the selected genre to the ten that sound closest.
 - **Family and Region**: click once to include, twice to leave out. Several included picks in one list are OR; everything else combines with AND.
 - **Search**: space means AND, `|` means OR, `-word` excludes, `"word"` matches whole words only. **Songs too** also searches artists and tracks.
 - **Axes button** (right): pick any score for either axis or the colour. Shift-drag, or the dashed-square button, filters to a rectangle.
-- **Show only genres like this**: in the panel of a selected genre.
-- **History** (in a genre's panel, for 1,485 genres): its family tree, what it grew out of, what it is a kind of, what it led to, its own styles and fusions, each a link to that genre. 2,195 genres have start years for at least three key artists, so their Artists list can be ordered oldest first. Names in a dashed outline have no genre here.
+- **Show only genres like this**: in a genre's Similar tab.
+- **History** (Story tab, for 1,485 genres): its family tree, what it grew out of, what it is a kind of, what it led to, its own styles and fusions, each a link to that genre. 2,195 genres have start years for at least three key artists, so their Artists list can be ordered oldest first. Names in a dashed outline have no genre here.
 - **Timeline** (third view button): the 993 dated genres among the results, one row per family, placed by when they began. Earlier centuries are squeezed together. Select a genre to draw lines to what it grew out of and led to.
-- **Where they began** (fourth view button): a world map shaded by how many genres among the results began in each country (829 genres have one). Click a country for its genres. Both views follow the filters and modes.
-- **List**: the same results as a sortable table. The download button saves them as CSV. **Scan** plays one song from each.
+- **Where they began** (fourth view button): a world map shaded by how many genres among the results began in each country (829 genres have one). Scroll or pinch to zoom, drag to move, or use the + and − buttons, so small countries can be picked; click a country for its genres. Russia's far east and Fiji, which cross the 180° line, are drawn at the map's left edge. Both views follow the filters and modes.
+- **List**: the same results as a sortable table. **Download these results** in the top-right menu saves them as CSV. **Scan**, in the player's ⋯ menu, plays one song from each.
 - Filters are kept in the address bar, so a link reproduces the view.
 - Keys: `Space` play or pause, `J` next song in this genre, `X` random song, `R` keep playing on or off, `N` random genre from the results, `P` previous, `S` save to Spotify, `/` search, `F` filters, `W` Weird, `U` Underground, `G` World, `Esc` close.
 
@@ -76,7 +79,7 @@ While Keep playing is on, Weird, Underground and World take one step after 3 son
 
 ## Spotify: saving and full songs
 
-There are two ways. Both are behind the heart button at the top, and the browser remembers both.
+There are two ways. Both are under **Spotify** in the menu at the top right, and the browser remembers both.
 
 ### Use Spotify here: for anyone, no setup
 
@@ -92,12 +95,12 @@ Spotify lets an app that isn't run by a large company have 5 users, so each pers
 
 1. Open the live site, or run `Start Every Noise.bat`, so the page is at `http://127.0.0.1:8765/`. Spotify refuses `localhost` and opened files.
 2. In the [Spotify dashboard](https://developer.spotify.com/dashboard/create) create an app, tick Web API and Web Playback SDK, and add the Redirect URI `https://acosmiccake.github.io/every-noise-explorer/` or `http://127.0.0.1:8765/` exactly, or both.
-3. Open the heart button, then **Link your account to this page**, paste the Client ID (not the secret) and sign in on Spotify's page.
+3. Open **Spotify** in the menu at the top right, then **Link your account to this page**, paste the Client ID (not the secret) and sign in on Spotify's page.
 4. Use **Save to my Spotify library** in a genre's panel, the heart in the player, or press `S`. It saves the song shown.
 
 **Inviting friends:** once linked, **Copy invite link** gives an address that carries your Client ID (it isn't secret). Add each friend's Spotify email under User Management in your dashboard first. They sign in with their own account and skip the setup.
 
-**Full songs** need Premium and extra permissions. If you linked before this existed, open the heart button and choose **Allow full songs**. Songs then play in this page through Spotify's own player, which loads from `sdk.scdn.co`. Anything Spotify refuses falls back to its 30-second preview. After a genre's listed songs run out, it looks up other songs by the same artists. The moving waveform only works with previews.
+**Full songs** need Premium and extra permissions. If you linked before this existed, open **Spotify** in the menu at the top right and choose **Allow full songs**. Songs then play in this page through Spotify's own player, which loads from `sdk.scdn.co`. Anything Spotify refuses falls back to its 30-second preview. After a genre's listed songs run out, it looks up other songs by the same artists. The moving waveform only works with previews.
 
 Saving asks to read and change your saved library. Full songs also ask to play music and for your account type and email; Spotify's player requires those two, and nothing here reads them. The sign-in is kept in this browser's local storage; Unlink deletes it.
 Spotify ends links after 6 months, then you link again. Up to 5 people can use your app, each added under User Management.

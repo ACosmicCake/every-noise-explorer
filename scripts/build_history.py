@@ -98,11 +98,37 @@ def world_map():
     W = 1000; k = W / (2 * project(180, 0)[0]); top = project(0, 84)[1]
     H = round((top - project(0, -58)[1]) * k)
 
+    def clip(pts, keep):
+        """Cut a ring along the line lon = 180 and keep one side of it, closing it along that line."""
+        out = []
+        for p, q in zip(pts, pts[1:] + pts[:1]):
+            if keep(p) != keep(q):
+                t = (180 - p[0]) / (q[0] - p[0])
+                out.append((180, p[1] + t * (q[1] - p[1])))
+            if keep(q):
+                out.append(q)
+        return out
+
     def ring(ids):
         pts = []
         for i in ids:
             a = arcs[i] if i >= 0 else arcs[~i][::-1]
             pts += a if not pts else a[1:]
+        # world-atlas joins outlines across the 180° line (Russia's far east, Fiji). Unwrapped, such a ring runs past 180;
+        # drawn as it is, it would streak across the whole map. Draw the part past 180 at the map's left edge instead.
+        flat = [pts[0]]
+        for lon, lat in pts[1:]:
+            lon += 360 * round((flat[-1][0] - lon) / 360)
+            flat.append((lon, lat))
+        if max(p[0] for p in flat) > 180 or min(p[0] for p in flat) < -180:
+            if min(p[0] for p in flat) < -180:
+                flat = [(lon + 360, lat) for lon, lat in flat]
+            east = clip(flat, lambda p: p[0] <= 180)
+            west = [(lon - 360, lat) for lon, lat in clip(flat, lambda p: p[0] >= 180)]
+            return draw(east) + draw(west)
+        return draw(pts)
+
+    def draw(pts):
         out, last = [], None
         for lon, lat in pts:
             x, y = project(lon, max(-58, lat))

@@ -249,7 +249,7 @@ let hinted = false, short = false;
 if (E) Object.assign(E, {
   onchange: () => by === E && P.onchange && P.onchange(), onended: () => by === E && P.onended && P.onended(), onfail: () => by === E && P.onfail && P.onfail(),
   onask: () => toast("Press play on the Spotify card to start."),
-  onlength(ms) { short = ms > 0 && ms < 31000; if (short && !hinted) { hinted = true; toast("Spotify is playing a preview. For whole songs, log in to Spotify: use the heart button at the top."); } },
+  onlength(ms) { short = ms > 0 && ms < 31000; if (short && !hinted) { hinted = true; toast("Spotify is playing a preview. For whole songs, log in to Spotify: use Spotify in the menu at the top right."); } },
 });
 function setCard(v) { E.set(v); hinted = short = false; if (P.onswitch) P.onswitch(); render(); }
 
@@ -257,9 +257,10 @@ function setCard(v) { E.set(v); hinted = short = false; if (P.onswitch) P.onswit
 const working = new Set();
 async function act(g, kind) {
   const id = g.track_id, title = g.track, by = g.artist;
-  if (!linked() && card()) return toast(okId(id) ? "Press + on the Spotify card to save the song that is playing." : "This one isn't on Spotify.");
+  if (!okId(id)) return window.SpotifyLink.elsewhere ? window.SpotifyLink.elsewhere(g) : toast("This one isn't on Spotify."); // app.js keeps it in the site's own favorites
+  if (!linked() && card()) return toast("Press + on the Spotify card to save the song that is playing.");
   if (!linked()) return open();
-  if (working.has(id) || !okId(id)) return okId(id) ? undefined : toast("This one isn't on Spotify.");
+  if (working.has(id)) return;
   if (kind === "save" && saved.get(id)) return toast("Already in your library.");
   working.add(id); render();
   try {
@@ -284,7 +285,7 @@ function mount(g) { // returns the node app.js puts in the panel
 }
 const status = g => ({ none: !okId(g.track_id), linked: linked(), saved: !!saved.get(g.track_id), working: working.has(g.track_id), card: card() && !linked() });
 function fill(box, g) {
-  if (!okId(g.track_id)) return box.replaceChildren(el("p", { className: "quiet", textContent: "This one isn't from Spotify, so it can't be saved there. Its page is linked at the bottom." }));
+  if (!okId(g.track_id)) return box.replaceChildren(); // app.js offers its own favorites instead
   const id = g.track_id, on = saved.get(id), wait = working.has(id);
   const b = el("button", { className: "wide save" + (on ? " saved" : ""), disabled: wait || !!on });
   b.textContent = wait ? "Working…" : !linked() ? card() ? "Save it with the + on the Spotify card" : "Save to Spotify (link your account)" : on ? "✓ In your Spotify library" : "Save to my Spotify library";
@@ -405,5 +406,5 @@ function init() {
   if (on()) boot().catch(() => {}); // so the first click can start it
 }
 document.readyState === "loading" ? addEventListener("DOMContentLoaded", init) : init();
-window.SpotifyLink = { mount, focus, status, save: g => act(g, "save"), onchange: null, challenge, authorizeUrl, open, toast, player: P };
+window.SpotifyLink = { mount, focus, status, save: g => act(g, "save"), onchange: null, elsewhere: null, challenge, authorizeUrl, open, toast, player: P };
 })();

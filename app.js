@@ -612,17 +612,22 @@ function wake() { // lets the page see the sound; playback works without it
 }
 // ---------- songs: each genre's example, then the songs Every Noise lists for it (data/songs, loaded as needed)
 const SHARDS = 64; // scripts/build_songs.py uses the same number
+const shards = new Map(); // one request per file, however many genres ask for it; a failed one is asked again next time
+const shard = k => shards.get(k) || shards.set(k, new Promise(ok => {
+  if ((window.EN_SONGS || {})[k]) return ok(true);
+  const sc = el("script", { src: `data/songs/${k}.js?v=${DATA_V}` });
+  sc.onload = () => ok(true); sc.onerror = () => { sc.remove(); shards.delete(k); ok(false); }; document.head.append(sc);
+})).get(k);
 function loadSongs(g) {
-  return g.songsLoading ||= new Promise(done => {
-    const k = g.i % SHARDS, first = { track: g.track, artist: g.artist, track_id: g.track_id, preview: g.preview, url: "", page: "", via: "" };
-    const fill = () => {
-      const rows = ((window.EN_SONGS || {})[k] || {})[g.slug] || [];
-      g.songs = [first, ...rows.filter(r => r[1] !== first.track_id).map(([preview, track_id, artist, track, key]) => ({ track, artist, track_id: track_id || "want:" + artist, preview, url: "", page: "", via: "", key: !!key, want: !track_id }))];
-      g.keys = rows.filter(r => r[4]).map(r => r[2]); { const had = new Set(g.keys.map(Apple.norm)); g.others = rows.filter(r => !r[4] && !had.has(Apple.norm(r[2])) && had.add(Apple.norm(r[2]))).map(r => r[2]); } g.at = 0; done(g.songs);
-    };
-    if ((window.EN_SONGS || {})[k]) return fill();
-    const sc = el("script", { src: `data/songs/${k}.js?v=${DATA_V}` });
-    sc.onload = fill; sc.onerror = () => { sc.remove(); fill(); }; document.head.append(sc);
+  const k = g.i % SHARDS;
+  return g.songsLoading ||= shard(k).then(got => {
+    const first = g.songs ? g.songs[0] : { track: g.track, artist: g.artist, track_id: g.track_id, preview: g.preview, url: "", page: "", via: "" };
+    const rows = ((window.EN_SONGS || {})[k] || {})[g.slug] || [];
+    g.songs = [first, ...rows.filter(r => r[1] !== first.track_id).map(([preview, track_id, artist, track, key]) => ({ track, artist, track_id: track_id || "want:" + artist, preview, url: "", page: "", via: "", key: !!key, want: !track_id }))];
+    g.keys = rows.filter(r => r[4]).map(r => r[2]); { const had = new Set(g.keys.map(Apple.norm)); g.others = rows.filter(r => !r[4] && !had.has(Apple.norm(r[2])) && had.add(Apple.norm(r[2]))).map(r => r[2]); }
+    g.at = Math.max(0, g.songs.findIndex(o => o.track_id === g.track_id));
+    if (!got) g.songsLoading = null; // only its own song for now: try the file again when next asked
+    return g.songs;
   });
 }
 // a genre carries its current song in track, artist, track_id and preview, so everything that shows or saves a song follows along
@@ -816,8 +821,8 @@ function fillBy(g, artist, body, list, stayRow) {
   if (list.length < 2) return body.replaceChildren(el("p", { className: "quiet", textContent: "No other songs found." }), el("div", { className: "foot" }, hide), stayRow);
   const at = list.findIndex(x => sameSong(x, g)), some = byAll ? list : list.slice(0, Math.max(5, at < 10 ? at + 1 : 5));
   const more = el("button", { className: "link", textContent: byAll ? "Show fewer" : `All ${list.length} songs` }); more.onclick = () => { byAll = !byAll; fillBy(g, artist, body, list, stayRow); };
-  body.replaceChildren(...some.map(x => {
-    const b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: x.track }), el("small", { textContent: [x.album || (x.artist !== artist ? x.artist : ""), x.via].filter(Boolean).join(", ") }))); b._x = x;
+  body.replaceChildren(el("p", { className: "bylbl", textContent: `Songs by ${artist}` }), ...some.map(x => {
+    const b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: x.track }), el("small", { textContent: [x.album || (Apple.norm(x.artist) !== Apple.norm(artist) ? "with " + x.artist : ""), x.via].filter(Boolean).join(", ") }))); b._x = x;
     b.disabled = !canHear(x);
     b.onclick = () => { if (playing === g && sameSong(x, g)) play(g); else playBy(g, x); };
     return b;
@@ -981,7 +986,7 @@ function syncPlay() {
   const g = dockG(), on = isOn(g);
   showCard(full && SP.card() && g === playing);
   setIc("dPlayIc", on ? "pause" : "play"); $("dPlay").setAttribute("aria-label", on ? "Pause" : "Play");
-  $("dName").disabled = !g; $("seek").disabled = $("skip").disabled = $("byNext").disabled = !g; $("byNext").title = g ? `Another song by ${artistOf(g)} (A)` : "Another song by this artist (A)"; $("byNext").setAttribute("aria-label", $("byNext").title); $("prev").disabled = !back.length;
+  $("dName").disabled = !g; $("seek").disabled = $("skip").disabled = $("byNext").disabled = !g; $("byNext").querySelector(".lbl").textContent = g ? `Another song by ${artistOf(g)}` : "Another song by this artist"; $("prev").disabled = !back.length;
   $("dGenre").textContent = g ? g.genre : "Pick a dot, any dot";
   $("dTrack").textContent = g ? failed === g ? "This song can't be played" : failed === "blocked" && g === playing ? "Press play to start" : `${g.track}, ${g.artist}` : "or press play for a surprise";
   petals($("dPetal"), g ? SOUND.map(d => g[d]) : [70, 45, 85, 55, 65], g ? css3(readable(g.color)) : "var(--rest)");
@@ -992,14 +997,83 @@ function syncPlay() {
   document.querySelectorAll(".row .play").forEach(x => x.firstChild.firstChild.setAttribute("href", isOn(x._g) ? "#i-pause" : "#i-play"));
   SpotifyLink.focus(S.sel || playing); syncSave(); markSongs(); markFree(); setAccent(); drawWave(); if (S.view === "map") paintFx();
 }
+// ---------- favorites: genres and songs, kept in this browser only
+const favLoad = k => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : []; } catch { return []; } };
+let favG = favLoad("en-fav-genres"), favS = favLoad("en-fav-songs");
+const songKey = g => g.track_id || g.page || `${g.artist}|${g.track}`;
+const isFavG = g => favG.includes(g.slug), favAt = g => favS.findIndex(s => s.id === songKey(g));
+const ytFind = g => "https://www.youtube.com/results?search_query=" + encodeURIComponent(`${g.artist} ${g.track}`);
+const spFind = g => "https://open.spotify.com/search/" + encodeURIComponent(`${g.artist} ${g.track}`);
+function favSave() {
+  try { localStorage.setItem("en-fav-genres", JSON.stringify(favG)); localStorage.setItem("en-fav-songs", JSON.stringify(favS)); } catch {}
+  syncFav();
+}
+function favGenre(g) {
+  const on = isFavG(g); favG = on ? favG.filter(k => k !== g.slug) : [g.slug, ...favG]; favSave();
+  SpotifyLink.toast(on ? `Took ${g.genre} out of your favorites` : `Added ${g.genre} to your favorites`);
+}
+function favSong(g, onlyAdd) { // the S key only adds; the buttons add or take out
+  const at = favAt(g);
+  if (at >= 0) { if (onlyAdd) return SpotifyLink.toast("Already in your favorites."); favS.splice(at, 1); favSave(); return SpotifyLink.toast(`Took “${g.track}” out of your favorites`); }
+  const { track, artist, track_id, url, page, preview, spare, via } = g;
+  favS.unshift({ id: songKey(g), track, artist, of: artistOf(g), track_id, url, page, preview, spare, via, g: g.slug, genre: g.genre });
+  favSave(); SpotifyLink.toast(`Saved “${track}” by ${artist} to your favorites`);
+}
+SpotifyLink.elsewhere = g => favSong(g, true); // the S key and the heart, for a song that isn't on Spotify
+function syncFav() {
+  const g = S.sel, st = $("gFav");
+  if (g && st) { const on = isFavG(g); st.setAttribute("aria-pressed", on); st.title = on ? "In your favorites. Press to take it out" : "Add this genre to your favorites"; st.setAttribute("aria-label", st.title); }
+  if (g) showFavBox(g);
+  syncSave();
+  if ($("favDialog").open) renderFavs();
+}
+function showFavBox(g) { // under the Spotify button: the site's own favorites, and where else to look for a song that isn't on Spotify
+  const box = $("favBox"); if (!box || S.sel !== g) return;
+  const on = favAt(g) >= 0, off = SpotifyLink.status(g).none, ext = (t, href) => el("a", { className: "ext", href, target: "_blank", rel: "noopener" }, ic("out"), t);
+  const b = el("button", { className: off ? "wide save" + (on ? " saved" : "") : "link", ariaPressed: String(on) }, ic("star"),
+    off ? on ? "In my favorites" : "Save to my favorites" : on ? "In my favorites on this site" : "Save to my favorites on this site");
+  b.title = on ? "Press to take it out of your favorites" : off ? "Kept in this browser. Shortcut: S" : "Kept in this browser";
+  b.onclick = () => favSong(g);
+  box.replaceChildren(...(off ? [el("p", { className: "quiet", textContent: "This song isn't on Spotify. Keep it here instead, or look for it elsewhere:" })] : []), b,
+    ...(off ? [el("div", { className: "where" }, ext("Find on YouTube", ytFind(g)), ext("Look for it on Spotify", spFind(g)))] : []));
+}
+function renderFavs() {
+  const x = (label, fn) => { const b = el("button", { className: "btn icon bare", ariaLabel: label, title: label }, ic("x")); b.onclick = fn; return b; };
+  const gs = favG.map(k => G.find(o => o.slug === k)).filter(Boolean);
+  const genres = gs.length ? el("ul", { className: "favs" }, ...gs.map(g => {
+    const b = el("button", { className: "tune" }, glyph(g, css3(readable(g.color))), el("span", {}, el("strong", { textContent: g.genre }), el("small", { textContent: [...g.families, ...g.regions].join(", ") || "Open it" })));
+    b.onclick = () => { $("favDialog").close(); select(g, true); centre(g); };
+    return el("li", {}, b, x(`Take ${g.genre} out of your favorites`, () => { favG = favG.filter(k => k !== g.slug); favSave(); }));
+  })) : el("p", { className: "quiet", textContent: "None yet. Press the star next to a genre's name to keep it here." });
+  const songs = favS.length ? el("ul", { className: "favs" }, ...favS.map(s => {
+    const g = G.find(o => o.slug === s.g), b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: s.track }), el("small", { textContent: [s.artist, s.genre].filter(Boolean).join(" · ") })));
+    b.disabled = !g; b.title = g ? `Play it in ${g.genre}` : "Its genre is gone";
+    b.onclick = () => playFav(s);
+    const yt = el("a", { className: "btn icon bare", href: ytFind(s), target: "_blank", rel: "noopener", ariaLabel: `Find “${s.track}” on YouTube`, title: "Find on YouTube" }, ic("out"));
+    return el("li", {}, b, yt, x(`Take “${s.track}” out of your favorites`, () => { favS = favS.filter(o => o !== s); favSave(); }));
+  })) : el("p", { className: "quiet", textContent: "None yet. Save a song with the heart in the player or the button under it in the Listen tab." });
+  $("favBody").replaceChildren(el("h3", { textContent: `Genres (${gs.length})` }), genres, el("h3", { textContent: `Songs (${favS.length})` }), songs,
+    el("p", { className: "note", textContent: "Favorites are kept in this browser only, on this device. Songs on Spotify can also be saved to your Spotify library." }));
+}
+function playFav(s) {
+  const g = G.find(o => o.slug === s.g); if (!g) return;
+  $("favDialog").close();
+  loadSongs(g).then(list => {
+    let n = list.findIndex(o => o.track_id && o.track_id === s.track_id || o.page && o.page === s.page);
+    if (n < 0) { const { id, g: _, genre, ...song } = s; n = Math.min(g.at + 1, list.length); list.splice(n, 0, song); }
+    if (S.sel !== g) select(g, false);
+    playSong(g, n); centre(g);
+  });
+}
+$("favBtn").onclick = () => { renderFavs(); $("favDialog").showModal(); }; $("favClose").onclick = () => $("favDialog").close();
 function syncSave() {
-  const g = dockG(), s = g ? SpotifyLink.status(g) : {}, b = $("dSave");
-  b.disabled = !g || s.working || s.none; b.setAttribute("aria-pressed", !!s.saved);
-  b.title = s.none ? "This one isn't on Spotify" : s.card ? "Save it with the + on the Spotify card" : !s.linked ? "Link Spotify to save this song" : s.saved ? "In your Spotify library" : "Save to Spotify (S)";
+  const g = dockG(), s = g ? SpotifyLink.status(g) : {}, b = $("dSave"), fav = !!g && s.none && favAt(g) >= 0;
+  b.disabled = !g || s.working; b.setAttribute("aria-pressed", s.none ? fav : !!s.saved);
+  b.title = s.none ? fav ? "In your favorites on this site" : "Not on Spotify: save it to your favorites here (S)" : s.card ? "Save it with the + on the Spotify card" : !s.linked ? "Link Spotify to save this song" : s.saved ? "In your Spotify library" : "Save to Spotify (S)";
   b.setAttribute("aria-label", b.title);
 }
-SpotifyLink.onchange = () => { syncSave(); if (S.sel) showSongs(S.sel); };
-$("dSave").onclick = () => { const g = dockG(); if (g) SpotifyLink.save(g); };
+SpotifyLink.onchange = () => { syncSave(); if (S.sel) { showSongs(S.sel); showFavBox(S.sel); } };
+$("dSave").onclick = () => { const g = dockG(); if (g) SpotifyLink.status(g).none ? favSong(g) : SpotifyLink.save(g); };
 function setScan(v) { scanning = v; $("scan").setAttribute("aria-pressed", v); $("scan").querySelector(".lbl").textContent = v ? "Stop scan" : "Scan"; }
 $("scan").onclick = () => {
   if (scanning) { setScan(false); pauseAll(); return; }
@@ -1044,10 +1118,18 @@ function select(g, autoplay) {
   if (was !== !!g && S.view === "map") layout(true);
   syncPlay(); saveHash(); draw();
 }
+// the panel's three tabs: the songs, where it came from, and what sounds like it
+const TABS = [["listen", "Listen"], ["story", "Story"], ["similar", "Similar"]];
+let detailTab = "listen"; try { const t = localStorage.getItem("en-tab"); if (TABS.some(([k]) => k === t)) detailTab = t; } catch {}
+function showTab() {
+  document.querySelectorAll("#detail .pane").forEach(p => { p.hidden = p.id !== "pane-" + detailTab; p.setAttribute("aria-labelledby", p.id.replace("pane", "tab")); });
+  document.querySelectorAll("#detail .tabs button").forEach(b => { const on = b.id === "tab-" + detailTab; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
+}
 function renderDetail(g) {
   const btn = (cls, txt, fn, icon) => { const b = el("button", { className: cls }, icon ? ic(icon) : null, txt); b.onclick = fn; return b; };
   const pill = (txt, fn) => btn("", txt, fn);
   const close = el("button", { className: "btn icon bare close", ariaLabel: "Close" }, ic("x")); close.onclick = () => select(null);
+  const star = el("button", { id: "gFav", className: "btn icon bare fav" }, ic("star")); star.onclick = () => favGenre(g);
   const pb = el("button", { id: "playBtn", className: "go" }); pb.onclick = () => { if (scanning) setScan(false); play(g); };
   const near = btn("wide", "Show only genres like this", () => {
     for (const d of SOUND) S.range[d] = [Math.max(0, Math.floor(g[d] - stats[d].sd * .5)), Math.min(100, Math.ceil(g[d] + stats[d].sd * .5))];
@@ -1078,19 +1160,28 @@ function renderDetail(g) {
   const link = (t, href) => el("a", { textContent: t, href, target: "_blank", rel: "noopener" });
   const tags = [...g.families.map(f => pill(f, () => { S.fam.clear(); S.famX.clear(); S.fam.add(f); applyFilters(); })), ...g.regions.map(r => pill(r, () => { S.reg.clear(); S.regX.clear(); S.reg.add(r); applyFilters(); }))];
   const songsBox = el("div", { id: "songs" }), freeBox = el("div", { id: "free" }), alsoBox = el("div", { id: "also" });
+  const tabBar = el("div", { className: "tabs", role: "tablist", ariaLabel: "About this genre" }, ...TABS.map(([k, t]) => {
+    const b = el("button", { role: "tab", textContent: t, id: "tab-" + k }); b.setAttribute("aria-controls", "pane-" + k);
+    b.onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const n = TABS[(TABS.findIndex(x => x[0] === k) + d + TABS.length) % TABS.length][0]; $("tab-" + n).click(); $("tab-" + n).focus(); };
+    b.onclick = () => { detailTab = k; try { localStorage.setItem("en-tab", k); } catch {} showTab(); if ($("detail").scrollTop > b.parentNode.offsetTop) $("detail").scrollTop = b.parentNode.offsetTop; }; return b;
+  }));
   $("detail").replaceChildren(
-    el("div", { className: "face" }, el("p", { textContent: isUnder() ? `Underground score ${Math.round(g.uscore)} of 100` : isWorld() && g.world ? `${g.kind}, ${g.places.join(", ")}` : isWeird() && g.score >= 0 ? `Weirdness ${Math.round(g.score)} of 100` : `Number ${g.rank.toLocaleString("en")} of ${N.toLocaleString("en")} by popularity` }), close, el("h2", { textContent: g.genre }),
+    el("div", { className: "face" }, el("p", { textContent: isUnder() ? `Underground score ${Math.round(g.uscore)} of 100` : isWorld() && g.world ? `${g.kind}, ${g.places.join(", ")}` : isWeird() && g.score >= 0 ? `Weirdness ${Math.round(g.score)} of 100` : `Number ${g.rank.toLocaleString("en")} of ${N.toLocaleString("en")} by popularity` }), star, close, el("h2", { textContent: g.genre }),
       el("div", { className: "song" }, pb, el("div", {}, el("strong", { id: "sTrack", textContent: g.track }), el("span", { id: "sArtist", textContent: g.artist })))),
-    el("div", { className: "in" },
-      el("p", { className: "err", id: "playErr", hidden: true, textContent: "This song can't be played here. Try the Spotify link below." }),
-      SpotifyLink.mount(g), ...moves, songsBox, alsoBox, freeBox, ...about(g), el("div", { id: "tree" }), ...why,
-      el("h3", { textContent: "How it sounds, 0 to 100" }), bigPrint(g),
-      ...(isExplore() ? [near] : []),
-      ...(tags.length && isExplore() ? [el("h3", { textContent: "Filter by its tags" }), el("div", { className: "pills" }, ...tags)] : []),
-      el("h3", { textContent: "Sounds closest" }),
-      el("div", { className: "kin" }, ...kin.map(o => { const b = el("button", {}, glyph(o, css3(readable(o.color))), el("span", { textContent: o.genre })); b.onclick = () => { select(o, true); centre(o); }; return b; })),
-      ...relatedTo(g),
+    tabBar, el("div", { className: "in" },
+      el("div", { className: "pane", id: "pane-listen", role: "tabpanel" },
+        el("p", { className: "err", id: "playErr", hidden: true, textContent: "This song can't be played here. Try the Spotify link below." }),
+        SpotifyLink.mount(g), el("div", { id: "favBox" }), ...moves, songsBox, alsoBox, freeBox),
+      el("div", { className: "pane", id: "pane-story", role: "tabpanel" }, ...why, ...about(g), el("div", { id: "tree" })),
+      el("div", { className: "pane", id: "pane-similar", role: "tabpanel" },
+        el("h3", { textContent: "How it sounds, 0 to 100" }), bigPrint(g),
+        ...(isExplore() ? [near] : []),
+        ...(tags.length && isExplore() ? [el("h3", { textContent: "Filter by its tags" }), el("div", { className: "pills" }, ...tags)] : []),
+        el("h3", { textContent: "Sounds closest" }),
+        el("div", { className: "kin" }, ...kin.map(o => { const b = el("button", {}, glyph(o, css3(readable(o.color))), el("span", { textContent: o.genre })); b.onclick = () => { select(o, true); centre(o); }; return b; })),
+        ...relatedTo(g)),
       el("div", { className: "links" }, link("Artists in this genre on Every Noise", `https://everynoise.com/engenremap-${g.slug}.html`), Object.assign(g.url ? link(pageName(g), g.page) : link("This song on Spotify", "https://open.spotify.com/track/" + g.track_id), { id: "sLink" }), ...aboutLinks(g))));
+  showTab(); syncFav();
   showFree(g); renderAuto(); showAlso(g); showTree(g);
   loadSongs(g).then(() => { if (S.sel === g) showSongs(g); });
 }
@@ -1192,10 +1283,10 @@ function showSongs(g) { // the artist list in the panel
   const list = el("div", { className: "artists" });
   for (const r of some) {
     const me = Apple.norm(r.a) === cur, meta = [r.key ? "key artist" : "", r.year ? "started " + r.year : "", r.song ? r.song.track : "a song is found when you play it"].filter(Boolean).join(" · ");
-    const b = el("button", { className: "tune" + (r.key ? " key" : "") }, ic("play"), el("span", {}, el("strong", { textContent: r.a }), el("small", { textContent: meta })));
+    const b = el("button", { className: "tune arow" + (r.key ? " key" : "") }, ic("play"), el("span", {}, el("strong", { textContent: r.a }), el("small", { textContent: meta })));
     b._a = Apple.norm(r.a); b.title = me && playing === g ? "Play or pause" : "Play " + r.a;
     b.onclick = () => { if (me && playing === g) play(g); else { if (story && story.g === g) story = null; playArtist(g, r.a); } };
-    list.append(b); if (me) list.append(bySongs(g, artistOf(g)));
+    list.append(me ? el("div", { className: "agroup" }, b, bySongs(g, artistOf(g))) : b); // the artist playing and their songs, as one card
   }
   box.replaceChildren(el("div", { className: "ahead" }, el("h3", { textContent: `Artists (${rows.length})` }), ...(dated >= 3 ? [el("div", { className: "seg mini", role: "group", ariaLabel: "Order" }, sortBtn("known", "Best known"), sortBtn("old", "Oldest first"))] : [])),
     ...(rows.length > 1 ? [each] : []), list,
@@ -1206,14 +1297,14 @@ function showSongs(g) { // the artist list in the panel
 }
 function markSongs() {
   const g = S.sel, cur = g ? Apple.norm(artistOf(g)) : "";
-  document.querySelectorAll("#songs .artists > .tune").forEach(b => { const on = !!g && playing === g && b._a === cur; b.classList.toggle("on", on); on ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); b.querySelector("use").setAttribute("href", on && isOn(g) ? "#i-pause" : "#i-play"); });
+  document.querySelectorAll("#songs .arow").forEach(b => { const on = !!g && playing === g && b._a === cur; b.classList.toggle("on", on); on ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); b.querySelector("use").setAttribute("href", on && isOn(g) ? "#i-pause" : "#i-play"); });
   document.querySelectorAll("#songs .bysongs .tune").forEach(b => { const on = !!g && sameSong(b._x, g); b.classList.toggle("on", on); on ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); b.querySelector("use").setAttribute("href", on && isOn(g) ? "#i-pause" : "#i-play"); });
 }
 function showSong(g) {
   if (!$("sTrack")) return;
   $("sTrack").textContent = g.track; $("sArtist").textContent = g.artist; Object.assign($("sLink"), g.url ? { href: g.page, textContent: pageName(g) } : { href: "https://open.spotify.com/track/" + g.track_id, textContent: "This song on Spotify" });
   if (g.songs) showSongs(g);
-  showAlso(g);
+  showAlso(g); showFavBox(g);
 }
 
 // ---------- list ----------
@@ -1425,6 +1516,7 @@ function setMode(m, animate) {
   gone.fill(0); setBox(false); setHover(null); stopCam(); k = 1; tx = ty = 0; closeAxes();
   $("explorePanel").hidden = w || u || o; $("weirdPanel").hidden = !w; $("underPanel").hidden = !u; $("worldPanel").hidden = !o; $("boxBtn").hidden = w || u || o; $("axBtn").hidden = w; $("fScroll").scrollTop = 0;
   $("fTitle").textContent = w ? "Weird finder" : u ? "Underground" : o ? "World music" : "Filters";
+  $("modeLbl").textContent = w ? "Weird" : u ? "Underground" : o ? "World" : "Explore";
   $("mode").setAttribute("aria-pressed", w); $("mUnder").setAttribute("aria-pressed", u); $("mWorld").setAttribute("aria-pressed", o); $("mExplore").setAttribute("aria-pressed", !w && !u && !o);
   const d = w || u || o; setIc("nextIc", d ? "dig" : "next"); $("random").title = d ? "Dig something up (N)" : "Surprise me (N)"; $("random").setAttribute("aria-label", d ? "Dig something up" : "Surprise me");
   setAccent(); buildHead(); recolor(); holdPos = animate; applyFilters(); holdPos = false;
@@ -1603,7 +1695,7 @@ const similarIn = (g, pool) => { let best = null, bd = Infinity; for (const o of
 // ---------- artists: every artist in the data and the genres they are in (data/artists.js, fetched when first needed)
 let artistsAsked = null, AL = [], AM = new Map();
 const fold = s => { s = s.toLowerCase(); return /^[ -~]*$/.test(s) ? s : s.normalize("NFKD").replace(/\p{M}/gu, ""); };
-const DATA_V = "20261204g";
+const DATA_V = "20261204l";
 const loadArtists = () => artistsAsked = artistsAsked || new Promise((ok, no) => {
   const s = el("script", { src: "data/artists.js?v=" + DATA_V });
   s.onload = () => {
@@ -1685,13 +1777,32 @@ function setFilters(open) {
 $("toggleFilters").onclick = () => setFilters(!filtersOpen());
 $("fClose").onclick = () => { setFilters(false); $("toggleFilters").focus(); };
 $("aboutBtn").onclick = () => $("aboutDialog").showModal(); $("abClose").onclick = () => $("aboutDialog").close();
-for (const id of ["aboutDialog", "spDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
+for (const id of ["aboutDialog", "spDialog", "favDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
 petals($("logo"), [92, 62, 100, 74, 86], ["#f0532d", "#e8a20c", "#3f9b1f", "#2f7de0", "#a24fd0"]);
+// ---- menus: what the map shows, the top-right menu, and the player's other ways to play
+const MENUS = [["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"], ["dMore", "dockMenu"]];
+const menuOpen = () => MENUS.some(([, m]) => !$(m).hidden);
+function closeMenus(focusBack) {
+  for (const [b, m] of MENUS) if (!$(m).hidden) { $(m).hidden = true; $(b).setAttribute("aria-expanded", "false"); if (focusBack) $(b).focus(); }
+}
+for (const [b, m] of MENUS) {
+  $(b).addEventListener("click", () => {
+    const open = $(m).hidden; closeMenus(); if (!open) return;
+    $(m).hidden = false; $(b).setAttribute("aria-expanded", "true");
+    const f = $(m).querySelector("[aria-pressed=true]:not(:disabled)") || $(m).querySelector("button:not(:disabled)"); if (f) f.focus({ preventScroll: true });
+  });
+  $(m).addEventListener("click", e => { if (e.target.closest("button")) closeMenus(); });
+  $(m).addEventListener("keydown", e => {
+    const list = [...$(m).querySelectorAll("button:not(:disabled)")], i = list.indexOf(document.activeElement);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); list[(i + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length].focus(); }
+  });
+}
+document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.closest(".menu, .pop, #dMore")) closeMenus(); });
 document.addEventListener("keydown", e => {
   if (document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
   if (e.key === "Escape") {
-    if (!$("hits").hidden) { if ($("hits").contains(t)) $("q").focus(); hideHits(); } else if (!$("axes").hidden) closeAxes(); else if (boxMode) setBox(false); else if (field && t.value) return; else if (field) t.blur(); else if (!wide() && filtersOpen()) setFilters(false); else if (S.sel) select(null);
+    if (menuOpen()) closeMenus(true); else if (!$("hits").hidden) { if ($("hits").contains(t)) $("q").focus(); hideHits(); } else if (!$("axes").hidden) closeAxes(); else if (boxMode) setBox(false); else if (field && t.value) return; else if (field) t.blur(); else if (!wide() && filtersOpen()) setFilters(false); else if (S.sel) select(null);
     return;
   }
   if (field) return;
@@ -1728,6 +1839,7 @@ function showTree(g) {
     if (up.length || down.length) out.push(el("h3", { textContent: "Family tree" }), el("dl", { className: "tree" }, ...up, el("dt", { className: "me", textContent: "This" }), el("dd", { className: "me" }, el("strong", { textContent: g.genre })), ...down));
     if (out.length) out.push(el("p", { className: "note", textContent: "From the fact boxes of Wikipedia's articles (CC BY-SA) and from Wikidata. Names in a dashed outline are not among the genres here." }));
     box.replaceChildren(...out);
+    const pane = box.closest(".pane"); if (pane && !pane.querySelector("h3")) box.replaceChildren(el("p", { className: "quiet", textContent: "Nothing is known yet about where this genre came from. The Similar tab shows what sounds like it." }));
   }, () => {});
 }
 let story = null; // going down the artist list, one song each: { g, list: [artist], at }
@@ -1825,26 +1937,70 @@ function renderOrigins() {
   const tip = el("div", { className: "vtip", hidden: true });
   svg.addEventListener("pointermove", e => { const c = e.target._c; if (!c) { tip.hidden = true; return; } const n = (by.get(c) || []).length; wrapTip(PW, tip, e, { genre: name(c) }, [n ? `${n} ${n === 1 ? "genre" : "genres"} began here` : "No genre in the results began here, as far as Wikidata knows"]); });
   svg.addEventListener("pointerleave", () => { tip.hidden = true; });
-  svg.addEventListener("click", e => { const c = e.target._c; if (c) { placePick = c; renderOrigins(); } });
+  svg.addEventListener("click", e => { const c = e.target._c; if (c && !svg._moved) pick(c); });
+  const zoom = mapZoom(svg), zb = (icon, label, fn) => { const b = el("button", { ariaLabel: label, title: label }, ic(icon)); b.onclick = fn; return b; };
+  const frame = el("div", { className: "mframe" }, svg, el("div", { className: "zoom mzoom" }, zb("plus", "Zoom in", () => zoom(2)), zb("minus", "Zoom out", () => zoom(.5)), zb("fit", "Whole world", () => zoom(0))));
   const key = el("div", { className: "mkey" }, el("span", { textContent: "Genres that began there" }), ...STEPS.map((s, i) => el("span", {}, el("i", { className: "l" + (i + 1) }), String(s) + (i === STEPS.length - 1 ? "+" : ""))));
   const off = [...by.keys()].filter(c => !WMAP.c[c]).sort((a, b) => by.get(b).length - by.get(a).length); // too small for this map
   const side = el("div", { className: "olist" });
-  const showPlace = c => {
-    const list = by.get(c) || [];
-    side.replaceChildren(el("h3", { textContent: name(c) }), el("p", { className: "quiet", textContent: list.length ? `${list.length} ${list.length === 1 ? "genre" : "genres"} began here` : "No genre in the results began here, as far as Wikidata knows." }),
-      el("div", { className: "pills" }, ...list.slice(0, 150).map(g => { const b = el("button", { textContent: g.genre, className: g === S.sel ? "on" : "" }); b.onclick = () => select(g, true); return b; })),
-      ...(list.length > 150 ? [el("p", { className: "note", textContent: `And ${list.length - 150} more. Filters narrow the list.` })] : []));
+  const pick = c => { // a country: its genres beside the map; the map itself stays as it is, zoom included
+    placePick = c; svg.querySelectorAll("path.pick").forEach(p => p.classList.remove("pick"));
+    svg.querySelectorAll("path").forEach(p => { if (p._c === c) p.classList.add("pick"); }); fillSide();
   };
-  if (placePick) showPlace(placePick);
-  else {
-    const top = [...by.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 12);
-    side.replaceChildren(el("h3", { textContent: "Pick a country" }), el("p", { className: "quiet", textContent: `${[...by.values()].reduce((s, l) => s + l.length, 0) ? new Set([...by.values()].flat()).size.toLocaleString("en") : 0} of ${results.length.toLocaleString("en")} genres have a known country of origin. Most began in:` }),
-      el("div", { className: "pills" }, ...top.map(([c, l]) => { const b = el("button", { textContent: `${name(c)} (${l.length})` }); b.onclick = () => { placePick = c; renderOrigins(); }; return b; })));
-  }
-  if (off.length) side.append(el("h3", { textContent: "Too small for this map" }), el("div", { className: "pills" }, ...off.map(c => { const b = el("button", { textContent: `${name(c)} (${by.get(c).length})` }); b.onclick = () => { placePick = c; renderOrigins(); }; return b; })));
-  side.append(el("p", { className: "note", textContent: "Countries of origin from Wikidata (CC0). Map: Natural Earth." }));
+  const fillSide = () => {
+    if (placePick) {
+      const list = by.get(placePick) || [];
+      side.replaceChildren(el("h3", { textContent: name(placePick) }), el("p", { className: "quiet", textContent: list.length ? `${list.length} ${list.length === 1 ? "genre" : "genres"} began here` : "No genre in the results began here, as far as Wikidata knows." }),
+        el("div", { className: "pills" }, ...list.slice(0, 150).map(g => { const b = el("button", { textContent: g.genre, className: g === S.sel ? "on" : "" }); b.onclick = () => select(g, true); return b; })),
+        ...(list.length > 150 ? [el("p", { className: "note", textContent: `And ${list.length - 150} more. Filters narrow the list.` })] : []));
+    } else {
+      const top = [...by.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 12);
+      side.replaceChildren(el("h3", { textContent: "Pick a country" }), el("p", { className: "quiet", textContent: `${new Set([...by.values()].flat()).size.toLocaleString("en")} of ${results.length.toLocaleString("en")} genres have a known country of origin. Most began in:` }),
+        el("div", { className: "pills" }, ...top.map(([c, l]) => { const b = el("button", { textContent: `${name(c)} (${l.length})` }); b.onclick = () => pick(c); return b; })));
+    }
+    if (off.length) side.append(el("h3", { textContent: "Too small for this map" }), el("div", { className: "pills" }, ...off.map(c => { const b = el("button", { textContent: `${name(c)} (${by.get(c).length})`, className: c === placePick ? "on" : "" }); b.onclick = () => pick(c); return b; })));
+    side.append(el("p", { className: "note", textContent: "Countries of origin from Wikidata (CC0). Map: Natural Earth." }));
+  };
+  fillSide();
   PW.classList.toggle("stack", PW.clientWidth < 760);
-  PW.replaceChildren(el("div", { className: "mapcol" }, svg, key), side, tip);
+  PW.replaceChildren(el("div", { className: "mapcol" }, frame, key, el("p", { className: "note", textContent: "Scroll or pinch to zoom, drag to move, double-click to zoom in." })), side, tip);
+}
+// zoom and pan the world map, so small countries can be picked; the view stays as it was while the map is redrawn
+let mapVB = null;
+function mapZoom(svg) {
+  const W0 = WMAP.w, H0 = WMAP.h, pts = new Map(); let start = null, pinch = 0;
+  const set = ([x, y, w]) => {
+    w = Math.max(W0 / 30, Math.min(W0, w)); const h = w * H0 / W0;
+    mapVB = [Math.max(0, Math.min(W0 - w, x)), Math.max(0, Math.min(H0 - h, y)), w, h];
+    svg.setAttribute("viewBox", mapVB.map(v => Math.round(v * 10) / 10).join(" ")); svg.classList.toggle("zoomed", w < W0 - .5);
+  };
+  set(mapVB || [0, 0, W0]);
+  const frac = (cx, cy) => { const b = svg.getBoundingClientRect(); return [(cx - b.left) / b.width, (cy - b.top) / b.height]; };
+  const zoom = (f, fx = .5, fy = .5) => { if (!f) return set([0, 0, W0]); const [x, y, w, h] = mapVB, nw = w / f; set([x + (w - nw) * fx, y + (h - nw * H0 / W0) * fy, nw]); };
+  svg.addEventListener("wheel", e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016)), ...frac(e.clientX, e.clientY)); }, { passive: false });
+  svg.addEventListener("dblclick", e => { e.preventDefault(); zoom(2, ...frac(e.clientX, e.clientY)); });
+  svg.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]); svg._moved = false;
+    if (pts.size === 1) start = { x: e.clientX, y: e.clientY, vb: mapVB.slice() };
+    else { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); svg._moved = true; }
+  });
+  svg.addEventListener("pointermove", e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch) zoom(d / pinch, ...frac((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)); pinch = d; return;
+    }
+    if (!start) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    if (!svg._moved && Math.hypot(dx, dy) < 5) return;
+    if (!svg._moved) { svg._moved = true; try { svg.setPointerCapture(e.pointerId); } catch {} }
+    const s = start.vb[2] / svg.getBoundingClientRect().width; set([start.vb[0] - dx * s, start.vb[1] - dy * s, start.vb[2]]);
+  });
+  const up = e => { pts.delete(e.pointerId); pinch = 0; if (!pts.size) start = null; else { const [p] = pts.values(); start = { x: p[0], y: p[1], vb: mapVB.slice() }; } };
+  svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
+  return zoom;
 }
 // codes Wikidata gives for places the map leaves out
 const ISO_NAMES = { "020": "Andorra", "028": "Antigua and Barbuda", "044": "Bahamas", "048": "Bahrain", "052": "Barbados", "084": "Belize", "132": "Cape Verde", "174": "Comoros", "212": "Dominica", "308": "Grenada", "312": "Guadeloupe", "336": "Vatican City", "344": "Hong Kong", "438": "Liechtenstein", "446": "Macau", "462": "Maldives", "470": "Malta", "474": "Martinique", "480": "Mauritius", "492": "Monaco", "500": "Montserrat", "531": "Curaçao", "533": "Aruba", "584": "Marshall Islands", "638": "Réunion", "659": "Saint Kitts and Nevis", "662": "Saint Lucia", "670": "Saint Vincent and the Grenadines", "674": "San Marino", "678": "São Tomé and Príncipe", "690": "Seychelles", "702": "Singapore", "776": "Tonga", "780": "Trinidad and Tobago", "798": "Tuvalu", "882": "Samoa", "583": "Micronesia", "296": "Kiribati", "520": "Nauru", "585": "Palau", "548": "Vanuatu", "234": "Faroe Islands", "254": "French Guiana", "258": "French Polynesia", "316": "Guam", "850": "US Virgin Islands", "092": "British Virgin Islands", "136": "Cayman Islands", "060": "Bermuda", "796": "Turks and Caicos Islands", "660": "Anguilla", "830": "Channel Islands", "833": "Isle of Man", "292": "Gibraltar", "175": "Mayotte", "891": "Serbia and Montenegro", "200": "Czechoslovakia", "810": "Soviet Union", "890": "Yugoslavia", "278": "East Germany", "280": "West Germany", "886": "Yemen Arab Republic", "720": "South Yemen", "230": "Ethiopia (1993)" };
@@ -1917,7 +2073,7 @@ function loadHash() {
   }
   if (p.get("mode") === "world") {
     Object.assign(GD, GDEF());
-    if (p.has("kinds")) GD.kinds = new Set(p.get("kinds").split("~").filter(x => KIND[x]));
+    if (p.has("kinds")) { const ks = p.get("kinds").split("~").filter(x => KIND[x]); if (ks.length) GD.kinds = new Set(ks); }
     GD.in = new Set((p.get("where") || "").split("~").filter(x => gUI.places.has(x)));
     const m = /^(\d{1,4})-([01])$/.exec(p.get("g") || ""); if (m) { GD.skip = Math.min(5500, +m[1]); GD.unheard = m[2] === "1"; }
     GD.rep = new Set((p.get("not") || "").split("~").filter(x => bySlug.has(x)));
