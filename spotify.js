@@ -118,7 +118,13 @@ if (returning) {
 }
 async function finish() {
   if (!pend || back.get("state") !== pend.state) { notice = "That sign-in didn't start here, so it was ignored. Try linking again."; return after(); }
-  if (back.has("error")) { notice = back.get("error") === "access_denied" ? "You cancelled the Spotify link." : `Spotify said: ${back.get("error")}`; return after(); }
+  if (back.has("error")) {
+    const e = back.get("error");
+    notice = e === "access_denied" ? "You cancelled the Spotify link." :
+      e === "server_error" ? "Spotify refused the link (server_error). Since February 2026 an app in development mode only works if the account that made it has Premium, and every account using it is listed under User Management in the Spotify dashboard. Check both, wait a few minutes, and link again." :
+      `Spotify said: ${e}`;
+    return after();
+  }
   busy = true;
   try {
     const d = await tokenRequest({ grant_type: "authorization_code", code: back.get("code"), redirect_uri: pend.uri, client_id: pend.id, code_verifier: pend.verifier });
