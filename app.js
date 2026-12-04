@@ -704,7 +704,7 @@ async function fillRow(g, s) { // -1: nothing exists, so the row goes; -2: could
   let k; try { k = await addSongs(g, s.artist, 2, g.songs.indexOf(s)); } catch { return -2; }
   const i = g.songs.indexOf(s); if (i < 0) return -1;
   g.songs.splice(i, 1); g.at = Math.max(0, g.songs.findIndex(o => o.track_id === g.track_id));
-  if (k < 0) { (g.none = g.none || new Set()).add(s.artist); if (g === S.sel) { showSongs(g); showKey(g); } }
+  if (k < 0) { (g.none = g.none || new Set()).add(s.artist); if (g === S.sel) showSongs(g); }
   return k;
 }
 async function playArtist(g, artist) { // each press plays their next song, round and round
@@ -717,10 +717,10 @@ async function playArtist(g, artist) { // each press plays their next song, roun
   } catch { if (t === turn) SpotifyLink.toast("Couldn't reach the song search. Try again in a moment.", true); return; }
   const want = list.length && g.songs.find(x => x.want && Apple.norm(x.artist) === me); // its place in the genre's list goes to the song
   if (t !== turn) return;
-  if (!list.some(canHear)) { (g.none = g.none || new Set()).add(artist); if (g === S.sel) { showSongs(g); showKey(g); } return SpotifyLink.toast(`No playable song found for ${artist}.`, true); }
+  if (!list.some(canHear)) { (g.none = g.none || new Set()).add(artist); if (g === S.sel) showSongs(g); return SpotifyLink.toast(`No playable song found for ${artist}.`, true); }
   const theirs = Apple.norm(artistOf(g)) === me, last = g.byLast && g.byLast.get(me), at = list.findIndex(x => theirs ? sameSong(x, g) : x.track_id === last); // back to an artist: on from where it was
   const next = theirs && playing !== g && at >= 0 && canHear(list[at]) ? list[at] : after(list, at)[0] || list[at];
-  misses = 0; playBy(g, next, want); showKey(g);
+  misses = 0; playBy(g, next, want);
 }
 function playSong(g, n, goingBack) {
   wake(); SP.wake();
@@ -790,39 +790,39 @@ async function nextBy(auto) { // another song by the artist playing
   misses = 0; playBy(g, order[0]);
 }
 function setStay(v) { stay = v; if (v) heardBy.clear(); if (v && !keep) setKeep(true); document.querySelectorAll(".stay").forEach(s => { s.checked = v; }); }
-function showBy(g) { // in the panel
-  const box = $("by"); if (!box) return;
-  const artist = artistOf(g), key = byKey(artist);
-  if (box._k === key && box._g === g) return markBy();
-  Object.assign(box, { _k: key, _g: g }); clearTimeout(byTimer); byAll = false;
-  const body = el("div"), d = el("details", { open: byOpen }, el("summary", {}, el("h3", { textContent: "More by " + artist })), body);
-  const load = wait => {
-    body.replaceChildren(el("p", { className: "quiet", textContent: "Finding songs…" })); clearTimeout(byTimer);
-    byTimer = setTimeout(() => artistSongs(g, artist).then(l => { if ($("by") === box && box._k === key) fillBy(g, artist, body, l); }, () => {
-      if ($("by") !== box || box._k !== key) return;
-      const b = el("button", { className: "link", textContent: "Try again" }); b.onclick = () => load(0);
-      body.replaceChildren(el("p", { className: "quiet", textContent: "Couldn't reach the song search." }), b);
-    }), wait);
-  };
-  d.ontoggle = () => { if (d.open === byOpen) return; byOpen = d.open; try { localStorage.setItem("en-by", byOpen ? "1" : "0"); } catch {} if (byOpen && !body.childElementCount) load(0); };
-  box.replaceChildren(d); if (byOpen) load(g.by && g.by.has(key) ? 0 : 2000); // so clicking through genres costs no searches
+function bySongs(g, artist) { // the artist playing, opened up in the artist list: their other songs
+  const key = byKey(artist), body = el("div", { className: "bysongs" }), sw = el("input", { type: "checkbox", className: "stay", checked: stay });
+  sw.setAttribute("role", "switch"); sw.onchange = () => setStay(sw.checked);
+  const stayRow = el("div", { className: "switches" }, el("label", {}, "Stay with this artist", sw));
+  if (!byOpen) {
+    const b = el("button", { className: "link", textContent: `Show more songs by ${artist}` }); b.onclick = () => setByOpen(true, g);
+    body.append(el("div", { className: "foot" }, b), stayRow); return body;
+  }
+  if (byDone && byDone.g === g && byDone.key === key) { fillBy(g, artist, body, byDone.list, stayRow); return body; }
+  body.append(el("p", { className: "quiet", textContent: "Finding their other songs…" }), stayRow); clearTimeout(byTimer);
+  byTimer = setTimeout(() => artistSongs(g, artist).then(list => {
+    byDone = { g, key, list }; if (body.isConnected) fillBy(g, artist, body, list, stayRow);
+  }, () => {
+    if (!body.isConnected) return;
+    const b = el("button", { className: "link", textContent: "Try again" }); b.onclick = () => showSongs(g);
+    body.replaceChildren(el("p", { className: "quiet", textContent: "Couldn't reach the song search." }), b, stayRow);
+  }), g.by && g.by.has(key) ? 0 : 2000); // so clicking through genres costs no searches
+  return body;
 }
-function fillBy(g, artist, body, list) {
-  if (list.length < 2) return body.replaceChildren(el("p", { className: "quiet", textContent: "No other songs found." }));
-  const at = list.findIndex(x => sameSong(x, g)), some = byAll ? list : list.slice(0, Math.max(6, at < 10 ? at + 1 : 6));
-  const more = el("button", { className: "link", textContent: byAll ? "Show fewer" : `Show all ${list.length}` }); more.onclick = () => { byAll = !byAll; fillBy(g, artist, body, list); };
-  const sw = el("input", { type: "checkbox", className: "stay", checked: stay }); sw.setAttribute("role", "switch"); sw.onchange = () => setStay(sw.checked);
+let byDone = null;
+function setByOpen(v, g) { byOpen = v; try { localStorage.setItem("en-by", v ? "1" : "0"); } catch {} showSongs(g); }
+function fillBy(g, artist, body, list, stayRow) {
+  const hide = el("button", { className: "link", textContent: "Hide their songs" }); hide.onclick = () => setByOpen(false, g);
+  if (list.length < 2) return body.replaceChildren(el("p", { className: "quiet", textContent: "No other songs found." }), el("div", { className: "foot" }, hide), stayRow);
+  const at = list.findIndex(x => sameSong(x, g)), some = byAll ? list : list.slice(0, Math.max(5, at < 10 ? at + 1 : 5));
+  const more = el("button", { className: "link", textContent: byAll ? "Show fewer" : `All ${list.length} songs` }); more.onclick = () => { byAll = !byAll; fillBy(g, artist, body, list, stayRow); };
   body.replaceChildren(...some.map(x => {
     const b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: x.track }), el("small", { textContent: [x.album || (x.artist !== artist ? x.artist : ""), x.via].filter(Boolean).join(", ") }))); b._x = x;
     b.disabled = !canHear(x);
     b.onclick = () => { if (playing === g && sameSong(x, g)) play(g); else playBy(g, x); };
     return b;
-  }), ...(list.length > some.length || byAll ? [more] : []), el("div", { className: "switches" }, el("label", {}, "Stay with this artist", sw)));
-  markBy();
-}
-function markBy() {
-  const g = S.sel;
-  document.querySelectorAll("#by .tune").forEach(b => { const on = !!g && sameSong(b._x, g); b.classList.toggle("on", on); on ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); b.querySelector("use").setAttribute("href", on && isOn(g) ? "#i-pause" : "#i-play"); });
+  }), el("div", { className: "foot" }, ...(list.length > some.length || byAll ? [more] : []), hide), stayRow);
+  markSongs();
 }
 async function nextSong(auto) { // another song of the same genre
   const g = dockG(); if (!g) return surprise();
@@ -990,7 +990,7 @@ function syncPlay() {
   if (b) { const o = isOn(S.sel); b.replaceChildren(ic(o ? "pause" : "play")); b.setAttribute("aria-label", o ? "Pause" : "Play"); }
   const e = $("playErr"); if (e) e.hidden = !(failed && failed === S.sel);
   document.querySelectorAll(".row .play").forEach(x => x.firstChild.firstChild.setAttribute("href", isOn(x._g) ? "#i-pause" : "#i-play"));
-  SpotifyLink.focus(S.sel || playing); syncSave(); markSongs(); markBy(); markFree(); markKey(); setAccent(); drawWave(); if (S.view === "map") paintFx();
+  SpotifyLink.focus(S.sel || playing); syncSave(); markSongs(); markFree(); setAccent(); drawWave(); if (S.view === "map") paintFx();
 }
 function syncSave() {
   const g = dockG(), s = g ? SpotifyLink.status(g) : {}, b = $("dSave");
@@ -998,7 +998,7 @@ function syncSave() {
   b.title = s.none ? "This one isn't on Spotify" : s.card ? "Save it with the + on the Spotify card" : !s.linked ? "Link Spotify to save this song" : s.saved ? "In your Spotify library" : "Save to Spotify (S)";
   b.setAttribute("aria-label", b.title);
 }
-SpotifyLink.onchange = () => { syncSave(); if (S.sel) { showSongs(S.sel); showBy(S.sel); } };
+SpotifyLink.onchange = () => { syncSave(); if (S.sel) showSongs(S.sel); };
 $("dSave").onclick = () => { const g = dockG(); if (g) SpotifyLink.save(g); };
 function setScan(v) { scanning = v; $("scan").setAttribute("aria-pressed", v); $("scan").querySelector(".lbl").textContent = v ? "Stop scan" : "Scan"; }
 $("scan").onclick = () => {
@@ -1077,13 +1077,13 @@ function renderDetail(g) {
   }
   const link = (t, href) => el("a", { textContent: t, href, target: "_blank", rel: "noopener" });
   const tags = [...g.families.map(f => pill(f, () => { S.fam.clear(); S.famX.clear(); S.fam.add(f); applyFilters(); })), ...g.regions.map(r => pill(r, () => { S.reg.clear(); S.regX.clear(); S.reg.add(r); applyFilters(); }))];
-  const songsBox = el("div", { id: "songs" }), freeBox = el("div", { id: "free" }), keyBox = el("div", { id: "key" }), byBox = el("div", { id: "by" }), alsoBox = el("div", { id: "also" });
+  const songsBox = el("div", { id: "songs" }), freeBox = el("div", { id: "free" }), alsoBox = el("div", { id: "also" });
   $("detail").replaceChildren(
     el("div", { className: "face" }, el("p", { textContent: isUnder() ? `Underground score ${Math.round(g.uscore)} of 100` : isWorld() && g.world ? `${g.kind}, ${g.places.join(", ")}` : isWeird() && g.score >= 0 ? `Weirdness ${Math.round(g.score)} of 100` : `Number ${g.rank.toLocaleString("en")} of ${N.toLocaleString("en")} by popularity` }), close, el("h2", { textContent: g.genre }),
       el("div", { className: "song" }, pb, el("div", {}, el("strong", { id: "sTrack", textContent: g.track }), el("span", { id: "sArtist", textContent: g.artist })))),
     el("div", { className: "in" },
       el("p", { className: "err", id: "playErr", hidden: true, textContent: "This song can't be played here. Try the Spotify link below." }),
-      SpotifyLink.mount(g), ...moves, byBox, keyBox, alsoBox, songsBox, freeBox, ...about(g), el("div", { id: "tree" }), ...why,
+      SpotifyLink.mount(g), ...moves, songsBox, alsoBox, freeBox, ...about(g), el("div", { id: "tree" }), ...why,
       el("h3", { textContent: "How it sounds, 0 to 100" }), bigPrint(g),
       ...(isExplore() ? [near] : []),
       ...(tags.length && isExplore() ? [el("h3", { textContent: "Filter by its tags" }), el("div", { className: "pills" }, ...tags)] : []),
@@ -1091,8 +1091,8 @@ function renderDetail(g) {
       el("div", { className: "kin" }, ...kin.map(o => { const b = el("button", {}, glyph(o, css3(readable(o.color))), el("span", { textContent: o.genre })); b.onclick = () => { select(o, true); centre(o); }; return b; })),
       ...relatedTo(g),
       el("div", { className: "links" }, link("Artists in this genre on Every Noise", `https://everynoise.com/engenremap-${g.slug}.html`), Object.assign(g.url ? link(pageName(g), g.page) : link("This song on Spotify", "https://open.spotify.com/track/" + g.track_id), { id: "sLink" }), ...aboutLinks(g))));
-  showFree(g); renderAuto(); showAlso(g); showBy(g); showTree(g);
-  loadSongs(g).then(() => { if (S.sel === g) { showSongs(g); showKey(g); } });
+  showFree(g); renderAuto(); showAlso(g); showTree(g);
+  loadSongs(g).then(() => { if (S.sel === g) showSongs(g); });
 }
 // ---------- facts from other datasets (data/extra.js)
 const extra = g => (window.EN_EXTRA || {})[g.slug] || {};
@@ -1147,23 +1147,6 @@ function markFree() {
   document.querySelectorAll("#free .tune").forEach(b => { const on = !!g && g.page === b._r.page; b.classList.toggle("on", on); b.querySelector("use").setAttribute("href", on && isOn(g) ? "#i-pause" : "#i-play"); });
 }
 const pageName = g => g.via === "Apple preview" ? "This song on Apple Music" : "This release on the Internet Archive";
-// ---------- the artists who stand for the genre
-let allKey = false, allOthers = false;
-function showKey(g) {
-  const box = $("key"); if (!box || !g.songs) return;
-  const can = a => !(g.none && g.none.has(a)), out = [];
-  const part = (title, list, all, flip, few) => {
-    if (!list.length) return;
-    const more = el("button", { className: "link", textContent: all ? "Show fewer" : `Show all ${list.length}` }); more.onclick = flip;
-    out.push(el("h3", { textContent: title }), el("div", { className: "pills" }, ...(all ? list : list.slice(0, few)).map(a => {
-      const b = el("button", { textContent: a, title: "Play songs by " + a }); b._a = Apple.norm(a); b.onclick = () => playArtist(g, a); return b;
-    })), ...(list.length > few ? [more] : []));
-  };
-  const keys = (g.keys || []).filter(can), others = (g.others || []).filter(can);
-  part("Key artists", keys, allKey, () => { allKey = !allKey; showKey(g); }, 10);
-  part(keys.length ? "More artists on Every Noise" : "Artists", others, allOthers, () => { allOthers = !allOthers; showKey(g); }, keys.length ? 6 : 10);
-  box.replaceChildren(...out); markKey();
-}
 let allAlso = false;
 function showAlso(g) { // the other genres of the artist in the panel
   const box = $("also"), artist = g.artist; if (!box) return;
@@ -1179,32 +1162,58 @@ function showAlso(g) { // the other genres of the artist in the panel
     })), ...(list.length > 8 ? [more] : []));
   }, () => {});
 }
-function markKey() { const g = S.sel; document.querySelectorAll("#key .pills button").forEach(b => b.classList.toggle("on", !!g && playing === g && (Apple.norm(g.artist) === b._a || Apple.norm(artistOf(g)) === b._a))); }
-let allSongs = false;
-function showSongs(g) { // the list in the panel
+// ---------- one list of the genre's artists: key artists first, then the others on its Every Noise page.
+// A row plays that artist; the artist playing opens up to show their other songs.
+let allArtists = false, artistSort = "known";
+try { artistSort = localStorage.getItem("en-asort") === "old" ? "old" : "known"; } catch {}
+function artistRows(g) { // [{ a, song, key, year }], in the order the genre plays them
+  const rows = new Map(), keys = new Set((g.keys || []).map(Apple.norm)), years = new Map((hisOf(g).h || []).map(([a, y]) => [Apple.norm(a), y]));
+  const add = (a, song) => {
+    const k = Apple.norm(a || ""); if (!k || g.none && g.none.has(a)) return;
+    const r = rows.get(k); if (r) { r.song = r.song || song; return; }
+    rows.set(k, { a, song, key: keys.has(k), year: years.get(k) });
+  };
+  for (const s of g.songs) if (s.via !== "free release") add(s.want ? s.artist : artistOf(s), s.want ? null : s);
+  for (const a of [...(g.keys || []), ...(g.others || [])]) add(a, null);
+  return [...rows.values()];
+}
+function showSongs(g) { // the artist list in the panel
   const box = $("songs"); if (!box || !g.songs) return;
-  const was = box.contains(document.activeElement) ? document.activeElement : null, kept = was && (was._n !== undefined ? was._n : was.className && was === box.querySelector(".foot .link") ? "more" : null);
-  const list = g.songs, some = allSongs ? list : list.slice(0, Math.max(6, g.at < 10 ? g.at + 1 : 6));
-  const more = el("button", { className: "link", textContent: allSongs ? "Show fewer" : `Show all ${list.length}` }); more.onclick = () => { allSongs = !allSongs; showSongs(g); };
+  if (!HIS) loadHistory().then(() => { if (S.sel === g && $("songs") === box) showSongs(g); }, () => {});
+  const was = box.contains(document.activeElement) ? document.activeElement : null, kept = was ? was._a ?? was.dataset.k : null;
+  const rows = artistRows(g), dated = rows.filter(r => r.year).length, old = artistSort === "old" && dated >= 3, cur = Apple.norm(artistOf(g));
+  if (old) rows.sort((x, y) => (x.year || 1e4) - (y.year || 1e4));
+  const at = rows.findIndex(r => Apple.norm(r.a) === cur), some = allArtists ? rows : rows.slice(0, Math.max(10, at + 1));
+  const sortBtn = (v, t) => { const b = el("button", { textContent: t, ariaPressed: String(artistSort === v) }); b.onclick = () => { artistSort = v; try { localStorage.setItem("en-asort", v); } catch {} showSongs(g); }; return b; };
+  const mine = !!story && story.g === g, each = el("button", { className: "wide" }, ic(mine ? "x" : "play"), mine ? "Stop going down the list" : old ? `Play its history, one song each from the oldest` : "Play one song by each, down the list");
+  each.dataset.k = "each"; each.onclick = () => { if (mine) { story = null; showSongs(g); } else startStory(g, rows.map(r => r.a), 0); };
+  const more = el("button", { className: "link", textContent: allArtists ? "Show fewer" : `Show all ${rows.length}` }); more.dataset.k = "more"; more.onclick = () => { allArtists = !allArtists; showSongs(g); };
   const how = el("button", { className: "link", textContent: SpotifyLink.status(g).card ? "Playing with Spotify" : SP.on() ? "Playing full songs" : "Play full songs" }); how.title = "Spotify settings"; how.onclick = () => SpotifyLink.open();
-  box.replaceChildren(el("h3", { textContent: `Songs in this genre (${list.length})` }), ...some.map((x, n) => {
-    const b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: x.want ? x.artist : x.track }), el("small", { textContent: x.want ? "Finds a song when you play it" : x.via ? `${x.artist}, ${x.via}` : x.artist }))); b._n = n;
-    b.disabled = !x.want && !x.preview && !x.url && !x.spare && !SP.on();
-    b.onclick = () => { if (g.at === n && playing === g) play(g); else playAt(g, n); };
-    return b;
-  }), el("div", { className: "foot" }, ...(list.length > 6 ? [more] : []), how));
-  if (kept === "more") more.focus({ preventScroll: true }); else if (kept !== null) { const b = [...box.querySelectorAll(".tune")].find(x => x._n === kept); if (b) b.focus({ preventScroll: true }); }
+  const list = el("div", { className: "artists" });
+  for (const r of some) {
+    const me = Apple.norm(r.a) === cur, meta = [r.key ? "key artist" : "", r.year ? "started " + r.year : "", r.song ? r.song.track : "a song is found when you play it"].filter(Boolean).join(" · ");
+    const b = el("button", { className: "tune" + (r.key ? " key" : "") }, ic("play"), el("span", {}, el("strong", { textContent: r.a }), el("small", { textContent: meta })));
+    b._a = Apple.norm(r.a); b.title = me && playing === g ? "Play or pause" : "Play " + r.a;
+    b.onclick = () => { if (me && playing === g) play(g); else { if (story && story.g === g) story = null; playArtist(g, r.a); } };
+    list.append(b); if (me) list.append(bySongs(g, artistOf(g)));
+  }
+  box.replaceChildren(el("div", { className: "ahead" }, el("h3", { textContent: `Artists (${rows.length})` }), ...(dated >= 3 ? [el("div", { className: "seg mini", role: "group", ariaLabel: "Order" }, sortBtn("known", "Best known"), sortBtn("old", "Oldest first"))] : [])),
+    ...(rows.length > 1 ? [each] : []), list,
+    el("div", { className: "foot" }, ...(rows.length > some.length || allArtists ? [more] : []), how),
+    ...(old ? [el("p", { className: "note", textContent: "Start years of key artists from Wikidata. A song can be from later in their career." })] : []));
+  if (kept != null) { const b = [...box.querySelectorAll("button")].find(x => (x._a ?? x.dataset.k) === kept); if (b) b.focus({ preventScroll: true }); }
   markSongs();
 }
 function markSongs() {
-  const g = S.sel;
-  document.querySelectorAll("#songs .tune").forEach(b => { const on = !!g && b._n === g.at; b.classList.toggle("on", on); on ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); b.querySelector("use").setAttribute("href", on && isOn(g) ? "#i-pause" : "#i-play"); });
+  const g = S.sel, cur = g ? Apple.norm(artistOf(g)) : "";
+  document.querySelectorAll("#songs .artists > .tune").forEach(b => { const on = !!g && playing === g && b._a === cur; b.classList.toggle("on", on); on ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); b.querySelector("use").setAttribute("href", on && isOn(g) ? "#i-pause" : "#i-play"); });
+  document.querySelectorAll("#songs .bysongs .tune").forEach(b => { const on = !!g && sameSong(b._x, g); b.classList.toggle("on", on); on ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); b.querySelector("use").setAttribute("href", on && isOn(g) ? "#i-pause" : "#i-play"); });
 }
 function showSong(g) {
   if (!$("sTrack")) return;
   $("sTrack").textContent = g.track; $("sArtist").textContent = g.artist; Object.assign($("sLink"), g.url ? { href: g.page, textContent: pageName(g) } : { href: "https://open.spotify.com/track/" + g.track_id, textContent: "This song on Spotify" });
-  if (g.songs && !allSongs) showSongs(g);
-  showAlso(g); showBy(g);
+  if (g.songs) showSongs(g);
+  showAlso(g);
 }
 
 // ---------- list ----------
@@ -1594,7 +1603,7 @@ const similarIn = (g, pool) => { let best = null, bd = Infinity; for (const o of
 // ---------- artists: every artist in the data and the genres they are in (data/artists.js, fetched when first needed)
 let artistsAsked = null, AL = [], AM = new Map();
 const fold = s => { s = s.toLowerCase(); return /^[ -~]*$/.test(s) ? s : s.normalize("NFKD").replace(/\p{M}/gu, ""); };
-const DATA_V = "20261204d";
+const DATA_V = "20261204f";
 const loadArtists = () => artistsAsked = artistsAsked || new Promise((ok, no) => {
   const s = el("script", { src: "data/artists.js?v=" + DATA_V });
   s.onload = () => {
@@ -1718,33 +1727,17 @@ function showTree(g) {
     }
     if (up.length || down.length) out.push(el("h3", { textContent: "Family tree" }), el("dl", { className: "tree" }, ...up, el("dt", { className: "me", textContent: "This" }), el("dd", { className: "me" }, el("strong", { textContent: g.genre })), ...down));
     if (out.length) out.push(el("p", { className: "note", textContent: "From the fact boxes of Wikipedia's articles (CC BY-SA) and from Wikidata. Names in a dashed outline are not among the genres here." }));
-    out.push(...storyBox(g, h));
-    box.replaceChildren(...out); markStory();
+    box.replaceChildren(...out);
   }, () => {});
 }
-let story = null; // { g, list: [[artist, year started]], at }
-function storyList(h) { // up to ten acts, earliest first, spread over the years
-  const all = (h.h || []).slice().sort((a, b) => a[1] - b[1]);
-  if (all.length <= 10) return all;
-  return [...new Set(Array.from({ length: 10 }, (_, i) => Math.round(i * (all.length - 1) / 9)))].map(i => all[i]);
+let story = null; // going down the artist list, one song each: { g, list: [artist], at }
+function startStory(g, list, n) { story = { g, list, at: n }; if (S.sel !== g) select(g, false); if (scanning) setScan(false); playArtist(g, list[n]); if (S.sel === g) showSongs(g); }
+function storyNext() { // a song ended: the next artist, if the list is still what is playing
+  if (!story || playing !== story.g) { story = null; return false; }
+  const g = story.g;
+  if (++story.at >= story.list.length) { story = null; if (S.sel === g) showSongs(g); SpotifyLink.toast(`That was every artist listed for ${g.genre}.`); return false; }
+  playArtist(g, story.list[story.at]); return true;
 }
-function storyBox(g, h) {
-  const list = storyList(h); if (list.length < 3) return [];
-  const go = el("button", { className: "wide" }, ic("play"), `Play its history in ${list.length} songs`); go.onclick = () => startStory(g, list, 0);
-  const rows = list.map(([a, y], n) => {
-    const b = el("button", { className: "tune" }, el("b", { className: "yr", textContent: y }), el("span", {}, el("strong", { textContent: a }), el("small", { textContent: "started in " + y })));
-    b._n = n; b.onclick = () => startStory(g, list, n); return b;
-  });
-  return [el("h3", { textContent: "Its history in songs" }), go, el("div", { className: "story" }, ...rows),
-    el("p", { className: "note", textContent: "Key artists in the order they started out, as Wikidata dates them. A song can be from later in their career." })];
-}
-function startStory(g, list, n) { story = { g, list, at: n }; if (S.sel !== g) select(g, false); if (scanning) setScan(false); playArtist(g, list[n][0]); markStory(); }
-function storyNext() { // a song ended: the next act, if the story is still what is playing
-  if (!story || playing !== story.g) { story = null; markStory(); return false; }
-  if (++story.at >= story.list.length) { story = null; markStory(); SpotifyLink.toast("That was its history in songs."); return false; }
-  playArtist(story.g, story.list[story.at][0]); markStory(); return true;
-}
-function markStory() { document.querySelectorAll("#tree .story .tune").forEach(b => { const on = !!story && story.g === S.sel && b._n === story.at; b.classList.toggle("on", on); on ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); }); }
 
 // ---- the timeline: every dated genre among the results, by when it began, one row per family
 const TW = $("timeWrap"), PW = $("placeWrap");

@@ -8,6 +8,7 @@
   wd_tree.json   Wikidata (CC0): what each genre is a kind of, and what influenced it
   wd_geo.json    Wikidata: the country codes where each genre began
   wd_start.json  Wikidata: the year each key artist started (a band's founding, or the start of a career)
+  wd_member.json Wikidata: the bands the key artists are members of
 Anything already in the folder is not fetched again.
 """
 import json
@@ -178,6 +179,14 @@ def main():
             print(f"  start years {n + 400}/{len(qs)}: {len(out)} found")
         return out
     start = cached("wd_start.json", starts)
+
+    def members():
+        out = []
+        for n in range(0, len(qs), 400):
+            vals = " ".join("wd:" + q for q in qs[n:n + 400])
+            out += sparql(f"SELECT ?a ?b WHERE {{ VALUES ?a {{ {vals} }} ?a wdt:P463 ?b . }}")
+        return out
+    cached("wd_member.json", members)  # who is in which band, so build_artists.py lists the band and not also its members
     print(f"{len(box)} fact boxes, {len(linked)} linked pages, {len(start)} of {len(qs)} key artists dated")
 
 

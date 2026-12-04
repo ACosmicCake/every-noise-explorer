@@ -251,10 +251,7 @@ def main():
             pick = tied[0] if len(tied) == 1 else (next(iter(cand)) if len(cand) == 1 and not tied else None)
             if pick and not (y and start[pick] < y - 40):  # long before the genre began: most likely someone else of that name
                 years.append([name, start[pick]])
-        if len(years) >= 3:  # up to ten, earliest first, spread over the years
-            years.sort(key=lambda a: a[1])
-            if len(years) > 10:
-                years = [years[round(k * (len(years) - 1) / 9)] for k in range(10)]
+        if len(years) >= 3:  # enough to put the artist list in the order they started
             e["h"] = years; n_years += 1
         if e:
             out[g["slug"]] = e

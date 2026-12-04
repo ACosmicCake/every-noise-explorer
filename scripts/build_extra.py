@@ -30,6 +30,12 @@ QUERIES = {
 }
 
 
+# Genres whose name is a Wikidata alias of another style: Every Noise's "belgian hardcore" is punk bands, not Belgian hardcore
+# techno; its "carnaval" is Dutch carnival songs, not Bolivian carnaval cruceño. Checked against their Every Noise artists.
+NOT_ALIAS = {"abstract", "belgian hardcore", "belgian techno", "canti alpini", "carnaval", "dark trap", "indonesian hardcore",
+             "norwegian techno", "reggaeton flow", "techno rave"}
+
+
 def rows(name):
     path = WORK / f"wd_{name}.json"
     if not path.exists():
@@ -75,6 +81,8 @@ def wikidata(genres):
                 many[n][r["g"]].append(r["v"])
     out = {}
     for key, slugs in by_name.items():
+        if key in {norm(x) for x in NOT_ALIAS}:
+            continue
         items = find["label"].get(key) or find["alt"].get(key) or set()
         if len(items) != 1:  # unknown, or the name means several things
             continue

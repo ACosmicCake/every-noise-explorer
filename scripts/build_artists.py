@@ -248,6 +248,11 @@ def main():
     hand = json.loads((ROOT / "scripts/hand_picked.json").read_text(encoding="utf-8"))
     silent = set(hand["no song on Apple or in the Every Noise data, so left out"])
     only = set(hand.get("only Every Noise's own artists, as the other datasets mean another style by the name", []))
+    band_of = {}  # artist item -> the bands it is a member of (Wikidata, fetched by fetch_history.py)
+    mpath = WORK / "wd_member.json"
+    for r in (json.loads(mpath.read_text(encoding="utf-8")) if mpath.exists() else []):
+        band_of.setdefault(r["a"], set()).add(r["b"])
+    en_count = collections.Counter(k for rows in L.values() for k in {norm(r[3]) for r in rows})  # genres an artist is in on Every Noise
     out, need = {}, set()
     for g in G:
         never = {norm(a) for a in hand["drop"].get("*", []) + hand["drop"].get(g["genre"], [])}
@@ -255,6 +260,14 @@ def main():
         mine = {norm(r[3]) for r in own_rows(g["slug"])}
         if g["genre"] in only:  # the other datasets mean another style by this name
             found = [(n, k) for n, k in found if k in mine]
+        # a band member listed after their own band, with little or no music of their own on Every Noise: the band stands for both
+        above, keep = set(), []
+        for n, k in found:
+            qs = byart.get(k, ())
+            if k in mine or en_count[k] > 1 or not any(q in jobs and band_of.get(q, set()) & above for q in qs):
+                keep.append((n, k))
+            above |= set(qs)
+        found = keep
         need |= {a for _, k in found[:28] if k not in mine for a in byart.get(k, ())}
         first = [a for a in hand["add"].get(g["genre"], []) if a not in silent]
         got = {norm(a) for a in first}

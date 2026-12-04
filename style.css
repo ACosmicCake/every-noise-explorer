@@ -260,6 +260,12 @@ body[data-view=list] #rail, body[data-view=list] #strip #chips:empty { display: 
 .tune.on { background: var(--wash); } .tune.on strong { font-weight: 700; } .tune.on .ic { color: var(--ink); }
 .tune:disabled { opacity: .5; }
 #songs .foot { display: flex; justify-content: space-between; gap: 12px; margin: 4px 0 6px; }
+#songs .ahead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 22px; } #songs .ahead h3 { margin: 0; }
+.seg.mini { height: 34px; padding: 2px; font-size: 13px; } .seg.mini button { padding: 0 10px; border-radius: 15px; }
+#songs > .wide { display: inline-flex; gap: 8px; align-items: center; justify-content: center; margin: 10px 0 4px; }
+#songs .artists > .tune.key strong { font-weight: 600; }
+.bysongs { margin: 2px 0 10px 12px; padding-left: 14px; border-left: 2px solid var(--accent); }
+.bysongs .tune { min-height: 40px; } .bysongs .foot { justify-content: flex-start !important; gap: 18px !important; } .bysongs .switches label { min-height: 36px; font-size: 14px; }
 .quiet { font-size: 13px; color: var(--ink2); }
 .about { display: grid; gap: 6px; }
 :is(#by, #free) summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-top: 10px; }
@@ -366,8 +372,6 @@ dl.tree dt { font-size: 13px; color: var(--ink2); } dl.tree dd { margin: 0; }
 dl.tree .pills button, dl.tree .plain { min-height: 30px; padding: 3px 11px; font-size: 13px; }
 dl.tree .plain { display: inline-flex; align-items: center; border: 1px dashed var(--line); border-radius: 15px; color: var(--ink2); }
 dl.tree dt.me { color: var(--ink); font-weight: 600; } dl.tree dd.me strong { font-weight: 700; }
-#tree .story { margin-top: 6px; } #tree .story .yr { flex: none; width: 40px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink2); font-weight: 600; }
-#tree > .wide { margin-top: 4px; display: inline-flex; gap: 8px; align-items: center; justify-content: center; }
 
 /* dialogs */
 dialog { width: min(540px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 24px; padding: 20px 24px 26px; }
