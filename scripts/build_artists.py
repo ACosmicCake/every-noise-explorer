@@ -9,7 +9,8 @@ everyone any of these names, with the weights in build():
   - MusicBrainz: tagged with the genre
   - Every Noise: on the genre's own list
 Someone Every Noise leaves out needs two of these, or one that is specific. People with no musical job on Wikidata are left out.
-hand_picked.json then puts some artists first and drops others, for genres nothing else documents well.
+hand_picked.json then puts some artists first and drops others, for genres nothing else documents well, and lists genres whose
+name means another style in the other datasets (bass music: bass players), where only Every Noise's own artists can be key.
 """
 import collections
 import json
@@ -246,11 +247,14 @@ def main():
 
     hand = json.loads((ROOT / "scripts/hand_picked.json").read_text(encoding="utf-8"))
     silent = set(hand["no song on Apple or in the Every Noise data, so left out"])
+    only = set(hand.get("only Every Noise's own artists, as the other datasets mean another style by the name", []))
     out, need = {}, set()
     for g in G:
         never = {norm(a) for a in hand["drop"].get("*", []) + hand["drop"].get(g["genre"], [])}
         found = [(n, k) for _, n, k in build(g) if k not in never]
         mine = {norm(r[3]) for r in own_rows(g["slug"])}
+        if g["genre"] in only:  # the other datasets mean another style by this name
+            found = [(n, k) for n, k in found if k in mine]
         need |= {a for _, k in found[:28] if k not in mine for a in byart.get(k, ())}
         first = [a for a in hand["add"].get(g["genre"], []) if a not in silent]
         got = {norm(a) for a in first}

@@ -13,11 +13,11 @@ async function ask(artist) {
     return (await r.json()).results || [];
   } finally { clearTimeout(t); }
 }
-function pick(artist, found, hint) {
+function pick(artist, found, hint, kind) { // kind: a pattern for Apple's genre names that fit the genre
   const me = norm(artist), solo = found.filter(x => x.previewUrl && norm(x.artistName) === me), joint = found.filter(x => x.previewUrl && norm(x.artistName) !== me && parts(x.artistName).includes(me));
   // two acts can share a name: keep the one with the most songs here, and the exact spelling if there is one
   const exact = solo.filter(x => x.artistName === artist), own = exact.length ? exact : solo, n = new Map();
-  own.forEach(x => n.set(x.artistId, (n.get(x.artistId) || 0) + 1));
+  own.forEach(x => n.set(x.artistId, (n.get(x.artistId) || 0) + 1 + (kind && kind.test(x.primaryGenreName || "") ? 1000 : 0))); // the act whose songs fit the genre wins
   const sure = hint && own.find(x => norm(x.trackName) === norm(hint)); // the act who has the song we know
   const id = sure ? [sure.artistId] : [...n].sort((a, b) => b[1] - a[1])[0], seen = new Set(), out = [], rest = [];
   for (const x of [...own.filter(x => x.artistId === id[0]), ...joint]) { // one per album first
@@ -45,10 +45,10 @@ async function onSpotify(list) { // gives the first songs their Spotify id; the 
   } finally { clearTimeout(t); }
 }
 const both = new Map();
-function songs(artist, hint) { // hint: a song we know is theirs, to tell apart acts who share a name
-  const key = artist + "\n" + (hint || "");
+function songs(artist, hint, kind) { // hint: a song we know is theirs, to tell apart acts who share a name; kind: see pick
+  const key = artist + "\n" + (hint || "") + "\n" + (kind ? kind.source : "");
   if (!both.has(key)) {
-    const p = raw(artist).then(f => pick(artist, f, hint)).then(list => !list.length ? list : onSpotify(list.slice(0, 60)).then(a => [...a, ...list.slice(60)], () => { setTimeout(() => both.delete(key), 60000); return list; }));
+    const p = raw(artist).then(f => pick(artist, f, hint, kind)).then(list => !list.length ? list : onSpotify(list.slice(0, 60)).then(a => [...a, ...list.slice(60)], () => { setTimeout(() => both.delete(key), 60000); return list; }));
     both.set(key, p); p.catch(() => both.delete(key));
   }
   return both.get(key);

@@ -17,6 +17,7 @@ from build_artists import WORK, extra, norm
 
 OFFBEAT = re.compile(r"improv|free jazz|avant|experiment|noise|electroac|sound art|concrete")
 SHARDS = 64  # app.js uses the same number
+SOUND = ("electric", "bouncy", "energy", "dynamics", "instrumental")
 # genres that were renamed between the two captures
 OLD = {"musicapitiusa": "msicapitiusa", "gabber": "gabba", "pixel": "minecraft"}
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,10 +45,21 @@ def main():
             if valid(preview, track_id):
                 by_artist.setdefault(norm(artist), []).append((slug, weight, [preview, track_id, artist, track]))
 
-    def elsewhere(name, related, skip=False):
-        """The artist's heaviest song in a related genre; in any genre only for names too long to be shared by chance."""
+    by_slug = {g["slug"]: g for g in genres}
+    sd = {d: (sum((g[d] - sum(h[d] for h in genres) / len(genres)) ** 2 for g in genres) / len(genres)) ** .5 for d in SOUND}
+
+    def alike(g, slug):
+        """Could a song from that genre be by the same act? Two acts can share even a long name (The Impossibles: Thai pop, Austin rock)."""
+        o = by_slug.get(slug)
+        if not o:
+            return False
+        far = sum(((g[d] - o[d]) / sd[d]) ** 2 for d in SOUND) ** .5
+        return far <= 2 or bool(set(g["families"]) & set(o["families"]))
+
+    def elsewhere(g, name, related, skip=False):
+        """The artist's heaviest song in a related genre; in any genre that sounds alike only for names too long to be shared by chance."""
         hits = [h for h in by_artist.get(norm(name), []) if not (skip and plain(h[2][3]) in standards)]
-        near = [h for h in hits if h[0] in related] or (hits if len(norm(name)) >= 9 else [])
+        near = [h for h in hits if h[0] in related] or ([h for h in hits if alike(g, h[0])] if len(norm(name)) >= 9 else [])
         return max(near, key=lambda h: h[1])[2] if near else None
     index = {}  # lower-case artist -> [name, genres they are key in, other genres], for data/artists.js
     for i, g in enumerate(genres):
@@ -64,7 +76,7 @@ def main():
                 offbeat = bool(OFFBEAT.search(g["genre"]))
                 row = mine.get(k)
                 if not row or offbeat and plain(row[3]) in standards:
-                    row = elsewhere(name, related, offbeat) or ["", "", name, ""]
+                    row = elsewhere(g, name, related, offbeat) or ["", "", name, ""]
                 if not row[1] or row[1] not in {r[1] for r in first}:
                     first.append([*row, 1])
                     blank += not row[1]

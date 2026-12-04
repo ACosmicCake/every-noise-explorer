@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="connect-src https://accounts.spotify.com https://api.spotify.com https://archive.org https://itunes.apple.com https://labs.api.listenbrainz.org; media-src https://p.scdn.co https://archive.org https://*.archive.org https://audio-ssl.itunes.apple.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261203n">
+<link rel="stylesheet" href="style.css?v=20261204d">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -27,6 +27,8 @@
   <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.600"/><circle cx="9" cy="17" r="2.600"/></symbol>
   <symbol id="i-map" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="6" cy="8" r="2.200"/><circle cx="13" cy="5" r="1.500"/><circle cx="18" cy="11" r="2.800"/><circle cx="10" cy="15" r="3.200"/><circle cx="18.500" cy="18.500" r="1.500"/><circle cx="4.500" cy="18" r="1.400"/></g></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5"/></symbol>
+  <symbol id="i-time" viewBox="0 0 24 24"><path d="M3 12h18M6 9v6M12 7v10M18 10v4"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.500-6-6.500-11a6.500 6.500 0 0 1 13 0c0 5-6.500 11-6.500 11z"/><circle cx="12" cy="10" r="2.300"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7.500 11l4.500 4.500L16.500 11M5 20h14"/></symbol>
@@ -54,6 +56,8 @@
     <div id="legend"></div>
   </div>
   <div id="listWrap" hidden tabindex="0" aria-label="Genre list"></div>
+  <div id="timeWrap" class="vpanel" hidden tabindex="0" aria-label="Timeline of when genres began"></div>
+  <div id="placeWrap" class="vpanel" hidden aria-label="Map of where genres began"></div>
   <div id="empty" hidden><p>Nothing here. Loosen a filter and it fills back up.</p><button class="btn solid" id="clear2">Clear all filters</button></div>
 </main>
 
@@ -70,7 +74,7 @@
     <div id="hits" class="panel" hidden></div>
   </div>
   <div class="seg icons" role="group" aria-label="View">
-    <button id="vMap" aria-pressed="true" aria-label="Map" title="Map"><svg class="ic"><use href="#i-map"/></svg></button><button id="vList" aria-pressed="false" aria-label="List" title="List"><svg class="ic"><use href="#i-list"/></svg></button>
+    <button id="vMap" aria-pressed="true" aria-label="Map" title="Map"><svg class="ic"><use href="#i-map"/></svg></button><button id="vList" aria-pressed="false" aria-label="List" title="List"><svg class="ic"><use href="#i-list"/></svg></button><button id="vTime" aria-pressed="false" aria-label="Timeline" title="Timeline: when genres began"><svg class="ic"><use href="#i-time"/></svg></button><button id="vPlace" aria-pressed="false" aria-label="Where they began" title="Where genres began"><svg class="ic"><use href="#i-pin"/></svg></button>
   </div>
   <button id="spBtn" class="btn"><svg class="ic"><use href="#i-heart"/></svg><span class="lbl" id="spLabel">Link Spotify</span></button>
   <button id="export" class="btn icon" aria-label="Download these results as CSV" title="Download these results as CSV"><svg class="ic"><use href="#i-down"/></svg></button>
@@ -203,22 +207,23 @@
     <dt><kbd>/</kbd></dt><dd>Search</dd><dt><kbd>F</kbd></dt><dd>Filters</dd><dt><kbd>W</kbd></dt><dd>Weird</dd><dt><kbd>U</kbd></dt><dd>Underground</dd><dt><kbd>G</kbd></dt><dd>World music</dd><dt><kbd>Esc</kbd></dt><dd>Close</dd>
   </dl>
   <p>Type an artist in the search box to see every genre they are in. In Weird, Underground and World, playing moves on by itself after a few songs: stranger, less known, or to another place. Switch that off below the Dig button.</p>
+  <p>History: a genre's panel shows its family tree, what it grew out of and what it led to, and can play its history in songs, one key artist after another in the order they started out. The two buttons after the list show every genre on a timeline of when it began, and on a world map of where.</p>
   <p>More by, in a genre's panel, lists other songs by the artist playing. Switch on Stay with this artist to keep hearing only them.</p>
   <p>In search, a space means and, <code>|</code> means or, <code>-word</code> excludes and <code>"word"</code> matches whole words. Hold Shift and drag on the map to filter by a rectangle. The address bar always holds your current view, so you can bookmark or share it.</p>
   <p>The heart button at the top connects Spotify. Anyone can play through Spotify's own player with the login already in their browser, and save with its +. Linking your account instead gives this page its own player and save button. <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
-  <p class="note">Data: <a href="https://everynoise.com/" target="_blank" rel="noopener">Every Noise at Once</a> by glenn mcdonald, final map of 6,291 genres (2023-11-19), via the <a href="https://github.com/quint-t/Every-Noise-at-Once" target="_blank" rel="noopener">quint-t archive</a>. The other songs in each genre are from its Every Noise page, via <a href="https://github.com/HoangTran0410/everynoise" target="_blank" rel="noopener">HoangTran0410/everynoise</a>. Free releases: <a href="https://archive.org/details/netlabels" target="_blank" rel="noopener">Internet Archive netlabels</a>. Key artists: ranked here from <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>, Wikipedia, MusicBrainz and hand-picks, with Apple previews where Every Noise has no song. Songs by the same artist: Apple's search, matched to Spotify by <a href="https://listenbrainz.org/" target="_blank" rel="noopener">ListenBrainz</a>. Facts: <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>. Related and opposite genres: Every Noise in 2020, via <a href="https://github.com/sofielange98/every-noise-network-analysis" target="_blank" rel="noopener">sofielange98</a>.</p>
+  <p class="note">Data: <a href="https://everynoise.com/" target="_blank" rel="noopener">Every Noise at Once</a> by glenn mcdonald, final map of 6,291 genres (2023-11-19), via the <a href="https://github.com/quint-t/Every-Noise-at-Once" target="_blank" rel="noopener">quint-t archive</a>. The other songs in each genre are from its Every Noise page, via <a href="https://github.com/HoangTran0410/everynoise" target="_blank" rel="noopener">HoangTran0410/everynoise</a>. Free releases: <a href="https://archive.org/details/netlabels" target="_blank" rel="noopener">Internet Archive netlabels</a>. Key artists: ranked here from <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>, Wikipedia, MusicBrainz and hand-picks, with Apple previews where Every Noise has no song. Songs by the same artist: Apple's search, matched to Spotify by <a href="https://listenbrainz.org/" target="_blank" rel="noopener">ListenBrainz</a>. Facts: <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>. Family trees and where each genre began: the fact boxes of <a href="https://en.wikipedia.org/" target="_blank" rel="noopener">Wikipedia</a>'s articles (CC BY-SA) and Wikidata. World map: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a>, via <a href="https://github.com/topojson/world-atlas" target="_blank" rel="noopener">world-atlas</a> (ISC). Related and opposite genres: Every Noise in 2020, via <a href="https://github.com/sofielange98/every-noise-network-analysis" target="_blank" rel="noopener">sofielange98</a>.</p>
 </dialog>
 <div id="toast" role="status" hidden></div>
 
-<script src="embed.js?v=20261203n"></script>
-<script src="spotify.js?v=20261203n"></script>
-<script src="data/genres.js?v=20261203n"></script>
-<script src="data/extra.js?v=20261203n"></script>
-<script src="weird-metrics.js?v=20261203n"></script>
-<script src="underground.js?v=20261203n"></script>
-<script src="world.js?v=20261203n"></script>
-<script src="archive.js?v=20261203n"></script>
-<script src="apple.js?v=20261203n"></script>
-<script src="app.js?v=20261203n"></script>
+<script src="embed.js?v=20261204d"></script>
+<script src="spotify.js?v=20261204d"></script>
+<script src="data/genres.js?v=20261204d"></script>
+<script src="data/extra.js?v=20261204d"></script>
+<script src="weird-metrics.js?v=20261204d"></script>
+<script src="underground.js?v=20261204d"></script>
+<script src="world.js?v=20261204d"></script>
+<script src="archive.js?v=20261204d"></script>
+<script src="apple.js?v=20261204d"></script>
+<script src="app.js?v=20261204d"></script>
 </body>
 </html>

@@ -100,6 +100,8 @@ function afterFilter() {
   $("empty").hidden = results.length > 0;
   for (const id of ["scan", "random", "export", "dig", "uDig", "gDig"]) $(id).disabled = !results.length;
   if (S.view === "list") renderList(true);
+  if (S.view === "time") renderTimeline();
+  if (S.view === "place") renderOrigins();
   hazeDirty = chromeDirty = true; draw(); saveHash();
 }
 let filterRaf = 0;
@@ -468,7 +470,8 @@ function resize() {
   if (k === 1 || first) tx = ty = 0; else { tx = W / 2 - bx(cx) * k; ty = H / 2 - by(cy) * k; }
   paint(); sizeWave();
 }
-new ResizeObserver(() => { resize(); if (S.view === "list") { buildHead(); renderList(); } }).observe($("stage"));
+let viewRaf = 0;
+new ResizeObserver(() => { resize(); if (S.view === "list") { buildHead(); renderList(); } if (S.view === "time" || S.view === "place") { cancelAnimationFrame(viewRaf); viewRaf = requestAnimationFrame(() => S.view === "time" ? renderTimeline() : renderOrigins()); } }).observe($("stage"));
 
 let stopCam = () => {};
 const hold = (nk, x, y) => nk === 1 && Math.abs(x) < 1 && Math.abs(y) < 1 ? [0, 0] : [Math.max(W * (.4 - nk), Math.min(W * .6, x)), Math.max(H * (.4 - nk), Math.min(H * .6, y))];
@@ -618,7 +621,7 @@ function loadSongs(g) {
       g.keys = rows.filter(r => r[4]).map(r => r[2]); { const had = new Set(g.keys.map(Apple.norm)); g.others = rows.filter(r => !r[4] && !had.has(Apple.norm(r[2])) && had.add(Apple.norm(r[2]))).map(r => r[2]); } g.at = 0; done(g.songs);
     };
     if ((window.EN_SONGS || {})[k]) return fill();
-    const sc = el("script", { src: `data/songs/${k}.js` });
+    const sc = el("script", { src: `data/songs/${k}.js?v=${DATA_V}` });
     sc.onload = fill; sc.onerror = () => { sc.remove(); fill(); }; document.head.append(sc);
   });
 }
@@ -671,13 +674,21 @@ function play(g, goingBack) {
 }
 const remember = () => { back.push([playing, playing.track_id]); if (back.length > 200) back.shift(); };
 // ---------- songs by a given artist: Spotify when it plays here, else Apple's previews
-async function songsBy(artist) {
+// Apple's genre names that fit each family, to tell apart two acts with the same name (Eternal: the R&B group, not the metal band)
+const APPLE_KIND = { "Pop": "pop", "Rock": "rock|alternative|metal|blues", "Indie & Alternative": "alternative|indie|rock|pop|electronic", "Metal": "metal|rock", "Punk & Hardcore": "punk|rock|alternative|metal",
+  "Hip hop & Rap": "hip.hop|rap", "Electronic & Dance": "electronic|dance|house|techno|trance|drum|dubstep", "Ambient & Experimental": "electronic|ambient|avant|new age|experimental|classical",
+  "R&B, Soul & Funk": "r&b|soul|funk|disco", "Jazz": "jazz", "Blues": "blues", "Country & Americana": "country|americana|bluegrass|folk", "Folk & Singer-songwriter": "folk|singer|songwriter|country|world",
+  "Classical & Orchestral": "classical|opera|soundtrack", "Latin & Caribbean": "latin|salsa|tropical|reggaeton|urbano|mexic|brazil|mpb|samba|sertanejo|forr|axé|bachata|merengue|cumbia",
+  "Reggae & Dub": "reggae|dancehall|dub", "Afrobeat & African": "afro|african|world|highlife", "South Asian & Filmi": "bollywood|indian|tamil|telugu|punjabi|world|devotional",
+  "Religious & Gospel": "christian|gospel|inspirational|devotional|religious", "Soundtrack, Stage & Spoken": "soundtrack|anime|vocal|spoken|comedy|musical", "Children's": "children" };
+const appleKind = g => { const k = g && g.families.map(f => APPLE_KIND[f]).filter(Boolean).join("|"); return k ? new RegExp(k, "i") : null; };
+async function songsBy(artist, g) {
   if (SP.on()) { const s = await SP.byArtist(artist); if (s.length) return s; }
-  return spotifyFirst(await Apple.songs(artist));
+  return spotifyFirst(await Apple.songs(artist, "", appleKind(g)));
 }
 const spotifyFirst = list => SP.on() ? [...list.filter(x => !x.url), ...list.filter(x => x.url)] : list; // whole songs before Apple's previews
 async function addSongs(g, artist, most, at) { // puts up to `most` new songs by the artist into the list; returns the first one's place
-  const found = (await songsBy(artist)).filter(x => !g.songs.some(o => o.track_id === x.track_id || Apple.norm(o.track) === Apple.norm(x.track) && Apple.norm(o.artist) === Apple.norm(x.artist))).slice(0, most).map(x => ({ key: true, ...x }));
+  const found = (await songsBy(artist, g)).filter(x => !g.songs.some(o => o.track_id === x.track_id || Apple.norm(o.track) === Apple.norm(x.track) && Apple.norm(o.artist) === Apple.norm(x.artist))).slice(0, most).map(x => ({ key: true, ...x }));
   const now = g.track_id; g.songs.splice(at, 0, ...found); g.at = Math.max(0, g.songs.findIndex(o => o.track_id === now));
   return found.length ? at : -1;
 }
@@ -735,7 +746,7 @@ function artistSongs(g, artist) { // a list that keeps its order: the genre's ow
       const known = own.find(x => !x.via && Apple.norm(x.artist) === me);
       if (own.length > 1) own.sort((a, b) => g.songs.findIndex(o => o.track_id === a.track_id) - g.songs.findIndex(o => o.track_id === b.track_id));
       const mine = SP.on() ? await SP.byArtist(artist) : []; let more = [], failed = false;
-      try { more = spotifyFirst(await Apple.songs(artist, known ? known.track : "")); } catch (e) { if (!mine.length && !own.length) throw e; failed = true; }
+      try { more = spotifyFirst(await Apple.songs(artist, known ? known.track : "", appleKind(g))); } catch (e) { if (!mine.length && !own.length) throw e; failed = true; }
       const list = [];
       for (const x of [...own, ...mine, ...more]) {
         const o = list.find(o => sameSong(o, x));
@@ -910,7 +921,7 @@ function renderAuto() {
     h.replaceChildren(el("span", {}, what + " by itself after ", n), el("span", { className: "switches" }, sw));
   });
 }
-function ended() { if (scanning) scanNext(); else if (keep && stay) nextBy(true); else if (keep && !autoStep()) nextSong(true); }
+function ended() { if (scanning) scanNext(); else if (story && storyNext()) {} else if (keep && stay) nextBy(true); else if (keep && !autoStep()) nextSong(true); }
 audio.addEventListener("playing", () => { if (!full) began(); });
 ["play", "pause", "ended"].forEach(t => audio.addEventListener(t, () => {
   syncPlay(); if (t === "ended" && !full) ended();
@@ -1028,6 +1039,8 @@ function select(g, autoplay) {
     if (autoplay) { if (scanning) setScan(false); if (isExplore() && S.artist && S.artist.set && S.artist.set.has(g.i)) playArtist(g, S.artist.n); else if (!isOn(g)) play(g); }
   } else $("detail").replaceChildren();
   if (S.view === "list") renderList();
+  if (S.view === "time") renderTimeline();
+  if (S.view === "place") renderOrigins();
   if (was !== !!g && S.view === "map") layout(true);
   syncPlay(); saveHash(); draw();
 }
@@ -1070,7 +1083,7 @@ function renderDetail(g) {
       el("div", { className: "song" }, pb, el("div", {}, el("strong", { id: "sTrack", textContent: g.track }), el("span", { id: "sArtist", textContent: g.artist })))),
     el("div", { className: "in" },
       el("p", { className: "err", id: "playErr", hidden: true, textContent: "This song can't be played here. Try the Spotify link below." }),
-      SpotifyLink.mount(g), ...moves, byBox, keyBox, alsoBox, songsBox, freeBox, ...about(g), ...why,
+      SpotifyLink.mount(g), ...moves, byBox, keyBox, alsoBox, songsBox, freeBox, ...about(g), el("div", { id: "tree" }), ...why,
       el("h3", { textContent: "How it sounds, 0 to 100" }), bigPrint(g),
       ...(isExplore() ? [near] : []),
       ...(tags.length && isExplore() ? [el("h3", { textContent: "Filter by its tags" }), el("div", { className: "pills" }, ...tags)] : []),
@@ -1078,7 +1091,7 @@ function renderDetail(g) {
       el("div", { className: "kin" }, ...kin.map(o => { const b = el("button", {}, glyph(o, css3(readable(o.color))), el("span", { textContent: o.genre })); b.onclick = () => { select(o, true); centre(o); }; return b; })),
       ...relatedTo(g),
       el("div", { className: "links" }, link("Artists in this genre on Every Noise", `https://everynoise.com/engenremap-${g.slug}.html`), Object.assign(g.url ? link(pageName(g), g.page) : link("This song on Spotify", "https://open.spotify.com/track/" + g.track_id), { id: "sLink" }), ...aboutLinks(g))));
-  showFree(g); renderAuto(); showAlso(g); showBy(g);
+  showFree(g); renderAuto(); showAlso(g); showBy(g); showTree(g);
   loadSongs(g).then(() => { if (S.sel === g) { showSongs(g); showKey(g); } });
 }
 // ---------- facts from other datasets (data/extra.js)
@@ -1087,7 +1100,7 @@ const names = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and
 function about(g) {
   const x = extra(g), born = [x.y ? "in " + x.y : "", x.o ? "in " + names(x.o) : ""].filter(Boolean).join(", "), out = [];
   if (x.d) out.push(el("p", { textContent: x.d[0].toUpperCase() + x.d.slice(1) + (/[.!?]$/.test(x.d) ? "" : ".") }));
-  if (born) out.push(el("p", { textContent: `Began ${born}.` }));
+  if (born) out.push(el("p", { className: "wdBegan", textContent: `Began ${born}.` }));
   if (x.p) out.push(el("p", { textContent: `A kind of ${names(x.p)}.` }));
   if (out.length && x.n) out.push(el("p", { className: "quiet", textContent: `Listed as “${x.n}”.` }));
   return out.length ? [el("h3", { textContent: "About it" }), el("div", { className: "about" }, ...out)] : [];
@@ -1235,10 +1248,11 @@ function renderList(top) {
   space.replaceChildren(...rows);
 }
 LW.addEventListener("scroll", () => renderList());
+const VIEWS = ["map", "list", "time", "place"];
 function setView(v) {
-  S.view = v; document.body.dataset.view = v; $("mapWrap").hidden = v !== "map"; LW.hidden = v !== "list"; closeAxes();
-  $("vMap").setAttribute("aria-pressed", v === "map"); $("vList").setAttribute("aria-pressed", v === "list");
-  if (v === "list") { buildHead(); renderList(); } else resize();
+  S.view = v; document.body.dataset.view = v; $("mapWrap").hidden = v !== "map"; LW.hidden = v !== "list"; $("timeWrap").hidden = v !== "time"; $("placeWrap").hidden = v !== "place"; closeAxes();
+  for (const [id, w] of [["vMap", "map"], ["vList", "list"], ["vTime", "time"], ["vPlace", "place"]]) $(id).setAttribute("aria-pressed", v === w);
+  if (v === "list") { buildHead(); renderList(); } else if (v === "time") renderTimeline(); else if (v === "place") renderOrigins(); else resize();
   saveHash();
 }
 $("vMap").onclick = () => setView("map"); $("vList").onclick = () => setView("list");
@@ -1580,8 +1594,9 @@ const similarIn = (g, pool) => { let best = null, bd = Infinity; for (const o of
 // ---------- artists: every artist in the data and the genres they are in (data/artists.js, fetched when first needed)
 let artistsAsked = null, AL = [], AM = new Map();
 const fold = s => { s = s.toLowerCase(); return /^[ -~]*$/.test(s) ? s : s.normalize("NFKD").replace(/\p{M}/gu, ""); };
+const DATA_V = "20261204d";
 const loadArtists = () => artistsAsked = artistsAsked || new Promise((ok, no) => {
-  const s = el("script", { src: "data/artists.js?v=20261203c" });
+  const s = el("script", { src: "data/artists.js?v=" + DATA_V });
   s.onload = () => {
     const of = t => t ? t.split(",").map(x => parseInt(x, 36)) : [], many = t => t ? t.split(",").length : 0;
     AL = window.EN_ARTISTS.split("\n").map(l => {
@@ -1676,6 +1691,172 @@ document.addEventListener("keydown", e => {
   else if (!e.repeat) ({ n: () => results.length && surprise(), p: goBack, j: () => nextSong(), a: () => nextBy(), x: anySong, r: () => $("keep").click(), f: () => setFilters(!filtersOpen()), w: () => toMode(isWeird() ? "explore" : "weird"), u: () => toMode(isUnder() ? "explore" : "underground"), g: () => toMode(isWorld() ? "explore" : "world") }[e.key.toLowerCase()] || (() => {}))();
 });
 
+// ---------- history: family trees, the timeline, where genres began, a genre's history in songs (data/history.js, data/worldmap.js)
+let HIS = null, hisAsked = null, WMAP = null, mapAsked = null;
+const script = (src, done) => new Promise((ok, no) => {
+  const s = el("script", { src: src + "?v=" + DATA_V }); s.onload = () => ok(done()); s.onerror = () => { s.remove(); no(); }; document.head.append(s);
+});
+const loadHistory = () => hisAsked = hisAsked || script("data/history.js", () => HIS = window.EN_HISTORY || {}).catch(e => { hisAsked = null; throw e; });
+const loadMap = () => mapAsked = mapAsked || script("data/worldmap.js", () => WMAP = window.EN_WORLDMAP).catch(e => { mapAsked = null; throw e; });
+const hisOf = g => (HIS && g && HIS[g.slug]) || {};
+const goTo = o => { select(o, true); if (S.view === "map") centre(o); };
+
+// ---- in the panel: the family tree, and the history in songs
+function showTree(g) {
+  const box = $("tree"); if (!box) return;
+  loadHistory().then(() => {
+    if (S.sel !== g || $("tree") !== box) return;
+    const h = hisOf(g), item = v => {
+      if (typeof v !== "number") return el("span", { className: "plain", textContent: v, title: "Not one of the genres here" });
+      const o = G[v], b = el("button", { textContent: o.genre, title: "Go to " + o.genre }); b.onclick = () => goTo(o); return b;
+    };
+    const row = (label, list) => list && list.length ? [el("dt", { textContent: label }), el("dd", { className: "pills" }, ...list.map(item))] : [];
+    const up = [...row("Grew out of", h.f), ...row("A kind of", h.p)], down = [...row("Led to", h.l), ...row("Its own styles", h.k), ...row("Fusions", h.u)], out = [];
+    if (h.c) {
+      const wd = $("detail").querySelector(".wdBegan"); if (wd) wd.hidden = true;
+      out.push(el("h3", { textContent: "Where and when it began" }), el("p", { textContent: h.c }));
+    }
+    if (up.length || down.length) out.push(el("h3", { textContent: "Family tree" }), el("dl", { className: "tree" }, ...up, el("dt", { className: "me", textContent: "This" }), el("dd", { className: "me" }, el("strong", { textContent: g.genre })), ...down));
+    if (out.length) out.push(el("p", { className: "note", textContent: "From the fact boxes of Wikipedia's articles (CC BY-SA) and from Wikidata. Names in a dashed outline are not among the genres here." }));
+    out.push(...storyBox(g, h));
+    box.replaceChildren(...out); markStory();
+  }, () => {});
+}
+let story = null; // { g, list: [[artist, year started]], at }
+function storyList(h) { // up to ten acts, earliest first, spread over the years
+  const all = (h.h || []).slice().sort((a, b) => a[1] - b[1]);
+  if (all.length <= 10) return all;
+  return [...new Set(Array.from({ length: 10 }, (_, i) => Math.round(i * (all.length - 1) / 9)))].map(i => all[i]);
+}
+function storyBox(g, h) {
+  const list = storyList(h); if (list.length < 3) return [];
+  const go = el("button", { className: "wide" }, ic("play"), `Play its history in ${list.length} songs`); go.onclick = () => startStory(g, list, 0);
+  const rows = list.map(([a, y], n) => {
+    const b = el("button", { className: "tune" }, el("b", { className: "yr", textContent: y }), el("span", {}, el("strong", { textContent: a }), el("small", { textContent: "started in " + y })));
+    b._n = n; b.onclick = () => startStory(g, list, n); return b;
+  });
+  return [el("h3", { textContent: "Its history in songs" }), go, el("div", { className: "story" }, ...rows),
+    el("p", { className: "note", textContent: "Key artists in the order they started out, as Wikidata dates them. A song can be from later in their career." })];
+}
+function startStory(g, list, n) { story = { g, list, at: n }; if (S.sel !== g) select(g, false); if (scanning) setScan(false); playArtist(g, list[n][0]); markStory(); }
+function storyNext() { // a song ended: the next act, if the story is still what is playing
+  if (!story || playing !== story.g) { story = null; markStory(); return false; }
+  if (++story.at >= story.list.length) { story = null; markStory(); SpotifyLink.toast("That was its history in songs."); return false; }
+  playArtist(story.g, story.list[story.at][0]); markStory(); return true;
+}
+function markStory() { document.querySelectorAll("#tree .story .tune").forEach(b => { const on = !!story && story.g === S.sel && b._n === story.at; b.classList.toggle("on", on); on ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); }); }
+
+// ---- the timeline: every dated genre among the results, by when it began, one row per family
+const TW = $("timeWrap"), PW = $("placeWrap");
+const STOPS = [[800, 0], [1700, .05], [1900, .17], [1950, .36], [2026, 1]]; // more room where most genres began
+const yearAt = f => { for (let i = 1; i < STOPS.length; i++) if (f <= STOPS[i][1]) { const [y0, f0] = STOPS[i - 1], [y1, f1] = STOPS[i]; return y0 + (f - f0) / (f1 - f0) * (y1 - y0); } return 2026; };
+const fracOf = y => { y = Math.max(800, Math.min(2026, y)); for (let i = 1; i < STOPS.length; i++) if (y <= STOPS[i][0]) { const [y0, f0] = STOPS[i - 1], [y1, f1] = STOPS[i]; return f0 + (y - y0) / (y1 - y0) * (f1 - f0); } return 1; };
+const whenText = (g, h) => h.c ? h.c : "Began in " + h.y;
+let tlDots = new Map();
+function wrapTip(host, tip, e, g, lines) {
+  const b = host.getBoundingClientRect();
+  tip.replaceChildren(el("strong", { textContent: g.genre }), ...lines.map(t => el("div", { textContent: t }))); tip.hidden = false;
+  const x = e.clientX - b.left + host.scrollLeft, y = e.clientY - b.top + host.scrollTop, w = tip.offsetWidth;
+  tip.style.left = Math.max(8, Math.min(x + 14, host.scrollLeft + b.width - w - 8)) + "px"; tip.style.top = (y + 16) + "px";
+}
+function renderTimeline() {
+  if (S.view !== "time") return;
+  if (!HIS) { TW.replaceChildren(el("p", { className: "note pad", textContent: "Loading the dates…" })); loadHistory().then(renderTimeline, () => TW.replaceChildren(el("p", { className: "note pad", textContent: "Couldn't load the dates. Try again in a moment." }))); return; }
+  const fams = [...DATA.families, UNTAGGED], lanes = new Map(fams.map(f => [f, []]));
+  for (const g of results) { const h = hisOf(g); if (h.y) lanes.get(g.families[0] || UNTAGGED).push(g); }
+  const used = fams.filter(f => lanes.get(f).length), dated = used.reduce((s, f) => s + lanes.get(f).length, 0);
+  const narrow = TW.clientWidth < 640, left = narrow ? 104 : 168, right = 24, top = 54, W2 = Math.max(TW.clientWidth - 2, 560), laneH = Math.max(34, Math.min(70, (TW.clientHeight - top - 16) / Math.max(1, used.length)));
+  const H2 = top + used.length * laneH + 12, span = W2 - left - right, X = y => left + fracOf(y) * span;
+  const svg = sv("svg", { width: W2, height: H2, viewBox: `0 0 ${W2} ${H2}`, role: "img", "aria-label": `${dated} of the ${results.length} genres in the results, placed by when they began. The list view has the genres as a table.` });
+  const grid = sv("g", { class: "grid" }); let lastX = -99;
+  for (const y of narrow ? [1000, 1800, 1900, 1950, 1970, 1990, 2010] : [1000, 1500, 1800, 1900, 1920, 1940, 1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020]) {
+    if (X(y) - lastX < 36) continue; lastX = X(y);
+    grid.append(sv("line", { x1: X(y), x2: X(y), y1: top - 8, y2: H2 - 8 }), sv("text", { x: X(y), y: top - 18, "text-anchor": "middle" }, y < 1900 ? String(y) : y % 100 === 0 ? String(y) : "’" + String(y).slice(2)));
+  }
+  svg.append(grid);
+  const lines = sv("g", { class: "links" }), dots = sv("g"), labels = sv("g", { class: "lbl" }); tlDots = new Map();
+  used.forEach((f, li) => {
+    const y0 = top + li * laneH, mid = y0 + laneH / 2, list = lanes.get(f).slice().sort((a, b) => hisOf(a).y - hisOf(b).y), placed = [];
+    svg.append(sv("text", { x: 12, y: mid + 4, class: "lane" }, narrow && f.length > 12 ? f.slice(0, 11) + "…" : f), sv("line", { x1: left - 6, x2: W2 - right, y1: y0 + laneH, y2: y0 + laneH, class: "sep" }));
+    for (const g of list) {
+      const r = Math.max(2.6, Math.min(7, 2.2 + (100 - g.rank / N * 100) / 22)), x = X(hisOf(g).y);
+      let best = mid;
+      for (let k = 0; k < 40; k++) { // nearest free spot above or below the middle of the row
+        const dy = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 3, y = mid + dy;
+        if (Math.abs(dy) > laneH / 2 - r - 1) break;
+        if (!placed.some(p => (p.x - x) ** 2 + (p.y - y) ** 2 < (p.r + r + 1) ** 2)) { best = y; break; }
+      }
+      placed.push({ x, y: best, r, g });
+      const c = sv("circle", { cx: x, cy: best, r, fill: g.color, class: g === S.sel ? "sel" : "" }); c._g = g; dots.append(c); tlDots.set(g.i, [x, best, r]);
+    }
+    const taken = []; // names for the best known, where there is room
+    for (const p of placed.slice().sort((a, b) => a.g.rank - b.g.rank).slice(0, narrow ? 5 : 10)) {
+      const w = p.g.genre.length * 6.6 + 8, x0 = p.x + p.r + 3;
+      if (x0 + w > W2 - right || taken.some(t => x0 < t[1] && x0 + w > t[0] && Math.abs(t[2] - p.y) < 12)) continue;
+      taken.push([x0, x0 + w, p.y]); labels.append(sv("text", { x: x0, y: p.y + 4 }, p.g.genre));
+    }
+  });
+  const sel = S.sel && tlDots.get(S.sel.i);
+  if (sel) { // what it grew out of, and what it led to
+    const h = hisOf(S.sel), arc = (a, b, cls) => { const mx = (a[0] + b[0]) / 2; lines.append(sv("path", { d: `M${a[0]},${a[1]} C${mx},${a[1]} ${mx},${b[1]} ${b[0]},${b[1]}`, class: cls })); };
+    for (const j of (h.f || []).concat(h.p || [])) if (typeof j === "number" && tlDots.has(j)) arc(tlDots.get(j), sel, "from");
+    for (const j of (h.l || []).concat(h.k || [])) if (typeof j === "number" && tlDots.has(j)) arc(sel, tlDots.get(j), "to");
+  }
+  svg.append(lines, dots, labels);
+  const tip = el("div", { className: "vtip", hidden: true });
+  svg.addEventListener("pointermove", e => { const g = e.target._g; if (!g) { tip.hidden = true; return; } wrapTip(TW, tip, e, g, [whenText(g, hisOf(g)), g.families.join(", ")].filter(Boolean)); });
+  svg.addEventListener("pointerleave", () => { tip.hidden = true; });
+  svg.addEventListener("click", e => { if (e.target._g) select(e.target._g, true); });
+  const head = el("div", { className: "vhead" }, el("p", { textContent: `${dated.toLocaleString("en")} of ${results.length.toLocaleString("en")} genres have a known start. ` + (S.sel ? (sel ? `Lines show what ${S.sel.genre} grew out of and led to.` : `${S.sel.genre} has no known start.`) : "Pick one to see what it grew out of and led to.") }),
+    el("p", { className: "note", textContent: "Dates from Wikipedia's fact boxes and Wikidata. Earlier centuries are squeezed together." }));
+  TW.replaceChildren(head, svg, tip);
+}
+
+// ---- where genres began: a world map, shaded by how many genres among the results began in each country
+const STEPS = [1, 2, 4, 8, 16, 32];
+let placePick = null;
+function renderOrigins() {
+  if (S.view !== "place") return;
+  if (!HIS || !WMAP) { PW.replaceChildren(el("p", { className: "note pad", textContent: "Loading the map…" })); Promise.all([loadHistory(), loadMap()]).then(renderOrigins, () => PW.replaceChildren(el("p", { className: "note pad", textContent: "Couldn't load the map. Try again in a moment." }))); return; }
+  const by = new Map();
+  for (const g of results) for (const c of hisOf(g).o || []) { if (!by.has(c)) by.set(c, []); by.get(c).push(g); }
+  for (const list of by.values()) list.sort((a, b) => a.rank - b.rank);
+  const mine = new Set((S.sel && hisOf(S.sel).o) || []);
+  if (S.sel && mine.size && !(placePick && mine.has(placePick))) placePick = [...mine].find(c => by.has(c)) || placePick;
+  const name = c => (WMAP.c[c] || [ISO_NAMES[c] || "Country " + c])[0];
+  const level = n => STEPS.filter(s => n >= s).length; // 0 to 6
+  const svg = sv("svg", { viewBox: `0 0 ${WMAP.w} ${WMAP.h}`, role: "img", "aria-label": `World map: how many of the genres in the results began in each country. ${by.size} countries.` });
+  for (const [c, [, d]] of Object.entries(WMAP.c)) {
+    const n = (by.get(c) || []).length, p = sv("path", { d, class: `l${level(n)}` + (mine.has(c) ? " mine" : "") + (c === placePick ? " pick" : "") }); p._c = c; svg.append(p);
+  }
+  const tip = el("div", { className: "vtip", hidden: true });
+  svg.addEventListener("pointermove", e => { const c = e.target._c; if (!c) { tip.hidden = true; return; } const n = (by.get(c) || []).length; wrapTip(PW, tip, e, { genre: name(c) }, [n ? `${n} ${n === 1 ? "genre" : "genres"} began here` : "No genre in the results began here, as far as Wikidata knows"]); });
+  svg.addEventListener("pointerleave", () => { tip.hidden = true; });
+  svg.addEventListener("click", e => { const c = e.target._c; if (c) { placePick = c; renderOrigins(); } });
+  const key = el("div", { className: "mkey" }, el("span", { textContent: "Genres that began there" }), ...STEPS.map((s, i) => el("span", {}, el("i", { className: "l" + (i + 1) }), String(s) + (i === STEPS.length - 1 ? "+" : ""))));
+  const off = [...by.keys()].filter(c => !WMAP.c[c]).sort((a, b) => by.get(b).length - by.get(a).length); // too small for this map
+  const side = el("div", { className: "olist" });
+  const showPlace = c => {
+    const list = by.get(c) || [];
+    side.replaceChildren(el("h3", { textContent: name(c) }), el("p", { className: "quiet", textContent: list.length ? `${list.length} ${list.length === 1 ? "genre" : "genres"} began here` : "No genre in the results began here, as far as Wikidata knows." }),
+      el("div", { className: "pills" }, ...list.slice(0, 150).map(g => { const b = el("button", { textContent: g.genre, className: g === S.sel ? "on" : "" }); b.onclick = () => select(g, true); return b; })),
+      ...(list.length > 150 ? [el("p", { className: "note", textContent: `And ${list.length - 150} more. Filters narrow the list.` })] : []));
+  };
+  if (placePick) showPlace(placePick);
+  else {
+    const top = [...by.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 12);
+    side.replaceChildren(el("h3", { textContent: "Pick a country" }), el("p", { className: "quiet", textContent: `${[...by.values()].reduce((s, l) => s + l.length, 0) ? new Set([...by.values()].flat()).size.toLocaleString("en") : 0} of ${results.length.toLocaleString("en")} genres have a known country of origin. Most began in:` }),
+      el("div", { className: "pills" }, ...top.map(([c, l]) => { const b = el("button", { textContent: `${name(c)} (${l.length})` }); b.onclick = () => { placePick = c; renderOrigins(); }; return b; })));
+  }
+  if (off.length) side.append(el("h3", { textContent: "Too small for this map" }), el("div", { className: "pills" }, ...off.map(c => { const b = el("button", { textContent: `${name(c)} (${by.get(c).length})` }); b.onclick = () => { placePick = c; renderOrigins(); }; return b; })));
+  side.append(el("p", { className: "note", textContent: "Countries of origin from Wikidata (CC0). Map: Natural Earth." }));
+  PW.classList.toggle("stack", PW.clientWidth < 760);
+  PW.replaceChildren(el("div", { className: "mapcol" }, svg, key), side, tip);
+}
+// codes Wikidata gives for places the map leaves out
+const ISO_NAMES = { "020": "Andorra", "028": "Antigua and Barbuda", "044": "Bahamas", "048": "Bahrain", "052": "Barbados", "084": "Belize", "132": "Cape Verde", "174": "Comoros", "212": "Dominica", "308": "Grenada", "312": "Guadeloupe", "336": "Vatican City", "344": "Hong Kong", "438": "Liechtenstein", "446": "Macau", "462": "Maldives", "470": "Malta", "474": "Martinique", "480": "Mauritius", "492": "Monaco", "500": "Montserrat", "531": "Curaçao", "533": "Aruba", "584": "Marshall Islands", "638": "Réunion", "659": "Saint Kitts and Nevis", "662": "Saint Lucia", "670": "Saint Vincent and the Grenadines", "674": "San Marino", "678": "São Tomé and Príncipe", "690": "Seychelles", "702": "Singapore", "776": "Tonga", "780": "Trinidad and Tobago", "798": "Tuvalu", "882": "Samoa", "583": "Micronesia", "296": "Kiribati", "520": "Nauru", "585": "Palau", "548": "Vanuatu", "234": "Faroe Islands", "254": "French Guiana", "258": "French Polynesia", "316": "Guam", "850": "US Virgin Islands", "092": "British Virgin Islands", "136": "Cayman Islands", "060": "Bermuda", "796": "Turks and Caicos Islands", "660": "Anguilla", "830": "Channel Islands", "833": "Isle of Man", "292": "Gibraltar", "175": "Mayotte", "891": "Serbia and Montenegro", "200": "Czechoslovakia", "810": "Soviet Union", "890": "Yugoslavia", "278": "East Germany", "280": "West Germany", "886": "Yemen Arab Republic", "720": "South Yemen", "230": "Ethiopia (1993)" };
+$("vTime").onclick = () => setView("time"); $("vPlace").onclick = () => setView("place");
+
 // ---------- shareable URL ----------
 function saveHash() {
   const p = new URLSearchParams();
@@ -1724,7 +1905,7 @@ function loadHash() {
   S.ax = DIM[p.get("x")] ? p.get("x") : "bouncy"; S.ay = DIM[p.get("y")] ? p.get("y") : "electric";
   S.ac = DIM[p.get("colour")] ? p.get("colour") : "original";
   $("ax").value = S.ax; $("ay").value = S.ay; $("ac").value = S.ac;
-  const g = bySlug.get(p.get("genre")), view = p.get("view") === "list" ? "list" : "map";
+  const g = bySlug.get(p.get("genre")), view = VIEWS.includes(p.get("view")) ? p.get("view") : "map";
   S.sel = null; kin = []; kinSet = new Set(); S.view = view; if (S.reg.size || S.regX.size) $("regBox").open = true;
   if (p.get("mode") === "weird") {
     if (/^[0-4]{6}$/.test(p.get("w"))) WD.w = [...p.get("w")].map(Number);
