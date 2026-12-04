@@ -14,12 +14,17 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const read = (s, k) => { try { return JSON.parse(s.getItem(k)); } catch { return null; } };
 const write = (s, k, v) => { try { v == null ? s.removeItem(k) : s.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 let token = read(localStorage, K.tok);
+const E = window.SpotifyEmbed || null, card = () => !!E && E.on() && !on(); // Spotify's own player in the bar, see embed.js
 const saved = new Map(); // track id -> boolean, for this visit
 let notice = "", busy = false, current = null;
 
 class SpotifyError extends Error { constructor(msg, kind) { super(msg); this.kind = kind; } }
 const linked = () => !!token;
 const clientId = () => read(localStorage, K.id) || "";
+const okClient = id => /^[0-9a-f]{32}$/i.test(id || "");
+const invite = new URLSearchParams(location.search).get("spotify"); // a friend's link carries their app's Client ID, which isn't secret
+let invited = "";
+if (okClient(invite)) { if (!token) invited = invite; history.replaceState(null, "", location.pathname + location.hash); }
 const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, "");
 const onLoopback = location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "[::1]";
 
@@ -200,7 +205,8 @@ async function startSong(id) {
     if (want === id && !begun) watch = setTimeout(() => { if (want === id) fail(); }, 8000);
   } catch (e) { if (want === id) { want = ""; st = { paused: true, pos: 0, dur: 0, at: 0 }; } throw e; }
 }
-async function more(g, list) { // other songs by the artists listed for this genre
+async function more(g, list) {
+  if (!linked()) return []; // other songs by the artists listed for this genre
   const asked = g.asked || (g.asked = new Set()), have = new Set(list.map(x => x.track_id)), found = [];
   const left = [...new Set(list.map(x => x.artist))].filter(a => !asked.has(a)), take = left.length > 3 ? 3 : 10;
   for (const a of left.slice(0, 4)) {
@@ -212,25 +218,40 @@ async function more(g, list) { // other songs by the artists listed for this gen
   return found;
 }
 async function byArtist(a) {
+  if (!linked()) return [];
   let d; try { d = await api("GET", "/search?" + new URLSearchParams({ q: `artist:"${a.replace(/"/g, "")}"`, type: "track", limit: "10" })); } catch { return []; }
   const same = s => s.toLowerCase().replace(/&/g, "and").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, "").replace(/^the(?=.{3})/, "");
   return ((d && d.tracks && d.tracks.items) || []).filter(t => t && okId(t.id) && t.is_playable !== false && t.artists.some(x => same(x.name) === same(a)))
     .map(t => ({ track: t.name, artist: t.artists.map(x => x.name).join(", "), track_id: t.id, preview: "", url: "", page: "", via: "" }));
 }
-const P = {
-  on, start: startSong, more, byArtist, onchange: null, onended: null, onfail: null, onswitch: null,
-  paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000,
+const sdkPlayer = {
+  start: startSong, paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000,
   pause() { clearTimeout(watch); if (st.paused && !want) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; if (sdk) sdk.pause().catch(() => {}); if (P.onchange) P.onchange(); },
   resume() { if (!sdk) return; if (!begun) { const id = want; if (id) startSong(id).catch(() => P.onfail && P.onfail()); return; } st = { ...st, paused: false, at: Date.now() }; sdk.resume().catch(() => {}); if (P.onchange) P.onchange(); },
   seek(s) { if (!sdk) return; st = { ...st, pos: s * 1000, at: Date.now() }; sdk.seek(Math.round(s * 1000)).catch(() => {}); },
+};
+let by = sdkPlayer; // whichever of the two started the current song
+const P = {
+  on: () => on() || card(), card: () => by === E && !!E, more, byArtist, onchange: null, onended: null, onfail: null, onswitch: null,
+  start(id) { const next = on() || !E ? sdkPlayer : E; if (next !== by) by.pause(); by = next; return by.start(id); },
+  paused: () => by.paused(), begun: () => by.begun(), pos: () => by.pos(), dur: () => by.dur(),
+  pause() { by.pause(); }, resume() { by.resume(); }, seek(s) { by.seek(s); },
   volume(v) { vol = v; if (sdk) sdk.setVolume(v).catch(() => {}); },
   wake() { if (on() && sdk && sdk.activateElement) sdk.activateElement(); }, // must run inside a click
 };
+let hinted = false, short = false;
+if (E) Object.assign(E, {
+  onchange: () => by === E && P.onchange && P.onchange(), onended: () => by === E && P.onended && P.onended(), onfail: () => by === E && P.onfail && P.onfail(),
+  onask: () => toast("Press play on the Spotify card to start."),
+  onlength(ms) { short = ms > 0 && ms < 31000; if (short && !hinted) { hinted = true; toast("Spotify is playing a preview. For whole songs, log in to Spotify: use the heart button at the top."); } },
+});
+function setCard(v) { E.set(v); hinted = short = false; if (P.onswitch) P.onswitch(); render(); }
 
 // ---------- save button in the genre panel ----------
 const working = new Set();
 async function act(g, kind) {
   const id = g.track_id, title = g.track, by = g.artist;
+  if (!linked() && card()) return toast(okId(id) ? "Press + on the Spotify card to save the song that is playing." : "This one isn't on Spotify.");
   if (!linked()) return open();
   if (working.has(id) || !okId(id)) return okId(id) ? undefined : toast("This one isn't on Spotify.");
   if (kind === "save" && saved.get(id)) return toast("Already in your library.");
@@ -255,12 +276,12 @@ function mount(g) { // returns the node app.js puts in the panel
   fill(box, g);
   return box;
 }
-const status = g => ({ none: !okId(g.track_id), linked: linked(), saved: !!saved.get(g.track_id), working: working.has(g.track_id) });
+const status = g => ({ none: !okId(g.track_id), linked: linked(), saved: !!saved.get(g.track_id), working: working.has(g.track_id), card: card() && !linked() });
 function fill(box, g) {
   if (!okId(g.track_id)) return box.replaceChildren(el("p", { className: "quiet", textContent: "This one isn't from Spotify, so it can't be saved there. Its page is linked at the bottom." }));
   const id = g.track_id, on = saved.get(id), wait = working.has(id);
   const b = el("button", { className: "wide save" + (on ? " saved" : ""), disabled: wait || !!on });
-  b.textContent = wait ? "Working…" : !linked() ? "Save to Spotify (link your account)" : on ? "✓ In your Spotify library" : "Save to my Spotify library";
+  b.textContent = wait ? "Working…" : !linked() ? card() ? "Save it with the + on the Spotify card" : "Save to Spotify (link your account)" : on ? "✓ In your Spotify library" : "Save to my Spotify library";
   b.title = linked() && !on ? "Shortcut: S" : "";
   b.onclick = () => act(g, "save");
   let rm = null;
@@ -271,8 +292,8 @@ function fill(box, g) {
 // ---------- link dialog ----------
 function open() { render(); const d = $("spDialog"); if (!d.open) d.showModal(); }
 async function start(again) {
-  const id = again === true ? (token && token.id) || clientId() : $("spId").value.trim(), withPlay = again === true || $("spFull").checked;
-  if (!/^[0-9a-f]{32}$/i.test(id)) { notice = "A Client ID is 32 letters and numbers. Copy it from your app's page in the Spotify dashboard."; return render(); }
+  const id = again === true ? (token && token.id) || invited || clientId() : $("spId").value.trim(), withPlay = again === true || $("spFull").checked;
+  if (!okClient(id)) { notice = "A Client ID is 32 letters and numbers. Copy it from your app's page in the Spotify dashboard."; return render(); }
   write(localStorage, K.id, id);
   try { location.assign(await authorizeUrl(id, withPlay)); } catch (e) { notice = e.message; render(); }
 }
@@ -285,6 +306,10 @@ function fullBody() {
   return [el("h3", { textContent: "Full songs" }), el("div", { className: "switches" }, el("label", {}, "Play full songs", box)),
     el("p", { className: "hint", textContent: broken ? broken + " Switch this off and on to try again." : full ? "Songs play in this page through your Spotify account. The moving waveform only works with previews." : "Playing 30-second previews." })];
 }
+function inviteBody() {
+  const link = redirectUri() + "?spotify=" + token.id, b = el("button", { textContent: "Copy invite link" }); b.onclick = () => copyText(b, link);
+  return [el("h3", { textContent: "Invite friends" }), el("p", { textContent: "Up to 5 people can share your Spotify app, each with their own account. Add their Spotify email under User Management in your Spotify dashboard, then send them this link. They skip the setup." }), b];
+}
 function dialogBody() {
   const ext = (t, href) => el("a", { textContent: t, href, target: "_blank", rel: "noopener" });
   const note = notice ? [el("p", { className: "spNote", textContent: notice, role: "alert" })] : [];
@@ -293,7 +318,7 @@ function dialogBody() {
     const un = el("button", { textContent: "Unlink" }); un.onclick = () => forget();
     return [...note, el("p", { textContent: token.name ? `Linked as ${token.name}.` : "Your Spotify account is linked." }),
       el("p", { textContent: "Use the button in a genre's panel, or press S, to save its song. Spotify asks you to link again every 6 months." }),
-      ...fullBody(),
+      ...fullBody(), ...inviteBody(),
       el("p", {}, "Unlink deletes the sign-in from this browser. To revoke access completely, remove the app at ", ext("spotify.com/account/apps", "https://www.spotify.com/account/apps/"), "."), un];
   }
   if (!onLoopback) {
@@ -301,27 +326,58 @@ function dialogBody() {
     return [...note, el("p", { textContent: alt ? "Spotify doesn't allow sign-in from “localhost”." : "Spotify doesn't allow sign-in from a file opened directly." }),
       alt || el("p", {}, "Close this tab and double-click ", el("b", { textContent: "Start Every Noise.bat" }), " in the project folder.")];
   }
-  const copy = el("button", { textContent: "Copy" });
-  copy.onclick = async () => { try { await navigator.clipboard.writeText(redirectUri()); copy.textContent = "Copied"; } catch { copy.textContent = "Select and copy it"; } };
+  const copy = el("button", { textContent: "Copy" }); copy.onclick = () => copyText(copy, redirectUri());
+  const go = el("button", { className: "primary", textContent: "Link Spotify" });
+  if (invited) {
+    go.onclick = () => start(true); const no = el("button", { className: "link", textContent: "Set up something else" }); no.onclick = () => { invited = ""; render(); };
+    return [...note, el("p", { className: "lead", textContent: "A friend shared their Spotify link with you." }),
+      el("p", { textContent: "Sign in with your own account to save songs and play them in full here. It works once your friend has added your Spotify email to their app, and full songs need Premium." }),
+      el("div", { className: "spRow" }, go), no, el("p", { className: "hint", textContent: "You sign in on Spotify's own page. Neither this page nor your friend sees your password, and this browser remembers the link." })];
+  }
   const input = el("input", { id: "spId", type: "text", autocomplete: "off", spellcheck: false, placeholder: "Client ID", value: ($("spId") && $("spId").value) || clientId() });
   input.setAttribute("aria-label", "Client ID");
   input.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); start(); } };
+  input.onpaste = () => setTimeout(() => { if (okClient(input.value.trim())) go.focus(); });
   const fullBox = el("input", { id: "spFull", type: "checkbox", checked: !($("spFull") && $("spFull").checked === false) }); fullBox.setAttribute("role", "switch");
-  const go = el("button", { className: "primary", textContent: "Link Spotify" }); go.onclick = () => start();
-  return [...note,
-    el("p", { textContent: "Spotify requires each person to register their own free app. You do this once. It needs a Premium account." }),
+  go.onclick = () => start();
+  const was = $("spOwn"), own = el("details", { id: "spOwn", className: "spOwn", open: was ? was.open : !E || !E.supported || !!clientId() },
+    el("summary", {}, el("span", {}, el("strong", { textContent: "Link your account to this page" }), el("small", { textContent: "This page's own player and save button. Needs Premium and a one-time setup of about two minutes." }))),
     el("ol", {},
-      el("li", {}, "Open the ", ext("Spotify developer dashboard", "https://developer.spotify.com/dashboard"), " and choose Create app. Any name works. Tick Web API and Web Playback SDK."),
-      el("li", {}, "Add this exact Redirect URI:", el("span", { className: "spUri" }, el("code", { textContent: redirectUri() }), copy)),
+      el("li", {}, "Copy this address:", el("span", { className: "spUri" }, el("code", { textContent: redirectUri() }), copy)),
+      el("li", {}, "Open ", ext("Spotify's Create app page", "https://developer.spotify.com/dashboard/create"), ". Any name works. Paste the address under Redirect URIs, and tick Web API and Web Playback SDK."),
       el("li", {}, "Save, then paste the app's Client ID here. Never paste the Client secret; it isn't needed.")),
     el("div", { className: "switches" }, el("label", {}, "Also play full songs here (asks for more permissions)", fullBox)),
     el("div", { className: "spRow" }, input, go),
-    el("p", { className: "hint", textContent: "You sign in on Spotify's own page. This page never sees your password." })];
+    el("p", { className: "hint", textContent: "You sign in on Spotify's own page. This page never sees your password, and this browser remembers the link." }));
+  return [...note, ...(E && E.supported ? cardBody() : []), own];
 }
+async function copyText(b, text) { try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Select and copy it"; } }
+let wentToLogin = false;
+function cardBody() { // no setup: Spotify's own player, with the login this browser already has
+  const ext = (t, href) => el("a", { textContent: t, href, target: "_blank", rel: "noopener" });
+  const privacy = ext("Privacy", "privacy.html");
+  const say = "Songs play in Spotify's player, in the bar below, and its + saves them to your library. Your browser keeps you logged in.";
+  if (!E.enabled()) {
+    const b = el("button", { className: "primary big", textContent: "Use Spotify here" }); b.onclick = () => setCard(true);
+    return [el("p", { className: "lead", textContent: "Use your own Spotify account. No setup." }), el("p", { textContent: say }), b,
+      el("p", { className: "hint" }, "Loads Spotify's player, which sets Spotify's own cookies. ", privacy)];
+  }
+  const login = el("button", { className: "primary", textContent: "Log in to Spotify" }), off = el("button", { textContent: "Turn off" });
+  login.onclick = () => { wentToLogin = true; window.open("https://accounts.spotify.com/login", "_blank", "noopener"); };
+  off.onclick = () => setCard(false);
+  return [el("p", { className: "lead", textContent: E.broken() ? E.broken() : short ? "Spotify is on, playing previews." : "Spotify is on." }),
+    el("p", { textContent: E.broken() ? "Turn it off and on to try again. An ad or tracker blocker may be stopping it." : say }),
+    el("div", { className: "spRow" }, login, off),
+    el("p", { className: "hint" }, "Already logged in to Spotify in this browser? Then there's nothing to do. If you still hear only previews, the browser is blocking Spotify's cookies here, as Safari, Firefox and Brave often do, or it is a phone browser. ", privacy)];
+}
+addEventListener("focus", () => { // back from Spotify's login page: make a player that knows about it
+  if (!wentToLogin || !E) return;
+  wentToLogin = false; hinted = short = false; const was = by === E && !E.paused(); if (P.card() && P.onrelogin) P.onrelogin(was); else E.reset(); render();
+});
 function render() {
   const b = $("spBtn"); if (!b) return;
-  $("spLabel").textContent = linked() ? "Spotify linked" : "Link Spotify";
-  b.title = linked() ? (token.name ? "Linked as " + token.name : "Linked") : "Link Spotify to save songs and play them in full";
+  $("spLabel").textContent = linked() ? "Spotify linked" : card() ? "Spotify on" : "Link Spotify";
+  b.title = linked() ? (token.name ? "Linked as " + token.name : "Linked") : card() ? "Spotify is on" : "Link Spotify to save songs and play them in full";
   b.setAttribute("aria-label", b.title);
   $("spBody").replaceChildren(...dialogBody());
   const box = $("saveBox"); if (box && box._g) fill(box, box._g);
@@ -338,6 +394,8 @@ function init() {
     if (current) act(current, "save"); // saves only, never removes
   });
   render();
+  if (invited) open();
+  if (card()) E.warm();
   if (on()) boot().catch(() => {}); // so the first click can start it
 }
 document.readyState === "loading" ? addEventListener("DOMContentLoaded", init) : init();

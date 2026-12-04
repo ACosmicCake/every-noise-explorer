@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="connect-src https://accounts.spotify.com https://api.spotify.com https://archive.org https://itunes.apple.com; media-src https://p.scdn.co https://archive.org https://*.archive.org https://audio-ssl.itunes.apple.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261203f">
+<link rel="stylesheet" href="style.css?v=20261203i">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -180,6 +180,7 @@
     <button id="random" class="btn icon bare" aria-label="Surprise me" title="Random genre from the current results (N)"><svg class="ic"><use id="nextIc" href="#i-next"/></svg></button>
   </div>
   <div class="wave"><canvas id="wave" aria-hidden="true"></canvas><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><span id="time"></span></div>
+  <div id="spCard"></div>
   <div class="side">
     <button id="dSave" class="btn icon bare" aria-label="Save to Spotify" title="Save to Spotify (S)" aria-pressed="false"><svg class="ic"><use href="#i-heart"/></svg></button>
     <button id="keep" class="btn" aria-pressed="true"><svg class="ic"><use href="#i-loop"/></svg><span class="lbl">Keep playing</span></button>
@@ -201,18 +202,20 @@
   </dl>
   <p>Type an artist in the search box to see every genre they are in. In Weird, Underground and World, playing moves on by itself after a few songs: stranger, less known, or to another place. Switch that off below the Dig button.</p>
   <p>In search, a space means and, <code>|</code> means or, <code>-word</code> excludes and <code>"word"</code> matches whole words. Hold Shift and drag on the map to filter by a rectangle. The address bar always holds your current view, so you can bookmark or share it.</p>
+  <p>The heart button at the top connects Spotify. Anyone can play through Spotify's own player with the login already in their browser, and save with its +. Linking your account instead gives this page its own player and save button. <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
   <p class="note">Data: <a href="https://everynoise.com/" target="_blank" rel="noopener">Every Noise at Once</a> by glenn mcdonald, final map of 6,291 genres (2023-11-19), via the <a href="https://github.com/quint-t/Every-Noise-at-Once" target="_blank" rel="noopener">quint-t archive</a>. The other songs in each genre are from its Every Noise page, via <a href="https://github.com/HoangTran0410/everynoise" target="_blank" rel="noopener">HoangTran0410/everynoise</a>. Free releases: <a href="https://archive.org/details/netlabels" target="_blank" rel="noopener">Internet Archive netlabels</a>. Key artists: ranked here from <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>, Wikipedia, MusicBrainz and hand-picks, with Apple previews where Every Noise has no song. Facts: <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>. Related and opposite genres: Every Noise in 2020, via <a href="https://github.com/sofielange98/every-noise-network-analysis" target="_blank" rel="noopener">sofielange98</a>.</p>
 </dialog>
 <div id="toast" role="status" hidden></div>
 
-<script src="spotify.js?v=20261203f"></script>
-<script src="data/genres.js?v=20261203f"></script>
-<script src="data/extra.js?v=20261203f"></script>
-<script src="weird-metrics.js?v=20261203f"></script>
-<script src="underground.js?v=20261203f"></script>
-<script src="world.js?v=20261203f"></script>
-<script src="archive.js?v=20261203f"></script>
-<script src="apple.js?v=20261203f"></script>
-<script src="app.js?v=20261203f"></script>
+<script src="embed.js?v=20261203i"></script>
+<script src="spotify.js?v=20261203i"></script>
+<script src="data/genres.js?v=20261203i"></script>
+<script src="data/extra.js?v=20261203i"></script>
+<script src="weird-metrics.js?v=20261203i"></script>
+<script src="underground.js?v=20261203i"></script>
+<script src="world.js?v=20261203i"></script>
+<script src="archive.js?v=20261203i"></script>
+<script src="apple.js?v=20261203i"></script>
+<script src="app.js?v=20261203i"></script>
 </body>
 </html>

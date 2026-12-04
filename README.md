@@ -72,14 +72,28 @@ While Keep playing is on, Weird, Underground and World take one step after 3 son
 
 ## Spotify: saving and full songs
 
-Spotify requires you to register your own app once, and the app owner needs Premium.
+There are two ways. Both are behind the heart button at the top, and the browser remembers both.
+
+### Use Spotify here: for anyone, no setup
+
+Choose **Use Spotify here**. Songs then play in Spotify's own player, which appears in the bar while it plays; its + saves the song to your library. It uses the Spotify login your browser already has, which Spotify keeps in its own cookie. This page never sees it.
+
+- Whole songs need you to be logged in to Spotify in that browser. Signed out, in phone browsers, or where third-party cookies are blocked (often Safari, Firefox and Brave), Spotify gives 30-second previews.
+- Spotify's [widget terms](https://developer.spotify.com/documentation/embeds/terms) require its player to be shown whole and unaltered, so it can't be restyled or hidden while it plays. Volume is set on your device.
+- `embed.js` loads `open.spotify.com/embed/iframe-api/v1` only after you switch this on. `privacy.html` says what that involves.
+
+### Link your account: this page's own player
+
+Spotify lets an app that isn't run by a large company have 5 users, so each person registers a free app of their own, or shares a friend's. The app owner needs Premium.
 
 1. Open the live site, or run `Start Every Noise.bat`, so the page is at `http://127.0.0.1:8765/`. Spotify refuses `localhost` and opened files.
-2. In the [Spotify dashboard](https://developer.spotify.com/dashboard) create an app, tick Web API and Web Playback SDK, and add the Redirect URI `https://acosmiccake.github.io/every-noise-explorer/` or `http://127.0.0.1:8765/` exactly, or both.
-3. Choose **Link Spotify**, paste the Client ID (not the secret) and sign in on Spotify's page.
+2. In the [Spotify dashboard](https://developer.spotify.com/dashboard/create) create an app, tick Web API and Web Playback SDK, and add the Redirect URI `https://acosmiccake.github.io/every-noise-explorer/` or `http://127.0.0.1:8765/` exactly, or both.
+3. Open the heart button, then **Link your account to this page**, paste the Client ID (not the secret) and sign in on Spotify's page.
 4. Use **Save to my Spotify library** in a genre's panel, the heart in the player, or press `S`. It saves the song shown.
 
-**Full songs** need Premium and extra permissions. If you linked before this existed, open **Spotify linked** and choose **Allow full songs**. Songs then play in this page through Spotify's own player, which loads from `sdk.scdn.co`. Anything Spotify refuses falls back to its 30-second preview. After a genre's listed songs run out, it looks up other songs by the same artists. The moving waveform only works with previews.
+**Inviting friends:** once linked, **Copy invite link** gives an address that carries your Client ID (it isn't secret). Add each friend's Spotify email under User Management in your dashboard first. They sign in with their own account and skip the setup.
+
+**Full songs** need Premium and extra permissions. If you linked before this existed, open the heart button and choose **Allow full songs**. Songs then play in this page through Spotify's own player, which loads from `sdk.scdn.co`. Anything Spotify refuses falls back to its 30-second preview. After a genre's listed songs run out, it looks up other songs by the same artists. The moving waveform only works with previews.
 
 Saving asks to read and change your saved library. Full songs also ask to play music and for your account type and email; Spotify's player requires those two, and nothing here reads them. The sign-in is kept in this browser's local storage; Unlink deletes it.
 Spotify ends links after 6 months, then you link again. Up to 5 people can use your app, each added under User Management.

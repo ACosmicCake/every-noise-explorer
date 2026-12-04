@@ -262,14 +262,15 @@ let W = 0, H = 0, k = 1, tx = 0, ty = 0, hover = null, posX = new Float32Array(N
 const PAD = { l: 44, r: 90, t: 130, b: 150 };
 const wide = () => innerWidth > 900;
 const filtersOpen = () => document.body.dataset.filters === "open";
+const cardH = () => document.body.hasAttribute("data-card") ? wide() ? 14 : 84 : 0; // how much taller the player is with Spotify's card in it
 function padTarget() {
   const big = wide(), side = $("filters").offsetWidth;
   const l = big && filtersOpen() ? side + 72 : big ? 64 : 34, shift = big && !$("detail").hidden && innerWidth - l - 484 > 420;
-  return { l, r: shift ? 484 : big ? 108 : 70, t: big ? 138 : 190, b: big ? 168 : innerWidth < 560 ? 178 : 150 };
+  return { l, r: shift ? 484 : big ? 108 : 70, t: big ? 138 : 190, b: (big ? 168 : innerWidth < 560 ? 178 : 150) + cardH() };
 }
 // part of the window not covered by panels
 function openArea() {
-  const big = wide(), v = { l: 20, r: W - 76, t: big ? 116 : 180, b: H - (big ? 112 : 96) };
+  const big = wide(), v = { l: 20, r: W - 76, t: big ? 116 : 180, b: H - (big ? 112 : 96) - cardH() };
   if (big && filtersOpen()) v.l = $("filters").offsetWidth + 32;
   if (!$("detail").hidden) { if (big) v.r = W - 460; else v.b = $("detail").getBoundingClientRect().top - 10; }
   return v;
@@ -823,6 +824,7 @@ audio.addEventListener("playing", () => { if (!full) began(); });
 SP.onchange = () => { if (!full) return; if (!SP.paused()) { if (SP.begun()) began(); if (!beat) beat = requestAnimationFrame(pulse); } syncPlay(); };
 SP.onended = () => { if (full) ended(); };
 SP.onfail = () => { if (full && playing) { clip(playing); syncPlay(); } }; // Spotify can't play it here: use the preview
+SP.onrelogin = was => { const g = playing; SpotifyEmbed.reset(); if (g && full) { if (was) start(g); else playing = null; } syncPlay(); };
 SP.onswitch = () => { const g = playing; if (!g || full === SP.on()) return; const was = !isPaused(); pauseAll(); if (was) start(g); else playing = null; syncPlay(); if (S.sel) showSongs(S.sel); };
 function setKeep(v) {
   keep = v; try { localStorage.setItem("en-keep", v ? "1" : "0"); } catch {}
@@ -863,10 +865,15 @@ audio.addEventListener("timeupdate", () => { if (!beat) drawWave(); });
 $("seek").oninput = e => { seeking = true; if (!full && audio.duration && dockG() === playing) audio.currentTime = e.target.value / 1000 * audio.duration; drawWave(); };
 $("seek").onchange = e => { seeking = false; if (full && dur() && dockG() === playing) SP.seek(e.target.value / 1000 * dur()); drawWave(); };
 
+function showCard(on) { // Spotify's player must be seen whole while it is the one playing
+  if (on === document.body.hasAttribute("data-card")) return;
+  document.body.toggleAttribute("data-card", on); sizeWave(); layout(true);
+}
 const dockG = () => playing && !isPaused() ? playing : S.sel || playing;
 const isOn = g => !!g && playing === g && !isPaused();
 function syncPlay() {
   const g = dockG(), on = isOn(g);
+  showCard(full && SP.card() && g === playing);
   setIc("dPlayIc", on ? "pause" : "play"); $("dPlay").setAttribute("aria-label", on ? "Pause" : "Play");
   $("dName").disabled = !g; $("seek").disabled = $("skip").disabled = !g; $("prev").disabled = !back.length;
   $("dGenre").textContent = g ? g.genre : "Pick a dot, any dot";
@@ -882,7 +889,7 @@ function syncPlay() {
 function syncSave() {
   const g = dockG(), s = g ? SpotifyLink.status(g) : {}, b = $("dSave");
   b.disabled = !g || s.working || s.none; b.setAttribute("aria-pressed", !!s.saved);
-  b.title = s.none ? "This one isn't on Spotify" : !s.linked ? "Link Spotify to save this song" : s.saved ? "In your Spotify library" : "Save to Spotify (S)";
+  b.title = s.none ? "This one isn't on Spotify" : s.card ? "Save it with the + on the Spotify card" : !s.linked ? "Link Spotify to save this song" : s.saved ? "In your Spotify library" : "Save to Spotify (S)";
   b.setAttribute("aria-label", b.title);
 }
 SpotifyLink.onchange = () => { syncSave(); if (S.sel) showSongs(S.sel); };
@@ -1071,7 +1078,7 @@ function showSongs(g) { // the list in the panel
   const was = box.contains(document.activeElement) ? document.activeElement : null, kept = was && (was._n !== undefined ? was._n : was.className && was === box.querySelector(".foot .link") ? "more" : null);
   const list = g.songs, some = allSongs ? list : list.slice(0, Math.max(6, g.at < 10 ? g.at + 1 : 6));
   const more = el("button", { className: "link", textContent: allSongs ? "Show fewer" : `Show all ${list.length}` }); more.onclick = () => { allSongs = !allSongs; showSongs(g); };
-  const how = el("button", { className: "link", textContent: SP.on() ? "Playing full songs" : "Play full songs" }); how.title = "Spotify settings"; how.onclick = () => SpotifyLink.open();
+  const how = el("button", { className: "link", textContent: SpotifyLink.status(g).card ? "Playing with Spotify" : SP.on() ? "Playing full songs" : "Play full songs" }); how.title = "Spotify settings"; how.onclick = () => SpotifyLink.open();
   box.replaceChildren(el("h3", { textContent: `Songs in this genre (${list.length})` }), ...some.map((x, n) => {
     const b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: x.want ? x.artist : x.track }), el("small", { textContent: x.want ? "Finds a song when you play it" : x.via ? `${x.artist}, ${x.via}` : x.artist }))); b._n = n;
     b.disabled = !x.want && !x.preview && !x.url && !SP.on();
