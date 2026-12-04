@@ -25,7 +25,7 @@ function make(id) {
     const h = host(), d = document.createElement("div"); h.classList.remove("ready"); h.replaceChildren(d);
     const t = setTimeout(() => { making = null; h.replaceChildren(); rej(new Error("Spotify's player didn't start.")); }, 12000);
     A.createController(d, { uri: uri(id), width: "100%", height: 80, theme: "dark" }, c => {
-      const f = h.querySelector("iframe"); if (f) f.title = "Spotify player";
+      const f = h.querySelector("iframe"); if (f) { f.title = "Spotify player"; f.loading = "eager"; } // not lazily, or it never starts in a tab out of sight
       c.addListener("playback_started", started); c.addListener("playback_update", update); c.addListener("error", refused);
       c.addListener("ready", () => { clearTimeout(t); if (making) { ctl = c; c.now = id; fails = 0; h.classList.add("ready"); res(c); } });
     });

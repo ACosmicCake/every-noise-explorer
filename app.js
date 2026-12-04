@@ -647,7 +647,7 @@ function playClip(g) {
 function missed(g, id) { // this song can't be heard: say so, and move on if something is meant to follow
   failed = g; syncPlay();
   const t = turn;
-  if ((scanning || keep) && ++misses < 8) setTimeout(() => { if (t === turn && playing === g && g.track_id === id) scanning ? scanNext() : stay ? nextBy(true) : nextSong(true); }, 600);
+  if ((scanning || keep) && ++misses < 8) setTimeout(() => { if (t === turn && playing === g && g.track_id === id) scanning ? scanNext() : stay || g.of ? nextBy(true) : nextSong(true); }, 600);
 }
 function start(g) { // from the top of the genre's current song
   const id = g.track_id; turn++; failed = null; peaks.fill(0); g.played = (g.played || new Set()).add(id); loadSongs(g);
@@ -696,22 +696,20 @@ async function fillRow(g, s) { // -1: nothing exists, so the row goes; -2: could
   if (k < 0) { (g.none = g.none || new Set()).add(s.artist); if (g === S.sel) { showSongs(g); showKey(g); } }
   return k;
 }
-async function playArtist(g, artist) {
+async function playArtist(g, artist) { // each press plays their next song, round and round
   wake(); SP.wake();
-  const t = ++turn, me = Apple.norm(artist); await loadSongs(g);
-  const mine = () => g.songs.map((x, n) => [x, n]).filter(([x]) => !x.want && x.artist && (Apple.norm(x.artist) === me || x.by === me)), want = g.songs.find(x => x.want && Apple.norm(x.artist) === me);
-  SpotifyLink.toast(`Finding songs by ${artist}…`);
-  g.more = g.more || new Set();
-  if (!g.more.has(me)) {
-    g.more.add(me);
-    const at = want ? g.songs.indexOf(want) : mine().length ? mine()[mine().length - 1][1] + 1 : (g.at || 0) + 1;
-    try { await addSongs(g, artist, 4, at); for (const x of g.songs.slice(at, at + 4)) if (x.key && !x.want && x.track_id !== g.track_id && Apple.norm(x.artist).includes(me)) x.by = me; if (want && g.songs.includes(want)) g.songs.splice(g.songs.indexOf(want), 1); } catch { g.more.delete(me); }
-    g.at = Math.max(0, g.songs.findIndex(o => o.track_id === g.track_id));
-  }
+  const t = ++turn, me = Apple.norm(artist); let list;
+  try {
+    await loadSongs(g);
+    if (!(g.by && g.by.has(byKey(artist)))) SpotifyLink.toast(`Finding songs by ${artist}…`);
+    list = await artistSongs(g, artist);
+  } catch { if (t === turn) SpotifyLink.toast("Couldn't reach the song search. Try again in a moment.", true); return; }
+  const want = list.length && g.songs.find(x => x.want && Apple.norm(x.artist) === me); // its place in the genre's list goes to the song
   if (t !== turn) return;
-  const own = mine(), next = own.find(([x]) => !(g.played && g.played.has(x.track_id)) && (x.preview || x.url || x.spare || SP.on())) || own.find(([x]) => x.preview || x.url || x.spare || SP.on());
-  if (!next) { if (g.more.has(me)) (g.none = g.none || new Set()).add(artist); if (g === S.sel) { showSongs(g); showKey(g); } return SpotifyLink.toast(g.more.has(me) ? `No playable song found for ${artist}.` : "Couldn't reach the song search. Try again in a moment.", true); }
-  playSong(g, next[1]); showSongs(g); showKey(g);
+  if (!list.some(canHear)) { (g.none = g.none || new Set()).add(artist); if (g === S.sel) { showSongs(g); showKey(g); } return SpotifyLink.toast(`No playable song found for ${artist}.`, true); }
+  const theirs = Apple.norm(artistOf(g)) === me, last = g.byLast && g.byLast.get(me), at = list.findIndex(x => theirs ? sameSong(x, g) : x.track_id === last); // back to an artist: on from where it was
+  const next = theirs && playing !== g && at >= 0 && canHear(list[at]) ? list[at] : after(list, at)[0] || list[at];
+  misses = 0; playBy(g, next, want); showKey(g);
 }
 function playSong(g, n, goingBack) {
   wake(); SP.wake();
@@ -721,68 +719,82 @@ function playSong(g, n, goingBack) {
 }
 // ---------- one artist's songs: a list in the panel, a button in the player, and staying with them
 let stay = false, byOpen = true, byAll = false, byTimer = 0;
-const heardBy = new Set(), byKnown = new Map();
+const heardBy = new Set();
 try { byOpen = localStorage.getItem("en-by") !== "0"; } catch {}
 const plain = t => Apple.norm(t.replace(/\s*(?:[([][^)\]]*remaster[^)\]]*[)\]]|-\s[^-]*remaster.*$)/i, "")) || t;
 const artistOf = g => g.of || g.artist, sameSong = (a, b) => a.track_id === b.track_id || plain(a.track) === plain(b.track);
-const byKey = g => (SP.on() ? "s" : "a") + artistOf(g);
-async function artistSongs(g) { // the one playing first, if it isn't among those found
-  const artist = artistOf(g), key = byKey(g);
-  if (!byKnown.has(key)) {
-    const now = (({ track, artist, track_id, preview, url, page, via, spare }) => ({ track, artist, track_id, preview, url, page, via, spare: spare || "" }))(g), hint = g.via ? "" : g.track;
+const byKey = artist => (SP.on() ? "s" : "a") + Apple.norm(artist), canHear = x => SP.on() && !x.url || !!(x.preview || x.url || x.spare);
+const after = (list, at) => list.slice(at + 1).concat(list.slice(0, Math.max(0, at))).filter(canHear); // the others, from here round to here
+function artistSongs(g, artist) { // a list that keeps its order: the genre's own songs by them, then what the searches find
+  const key = byKey(artist), me = Apple.norm(artist); g.by = g.by || new Map();
+  if (!g.by.has(key)) {
+    const here = ({ track, artist, track_id, preview, url, page, via, spare }) => ({ track, artist, track_id, preview: preview || "", url: url || "", page: page || "", via: via || "", spare: spare || "" });
     const p = (async () => {
-      const own = SP.on() ? await SP.byArtist(artist) : []; let more;
-      try { more = spotifyFirst(await Apple.songs(artist, g.of ? "" : hint)); } catch (e) { if (!own.length) throw e; more = []; }
+      await loadSongs(g);
+      const own = [g, ...(g.songs || [])].filter(x => !x.want && x.artist && (Apple.norm(x.artist) === me || Apple.norm(x.of || "") === me)).map(here);
+      const known = own.find(x => !x.via && Apple.norm(x.artist) === me);
+      if (own.length > 1) own.sort((a, b) => g.songs.findIndex(o => o.track_id === a.track_id) - g.songs.findIndex(o => o.track_id === b.track_id));
+      const mine = SP.on() ? await SP.byArtist(artist) : []; let more = [], failed = false;
+      try { more = spotifyFirst(await Apple.songs(artist, known ? known.track : "")); } catch (e) { if (!mine.length && !own.length) throw e; failed = true; }
       const list = [];
-      for (const x of [...own, ...more]) if (!list.some(o => sameSong(o, x))) list.push({ ...x, of: artist });
-      const at = list.findIndex(x => sameSong(x, now));
-      if (at < 0) list.unshift({ ...now, of: artist }); else if (!now.url || list[at].url) list[at] = { ...list[at], ...now, spare: now.spare || list[at].spare || list[at].url, of: artist };
+      for (const x of [...own, ...mine, ...more]) {
+        const o = list.find(o => sameSong(o, x));
+        if (!o) list.push({ ...x, of: artist });
+        else { o.album = o.album || x.album; o.spare = o.spare || x.spare || (o.url ? "" : x.url); if (SP.on() && o.url && !x.url) Object.assign(o, here(x), { spare: o.url }); }
+      }
+      if (failed) setTimeout(() => g.by.delete(key), 30000); // only what was known: search again later
       return list;
     })();
-    byKnown.set(key, p); p.catch(() => byKnown.delete(key));
+    g.by.set(key, p); p.catch(() => g.by.delete(key));
   }
-  return byKnown.get(key);
+  return g.by.get(key);
 }
-function playBy(g, x) { // keeps its place in the genre's list, so Next carries on from there
+function playBy(g, x, want) { // put with the artist's other songs in the genre's list, so Next carries on from there
+  (g.byLast = g.byLast || new Map()).set(Apple.norm(x.of), x.track_id);
   let n = g.songs.findIndex(o => o.track_id === x.track_id);
-  if (n < 0) { n = g.at + 1; g.songs.splice(n, 0, x); } else g.songs[n].of = x.of;
+  if (n >= 0) g.songs[n].of = x.of;
+  else {
+    const me = Apple.norm(x.of), mine = g.songs.map(o => !o.want && Apple.norm(artistOf(o)) === me).lastIndexOf(true);
+    n = want ? g.songs.indexOf(want) : mine >= 0 ? mine + 1 : g.at + 1; g.songs.splice(n, 0, x);
+  }
+  if (want) { const w = g.songs.indexOf(want); if (w >= 0) { g.songs.splice(w, 1); if (w < n) n--; } }
   playSong(g, n); if (g === S.sel) showSongs(g);
 }
 async function nextBy(auto) { // another song by the artist playing
   const g = dockG(); if (!g) return surprise();
   wake(); SP.wake();
   if (scanning) setScan(false);
-  const t = ++turn, artist = artistOf(g), key = byKey(g); let list;
-  if (!byKnown.has(key)) SpotifyLink.toast(`Finding songs by ${artist}…`);
-  try { await loadSongs(g); list = await artistSongs(g); } catch { if (t === turn) { if (auto) { setStay(false); return nextSong(true); } SpotifyLink.toast("Couldn't reach the song search. Try again in a moment.", true); } return; }
+  const t = ++turn, artist = artistOf(g); let list;
+  if (!(g.by && g.by.has(byKey(artist)))) SpotifyLink.toast(`Finding songs by ${artist}…`);
+  try { await loadSongs(g); list = await artistSongs(g, artist); } catch { if (t === turn) { if (auto) { setStay(false); return nextSong(true); } SpotifyLink.toast("Couldn't reach the song search. Try again in a moment.", true); } return; }
   if (t !== turn) return;
   heardBy.add(g.track_id);
-  const can = x => SP.on() && !x.url || x.preview || x.url || x.spare, at = Math.max(0, list.findIndex(x => sameSong(x, g)));
-  const order = list.slice(at + 1).concat(list.slice(0, at)).filter(can);
-  let next = order.find(x => !heardBy.has(x.track_id));
-  if (!next && auto) { setStay(false); SpotifyLink.toast(`That's every song found by ${artist}. Back to ${g.genre}.`); return nextSong(true); }
-  if (!next && order.length) { list.forEach(x => heardBy.delete(x.track_id)); next = order[0]; }
-  if (!next) return SpotifyLink.toast(`No other songs found by ${artist}.`);
-  if (!auto) misses = 0;
-  playBy(g, next);
+  const order = after(list, list.findIndex(x => sameSong(x, g)));
+  if (auto) { // by itself, each song once
+    const next = order.find(x => !heardBy.has(x.track_id)); if (next) return playBy(g, next);
+    if (stay) SpotifyLink.toast(`That's every song found by ${artist}. Back to ${g.genre}.`);
+    setStay(false); return nextSong(true);
+  }
+  if (!order.length) return SpotifyLink.toast(`No other songs found by ${artist}.`);
+  misses = 0; playBy(g, order[0]);
 }
-function setStay(v) { stay = v; if (v && !keep) setKeep(true); document.querySelectorAll(".stay").forEach(s => { s.checked = v; }); }
+function setStay(v) { stay = v; if (v) heardBy.clear(); if (v && !keep) setKeep(true); document.querySelectorAll(".stay").forEach(s => { s.checked = v; }); }
 function showBy(g) { // in the panel
   const box = $("by"); if (!box) return;
-  const artist = artistOf(g), key = byKey(g);
+  const artist = artistOf(g), key = byKey(artist);
   if (box._k === key && box._g === g) return markBy();
   Object.assign(box, { _k: key, _g: g }); clearTimeout(byTimer); byAll = false;
   const body = el("div"), d = el("details", { open: byOpen }, el("summary", {}, el("h3", { textContent: "More by " + artist })), body);
   const load = wait => {
     body.replaceChildren(el("p", { className: "quiet", textContent: "Finding songs…" })); clearTimeout(byTimer);
-    byTimer = setTimeout(() => artistSongs(g).then(l => { if ($("by") === box && box._k === key) fillBy(g, artist, body, l); }, () => {
+    byTimer = setTimeout(() => artistSongs(g, artist).then(l => { if ($("by") === box && box._k === key) fillBy(g, artist, body, l); }, () => {
       if ($("by") !== box || box._k !== key) return;
       const b = el("button", { className: "link", textContent: "Try again" }); b.onclick = () => load(0);
       body.replaceChildren(el("p", { className: "quiet", textContent: "Couldn't reach the song search." }), b);
     }), wait);
   };
   d.ontoggle = () => { if (d.open === byOpen) return; byOpen = d.open; try { localStorage.setItem("en-by", byOpen ? "1" : "0"); } catch {} if (byOpen && !body.childElementCount) load(0); };
-  box.replaceChildren(d); if (byOpen) load(byKnown.has(key) ? 0 : 2000); // so clicking through genres costs no searches
+  box.replaceChildren(d); if (byOpen) load(g.by && g.by.has(key) ? 0 : 2000); // so clicking through genres costs no searches
 }
 function fillBy(g, artist, body, list) {
   if (list.length < 2) return body.replaceChildren(el("p", { className: "quiet", textContent: "No other songs found." }));
@@ -791,7 +803,7 @@ function fillBy(g, artist, body, list) {
   const sw = el("input", { type: "checkbox", className: "stay", checked: stay }); sw.setAttribute("role", "switch"); sw.onchange = () => setStay(sw.checked);
   body.replaceChildren(...some.map(x => {
     const b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: x.track }), el("small", { textContent: [x.album || (x.artist !== artist ? x.artist : ""), x.via].filter(Boolean).join(", ") }))); b._x = x;
-    b.disabled = !(SP.on() && !x.url || x.preview || x.url || x.spare);
+    b.disabled = !canHear(x);
     b.onclick = () => { if (playing === g && sameSong(x, g)) play(g); else playBy(g, x); };
     return b;
   }), ...(list.length > some.length || byAll ? [more] : []), el("div", { className: "switches" }, el("label", {}, "Stay with this artist", sw)));
@@ -1154,7 +1166,7 @@ function showAlso(g) { // the other genres of the artist in the panel
     })), ...(list.length > 8 ? [more] : []));
   }, () => {});
 }
-function markKey() { const g = S.sel; document.querySelectorAll("#key .pills button").forEach(b => b.classList.toggle("on", !!g && playing === g && (Apple.norm(g.artist) === b._a || (g.songs || []).some(x => x.track_id === g.track_id && x.by === b._a)))); }
+function markKey() { const g = S.sel; document.querySelectorAll("#key .pills button").forEach(b => b.classList.toggle("on", !!g && playing === g && (Apple.norm(g.artist) === b._a || Apple.norm(artistOf(g)) === b._a))); }
 let allSongs = false;
 function showSongs(g) { // the list in the panel
   const box = $("songs"); if (!box || !g.songs) return;
