@@ -88,7 +88,7 @@ function make(id) {
   }), e => { making = null; throw e; });
 }
 function changed(s) {
-  if (!want) return;
+  if (!want) { if (s === 1 || s === 3) try { player.stopVideo(); } catch {} return; } // nothing is wanted from YouTube now: it stays quiet
   if (s === 1) { begun = true; st = "playing"; } // playing
   else if (s === 2) st = "paused";
   else if (s === 3 && st !== "paused") st = "loading";
@@ -102,9 +102,10 @@ function failed(code) { // 100: gone, 101 and 150: its owner doesn't allow it he
 }
 async function start(id) {
   want = id; begun = false; st = "loading"; host().hidden = false;
-  const fresh = !player, p = await make(id);
-  if (want !== id) return;
-  if (!fresh) p.loadVideoById(id); else p.playVideo();
+  const p = await make(id);
+  if (want !== id) { if (!want) try { p.stopVideo(); } catch {} return; } // another song took over while the player was starting
+  let has = ""; try { has = (p.getVideoData() || {}).video_id || ""; } catch {}
+  if (has !== id) p.loadVideoById(id); else p.playVideo(); // the player may have been made for an earlier song
 }
 const Y = window.YouTubePlayer = {
   onchange: null, onended: null, onfail: null,
