@@ -264,7 +264,7 @@ let W = 0, H = 0, k = 1, tx = 0, ty = 0, hover = null, posX = new Float32Array(N
 const PAD = { l: 44, r: 90, t: 130, b: 150 };
 const wide = () => innerWidth > 900;
 const filtersOpen = () => document.body.dataset.filters === "open";
-const cardH = () => document.body.hasAttribute("data-yt") ? wide() ? 140 : 228 : document.body.hasAttribute("data-card") ? wide() ? 14 : 84 : 0; // how much taller the player is with Spotify's card in it
+const cardH = () => document.body.hasAttribute("data-yt") && !document.body.hasAttribute("data-ytfold") ? wide() ? 140 : 228 : document.body.hasAttribute("data-card") ? wide() ? 14 : 84 : 0; // how much taller the player is with Spotify's card in it
 function padTarget() {
   const big = wide(), side = $("filters").offsetWidth;
   const l = big && filtersOpen() ? side + 72 : big ? 64 : 34, shift = big && !$("detail").hidden && innerWidth - l - 484 > 420;
@@ -993,8 +993,15 @@ SP.onswitch = YTP.onswitch = () => { // Spotify or YouTube turned on or off: the
 };
 new MutationObserver(() => { // YouTube's player shows in the bar, which grows to hold it
   const on = !$("ytCard").hidden; if (on === document.body.hasAttribute("data-yt")) return;
-  document.body.toggleAttribute("data-yt", on); sizeWave(); layout(true);
+  document.body.toggleAttribute("data-yt", on); $("ytFold").hidden = !on; sizeWave(); layout(true);
 }).observe($("ytCard"), { attributes: true, attributeFilter: ["hidden"] });
+function setYtFold(on) { // the video folded away: the song plays on, the bar is its usual size
+  document.body.toggleAttribute("data-ytfold", on); try { localStorage.setItem("en-ytfold", on ? "1" : "0"); } catch {}
+  const t = on ? "Show the video" : "Fold the video away"; $("ytFold").setAttribute("aria-label", t); $("ytFold").title = t;
+  if (document.body.hasAttribute("data-yt")) { sizeWave(); layout(true); }
+}
+try { setYtFold(localStorage.getItem("en-ytfold") === "1"); } catch {}
+$("ytFold").onclick = () => setYtFold(!document.body.hasAttribute("data-ytfold"));
 $("ytToPreview").onclick = () => { const g = playing; if (g) { clip(g); syncPlay(); } };
 $("spBtn").addEventListener("click", () => YTP.render()); // fresh counts each time the dialog opens
 function setKeep(v) {
@@ -1002,7 +1009,7 @@ function setKeep(v) {
   $("keep").setAttribute("aria-pressed", v); $("keep").title = v ? "More songs will follow (R)" : "Stops after this song (R)";
 }
 $("keep").onclick = () => { setKeep(!keep); SpotifyLink.toast(keep ? auto && !isExplore() ? `Keeps playing, and moves on after ${autoN === 1 ? "1 song" : autoN + " songs"}.` : "Keeps playing songs from the same genre." : "Stops after each song."); };
-$("skip").onclick = () => nextSong(); $("byNext").onclick = () => nextBy(); setKeep(keep);
+$("skip").onclick = () => nextSong(); $("byNext").onclick = () => nextBy(); $("dBy").onclick = () => nextBy(); setKeep(keep);
 let beat = 0;
 function pulse() { // runs only while something is playing
   beat = 0;
@@ -1047,7 +1054,7 @@ function syncPlay() {
   showCard(full && eng === SP && SP.card() && g === playing);
   $("ytCard").hidden = !(full && eng === YTP && playing); // YouTube's player is shown whenever it is the one in use
   setIc("dPlayIc", on ? "pause" : "play"); $("dPlay").setAttribute("aria-label", on ? "Pause" : "Play");
-  $("dName").disabled = !g; $("seek").disabled = $("skip").disabled = $("byNext").disabled = !g; $("byNext").querySelector(".lbl").textContent = g ? `Another song by ${artistOf(g)}` : "Another song by this artist"; $("prev").disabled = !back.length;
+  $("dName").disabled = !g; $("seek").disabled = $("skip").disabled = $("byNext").disabled = $("dBy").disabled = !g; { const t = g ? `Another song by ${artistOf(g)}` : "Another song by this artist"; $("dBy").setAttribute("aria-label", t); $("dBy").title = t + " (A)"; } $("byNext").querySelector(".lbl").textContent = g ? `Another song by ${artistOf(g)}` : "Another song by this artist"; $("prev").disabled = !back.length;
   $("dGenre").textContent = g ? g.genre : "Pick a dot, any dot";
   $("dTrack").textContent = g ? failed === g ? "This song can't be played" : failed === "blocked" && g === playing ? "Press play to start" : `${g.track}, ${g.artist}` : "or press play for a surprise";
   petals($("dPetal"), g ? SOUND.map(d => g[d]) : [70, 45, 85, 55, 65], g ? css3(readable(g.color)) : "var(--rest)");

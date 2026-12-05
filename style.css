@@ -440,15 +440,18 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
 #ytBody .ytKey { -webkit-text-security: disc; flex: 1; min-width: 0; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; background: none; color: var(--ink); font: inherit; }
 #ytBody code { font-size: 13px; overflow-wrap: anywhere; }
 /* YouTube's player, shown whole while it plays, as YouTube's rules ask (at least 200 x 200) */
-/* YouTube's player in the bar, at least 200 px tall and never covered, as YouTube's rules ask */
-#ytCard { grid-area: vid; width: 356px; height: 200px; overflow: hidden; border-radius: 16px; background: #000; }
-#ytCard[hidden], #ytNote { display: none; }
+/* YouTube's player in the bar: edge to edge at its left, at least 200 px tall and never covered, as YouTube's rules ask; it can be folded away */
+#ytCard { grid-area: vid; width: 356px; height: 200px; overflow: hidden; background: #000; border-radius: 25px 0 0 25px; }
+#ytCard[hidden], #ytNote, body[data-ytfold] #ytCard { display: none; }
 #ytCard .yt, #ytCard .yt iframe { display: block; width: 100%; height: 100%; border: 0; }
-body[data-yt] { --dock: 224px; }
-body[data-yt] #dock { grid-template: "vid now ctl side" auto "vid wave wave wave" auto "vid note note note" auto / 356px minmax(160px, 1fr) auto auto; align-content: center; gap: 4px 20px; padding: 11px 20px 11px 11px; }
-body[data-yt] .now { grid-area: now; } body[data-yt] .ctl { grid-area: ctl; } body[data-yt] .wave { grid-area: wave; } body[data-yt] .side { grid-area: side; }
-body[data-yt] #spCard { display: none; }
-body[data-yt] #ytNote { display: block; grid-area: note; margin: 0; padding-left: 8px; font-size: 13px; color: var(--ink2); }
+#ytFold .ic { transition: transform .25s; } body[data-ytfold] #ytFold .ic { transform: rotate(180deg); }
+body[data-yt]:not([data-ytfold]) { --dock: 202px; }
+body[data-yt]:not([data-ytfold]) #dock { grid-template: "vid . . ." 1fr "vid now ctl side" auto "vid wave wave wave" auto "vid note note note" auto "vid . . ." 1fr / 356px minmax(140px, 1fr) auto auto; gap: 4px 20px; padding: 0 20px 0 0; }
+body[data-yt]:not([data-ytfold]) .now { grid-area: now; } body[data-yt]:not([data-ytfold]) .ctl { grid-area: ctl; } body[data-yt]:not([data-ytfold]) .wave { grid-area: wave; } body[data-yt]:not([data-ytfold]) .side { grid-area: side; }
+body[data-yt]:not([data-ytfold]) .now .petal, body[data-yt] #spCard { display: none; }
+body[data-yt]:not([data-ytfold]) .now { padding-left: 14px; height: 56px; }
+@media (min-width: 901px) { body[data-yt]:not([data-ytfold]) .wave { height: 40px; margin-left: 14px; } body[data-yt]:not([data-ytfold]) .wave canvas { height: 32px; } }
+body[data-yt]:not([data-ytfold]) #ytNote { display: block; grid-area: note; margin: 0; padding-left: 14px; font-size: 12px; color: var(--ink2); }
 .spRow { display: flex; gap: 8px; } .spRow input { flex: 1; height: 44px; font-size: 16px; background: var(--panel0); border: 1px solid var(--line); border-radius: 22px; padding: 0 16px; }
 #spBody .lead { font-size: 19px; font-weight: 600; font-stretch: 90%; color: var(--ink); margin-bottom: 0; }
 #spBody button.big { width: 100%; min-height: 50px; border-radius: 25px; font-size: 16px; }
@@ -517,11 +520,12 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
 @media (prefers-reduced-motion: reduce) { *, :root { transition: none !important; animation: none !important; } }
 
 /* YouTube's player in the bar: narrower windows */
-@media (max-width: 1180px) { body[data-yt] :is(.vol, #random) { display: none; } body[data-yt] #dock { column-gap: 12px; } }
+@media (max-width: 1180px) { body[data-yt]:not([data-ytfold]) :is(.vol, #random) { display: none; } body[data-yt]:not([data-ytfold]) #dock { column-gap: 12px; } }
 @media (max-width: 900px) {
-  body[data-yt] { --dock: 304px; }
-  body[data-yt] #dock { grid-template: "vid vid vid" 200px "note note note" auto "now ctl side" 64px / minmax(0, 1fr) auto auto; align-content: start; gap: 4px 6px; padding: 8px 10px 10px 8px; }
-  body[data-yt] #ytCard { width: auto; }
-  body[data-yt] #ytNote { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  body[data-yt] #detail { max-height: 30dvh; }
+  body[data-yt]:not([data-ytfold]) { --dock: 300px; }
+  body[data-yt]:not([data-ytfold]) #dock { grid-template: "vid vid vid" 200px "note note note" auto "now ctl side" 64px / minmax(0, 1fr) auto auto; align-content: start; gap: 6px 6px; padding: 0 10px 10px 6px; }
+  #ytCard { width: auto; margin: 0 -10px 0 -6px; border-radius: 0; }
+  body[data-yt]:not([data-ytfold]) #ytNote { margin: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body[data-yt]:not([data-ytfold]) #detail { max-height: 30dvh; }
 }
+@media (max-width: 340px) { #dBy { display: none; } }
