@@ -92,6 +92,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
         mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
         final MediaPlayer m = mp;
         mp.setOnPreparedListener(x -> { if (x != mp) return; prepared = true; if (wanted) start(); });
+        mp.setOnSeekCompleteListener(x -> { if (x == mp) update(); }); // the lock screen's bar moves once the jump is done, not back to where it was
         mp.setOnCompletionListener(x -> { if (x != mp) return; playing = false; errors = 0; advance("ended"); });
         mp.setOnErrorListener((x, what, extra) -> {
             if (x != mp) return true;

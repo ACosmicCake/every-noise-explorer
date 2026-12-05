@@ -759,8 +759,18 @@ function tick() {
 setInterval(() => { if (!document.hidden && ((view === "now" && $("page").hidden) || !$("mini").hidden)) tick(); }, 500);
 $("miniFold").onclick = () => { store.set("miniFold", !store.get("miniFold", false)); renderNow(); };
 let seeking = false;
-$("seek").oninput = e => { seeking = true; const d = dur(); $("seek").style.setProperty("--p", e.target.value / 10 + "%"); $("tPos").textContent = mmss(e.target.value / 1000 * d); };
-$("seek").onchange = e => { const d = dur(); if (playing && d) (full ? eng : NP).seek(e.target.value / 1000 * d); seeking = false; };
+{ // the seek bar follows the finger itself: the Now view scrolls, and the phone hands a drag that wobbles up or down to the scrolling, so the slider never said where it ended
+  const bar = $("seek"); let lastGo = 0;
+  const at = e => { const r = bar.getBoundingClientRect(); return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 1000); };
+  const show = v => { bar.value = v; bar.style.setProperty("--p", v / 10 + "%"); $("tPos").textContent = mmss(v / 1000 * dur()); };
+  const go = v => { const d = dur(); lastGo = Date.now(); if (playing && d > 0) (full ? eng : NP).seek(v / 1000 * d); };
+  bar.addEventListener("pointerdown", e => { if (!playing || !(dur() > 0)) return; seeking = true; try { bar.setPointerCapture(e.pointerId); } catch {} show(at(e)); });
+  bar.addEventListener("pointermove", e => { if (seeking) show(at(e)); });
+  bar.addEventListener("pointerup", e => { if (!seeking) return; show(at(e)); go(+bar.value); seeking = false; });
+  bar.addEventListener("pointercancel", () => { if (seeking) { go(+bar.value); seeking = false; } });
+  bar.oninput = e => { if (!seeking) $("tPos").textContent = mmss(e.target.value / 1000 * dur()); };
+  bar.onchange = e => { if (Date.now() - lastGo > 600) go(+e.target.value); }; // keyboard and screen readers
+}
 $("toggle").onclick = toggle; $("miniToggle").onclick = toggle; $("next").onclick = next; $("miniNext").onclick = next; $("prev").onclick = goBack;
 $("shuffle").onclick = shuffle; $("byNext").onclick = () => nextBy();
 // the ways to play, always on the Now screen: any song at all, Keep playing and Stay with the artist
