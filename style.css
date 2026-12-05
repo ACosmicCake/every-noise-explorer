@@ -349,7 +349,7 @@ body[data-card] { --dock: 98px; }
 body[data-card] #spCard { display: block; }
 body[data-card] :is(.wave, .vol, #dSave, #dTrack) { display: none; }
 body[data-card] #dock { grid-template-columns: minmax(130px, .8fr) auto minmax(300px, 1.7fr) auto; }
-#dock :is(#keep, #scan)[aria-pressed=true] { background: color-mix(in oklab, var(--accent) 20%, transparent); color: var(--accent); border-color: transparent; }
+#dock #keep[aria-pressed=true] { background: color-mix(in oklab, var(--accent) 20%, transparent); color: var(--accent); border-color: transparent; }
 
 
 /* list */

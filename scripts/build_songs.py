@@ -166,6 +166,10 @@ def main():
     yt_auto, by_auto = (json.loads(yt_file.read_text(encoding="utf-8")) if yt_file.exists() else {}), 0
     full_file = WORK / "full.json"  # scripts/fetch_full.py: the whole song on YouTube for songs that play an Apple preview
     full, by_full = (json.loads(full_file.read_text(encoding="utf-8")) if full_file.exists() else {}), 0
+    full_drop = WORK / "full_drop.json"  # scripts/audit_full.py: videos not from the artist's channel or an official upload
+    if full_drop.exists():
+        gone = json.loads(full_drop.read_text(encoding="utf-8"))
+        full = {k: v for k, v in full.items() if v not in gone}
     yt_check = WORK / "youtube_check.json"  # scripts/check_youtube.py: videos by another act of the same name are left out
     if yt_check.exists():
         dropped = {k for k, v in json.loads(yt_check.read_text(encoding="utf-8")).items() if v[0] == "drop"}

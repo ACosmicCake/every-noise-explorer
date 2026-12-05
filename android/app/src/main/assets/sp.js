@@ -119,7 +119,8 @@ async function start(id, next) { // plays id, then next (if given) by itself
     if (e.kind !== 404 && e.kind !== 502) throw e;
     device = ""; await findDevice(); if (cur !== id) return; await go(); // the phone's Spotify had gone to sleep: wake it by name
   }
-  if (cur !== id) return;
+  if (cur !== id) { if (!cur) api("PUT", "/me/player/pause").catch(() => {}); return; } // stopped while it was starting: the late start is undone
+  if (st.paused) api("PUT", "/me/player/pause").catch(() => {}); // paused while it was starting
   poll(1200);
 }
 function setNext(next) { // the song after changed: start again from where this one is, with the new one after

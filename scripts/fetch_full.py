@@ -86,20 +86,32 @@ def pick(artist, title, secs):
     return ""
 
 
-def choose(found, artist, title, secs):
-    a, words = n(artist), [w for w in ws(re.sub(r"\s*[(\[].*?[)\]]", "", title)) if len(w) > 1] or ws(title)
+def whose(artist, t, ch):
+    """"topic" or "own" when the video is on the artist's Topic or own channel, "label" when it names the artist and is on
+    a label's channel or calls itself the official upload, else "" (a fan, a TV station, a school band)."""
+    a = n(artist)
     core = n(re.sub(r"^(the|los|las|la|le|les|die|el|il|i|de|het)\s+", "", artist, flags=re.I)) or a  # "Kjarkas Official" for Los Kjarkas
+    cn = n(ch)
+    if ch.endswith(" - Topic") and n(ch[:-8]) == a:
+        return "topic"
+    if any(cn in (x, x + "vevo", x + "official", "official" + x, x + "music", x + "band") or (x and cn.startswith(x) and len(cn) - len(x) <= 8) for x in {a, core}):
+        return "own"
+    named = a in n(t) or core in n(t)
+    if named and (re.search(r"records|recordings|label|vevo|official|officiel|oficial", ch, re.I)  # a label's channel, or an upload that says it is the official one
+                  or re.search(r"official|oficial|officiel|offiziell|ufficiale|公式", t, re.I)):
+        return "label"
+    return ""
+
+
+def choose(found, artist, title, secs):
+    words = [w for w in ws(re.sub(r"\s*[(\[].*?[)\]]", "", title)) if len(w) > 1] or ws(title)
     allowed = set(ws(title))
     best = []
     for vid, t, ch, ln in found:
-        tt, cn = ws(t), n(ch)
-        topic = ch.endswith(" - Topic") and n(ch[:-8]) == a
-        own = topic or any(cn in (x, x + "vevo", x + "official", "official" + x, x + "music", x + "band") or (x and cn.startswith(x) and len(cn) - len(x) <= 8) for x in {a, core})
-        named = a in n(t) or core in n(t)
-        label = named and (re.search(r"records|recordings|label|vevo|official|officiel|oficial", ch, re.I)  # a label's channel, or an upload that says it is the official one
-                           or re.search(r"official|oficial|officiel|offiziell|ufficiale|公式", t, re.I))
-        if not (own or label) or not all(w in tt for w in words):
+        who = whose(artist, t, ch)
+        if not who or not all(w in ws(t) for w in words):
             continue
+        topic, own = who == "topic", who in ("topic", "own")
         m = STANDIN.search(t)
         if m and not set(ws(m.group(0))) <= allowed:
             continue

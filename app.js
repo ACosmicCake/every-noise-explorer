@@ -98,7 +98,7 @@ function applyFilters() {
 }
 function afterFilter() {
   $("empty").hidden = results.length > 0;
-  for (const id of ["scan", "random", "export", "dig", "uDig", "gDig"]) $(id).disabled = !results.length;
+  for (const id of ["random", "export", "dig", "uDig", "gDig"]) $(id).disabled = !results.length;
   if (S.view === "list") renderList(true);
   if (S.view === "time") renderTimeline();
   if (S.view === "place") renderOrigins();
@@ -609,7 +609,7 @@ cv.addEventListener("keydown", e => {
 
 // ---------- audio ----------
 const audio = new Audio(); audio.preload = "none"; audio.crossOrigin = "anonymous";
-let playing = null, failed = null, scanning = false, scanList = [], scanAt = 0, back = [], actx = null, an = null, freq = null, wav = null;
+let playing = null, failed = null, back = [], actx = null, an = null, freq = null, wav = null;
 const BARS = 84, peaks = new Float32Array(BARS);
 try { const v = localStorage.getItem("en-vol"); audio.volume = v === null ? .8 : Math.min(1, Math.max(0, +v || 0)); } catch { audio.volume = .8; }
 $("vol").value = audio.volume * 100;
@@ -659,7 +659,7 @@ let full = false, eng = SP, misses = 0, turn = 0, keep = true; // full: a whole-
 let spShort = false; // Spotify's player here gives only previews (not logged in): go to YouTube first
 try { keep = localStorage.getItem("en-keep") !== "0"; } catch {}
 const isPaused = () => full ? eng.paused() : audio.paused, pos = () => full ? eng.pos() : audio.currentTime, dur = () => (full ? eng.dur() : audio.duration) || 0;
-const pauseAll = () => full ? eng.pause() : audio.pause();
+const pauseAll = () => { audio.pause(); if (full) eng.pause(); for (const E of [SP, YTP]) if (!(full && E === eng) && !E.paused()) E.pause(); }; // everything, in case one was still starting
 const wholeRelease = g => !!g.url && g.via !== "Apple preview", spId = id => /^[0-9A-Za-z]{22}$/.test(id || "");
 function clip(g) {
   full = false; SP.pause(); YTP.stop();
@@ -677,7 +677,7 @@ function playClip(g) {
 function missed(g, id) { // this song can't be heard: say so, and move on if something is meant to follow
   failed = g; syncPlay();
   const t = turn;
-  if ((scanning || keep) && ++misses < 8) setTimeout(() => { if (t === turn && playing === g && g.track_id === id) scanning ? scanNext() : stay || g.of ? nextBy(true) : nextSong(true); }, 600);
+  if (keep && ++misses < 8) setTimeout(() => { if (t === turn && playing === g && g.track_id === id) stay || g.of ? nextBy(true) : nextSong(true); }, 600);
 }
 function start(g) { // from the top of the genre's current song
   if (window.EN_REALM) EN_REALM.pause(); // one sound at a time: a realm's player stops when music starts
@@ -777,12 +777,11 @@ async function playArtist(g, artist) { // each press plays their next song, roun
 }
 function playSong(g, n, goingBack) {
   wake(); SP.wake();
-  if (scanning) setScan(false);
   if (playing && !goingBack) remember();
   setSong(g, n); playing = g; start(g); syncPlay();
 }
 // ---------- one artist's songs: a list in the panel, a button in the player, and staying with them
-let stay = false, byOpen = true, byAll = false, byTimer = 0;
+let stay = false, byOpen = true, byN = 0, byFor = "", byTimer = 0; // byN: how many of their songs show, for the artist in byFor
 const heardBy = new Set();
 try { byOpen = localStorage.getItem("en-by") !== "0"; } catch {}
 const plain = t => Apple.norm(t.replace(/\s*(?:[([][^)\]]*remaster[^)\]]*[)\]]|-\s[^-]*remaster.*$)/i, "")) || t;
@@ -828,7 +827,6 @@ function playBy(g, x, want) { // put with the artist's other songs in the genre'
 async function nextBy(auto) { // another song by the artist playing
   const g = dockG(); if (!g) return surprise();
   wake(); SP.wake();
-  if (scanning) setScan(false);
   const t = ++turn, artist = artistOf(g); let list;
   if (!(g.by && g.by.has(byKey(artist)))) SpotifyLink.toast(`Finding songs by ${artist}…`);
   try { await loadSongs(g); list = await artistSongs(g, artist); } catch { if (t === turn) { if (auto) { setStay(false); return nextSong(true); } SpotifyLink.toast("Couldn't reach the song search. Try again in a moment.", true); } return; }
@@ -868,19 +866,21 @@ function setByOpen(v, g) { byOpen = v; try { localStorage.setItem("en-by", v ? "
 function fillBy(g, artist, body, list, stayRow) {
   const hide = el("button", { className: "link", textContent: "Hide their songs" }); hide.onclick = () => setByOpen(false, g);
   if (list.length < 2) return body.replaceChildren(el("p", { className: "quiet", textContent: "No other songs found." }), el("div", { className: "foot" }, hide), stayRow);
-  const at = list.findIndex(x => sameSong(x, g)), some = byAll ? list : list.slice(0, Math.max(5, at < 10 ? at + 1 : 5));
-  const more = el("button", { className: "link", textContent: byAll ? "Show fewer" : `All ${list.length} songs` }); more.onclick = () => { byAll = !byAll; fillBy(g, artist, body, list, stayRow); };
+  const at = list.findIndex(x => sameSong(x, g)), first = Math.max(5, at < 10 ? at + 1 : 5), who = g.slug + "|" + Apple.norm(artist);
+  if (byFor !== who) { byFor = who; byN = 0; } // another artist or genre starts short again
+  const some = list.slice(0, Math.max(first, byN)), left = list.length - some.length, redo = () => fillBy(g, artist, body, list, stayRow);
+  const more = el("button", { className: "link", textContent: `Show ${Math.min(10, left)} more` }); more.onclick = () => { byN = some.length + 10; redo(); };
+  const fewer = el("button", { className: "link", textContent: "Show fewer" }); fewer.onclick = () => { byN = 0; redo(); body.scrollIntoView({ block: "nearest" }); };
   body.replaceChildren(el("p", { className: "bylbl", textContent: `Songs by ${artist}` }), ...some.map(x => {
     const b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: x.track }), el("small", { textContent: [x.album || (Apple.norm(x.artist) !== Apple.norm(artist) ? "with " + x.artist : ""), x.via].filter(Boolean).join(", ") }))); b._x = x;
     b.disabled = !canHear(x);
     b.onclick = () => { if (playing === g && sameSong(x, g)) play(g); else playBy(g, x); };
     return b;
-  }), el("div", { className: "foot" }, ...(list.length > some.length || byAll ? [more] : []), hide), stayRow);
+  }), el("div", { className: "foot" }, ...(left > 0 ? [more] : []), ...(some.length > first ? [fewer] : []), hide), stayRow);
   markSongs();
 }
 async function nextSong(auto) { // another song of the same genre
   const g = dockG(); if (!g) return surprise();
-  if (scanning) setScan(false);
   const t = ++turn, list = await loadSongs(g);
   if (t !== turn) return;
   const can = s => s.want || s.yt || SP.on() && !s.url || s.preview || s.url || s.spare, fresh = ready => { for (let k = 1; k < list.length; k++) { const n = (g.at + k) % list.length; if (can(list[n]) && !(ready && list[n].want) && !(g.played && g.played.has(list[n].track_id))) return n; } return -1; };
@@ -975,14 +975,14 @@ function renderAuto() {
     h.replaceChildren(el("span", {}, what + " by itself after ", n), el("span", { className: "switches" }, sw));
   });
 }
-function ended() { if (scanning) scanNext(); else if (story && storyNext()) {} else if (keep && stay) nextBy(true); else if (keep && !autoStep()) nextSong(true); }
-audio.addEventListener("playing", () => { if (!full) began(); });
+function ended() { if (story && storyNext()) {} else if (keep && stay) nextBy(true); else if (keep && !autoStep()) nextSong(true); }
+audio.addEventListener("playing", () => { if (full) audio.pause(); else began(); }); // a preview that got going after another player took over
 ["play", "pause", "ended"].forEach(t => audio.addEventListener(t, () => {
   syncPlay(); if (t === "ended" && !full) ended();
   if (t === "play" && !beat) beat = requestAnimationFrame(pulse);
 }));
 for (const E of [SP, YTP]) {
-  E.onchange = () => { if (!full || eng !== E) return; if (!E.paused()) { if (E.begun()) began(); if (!beat) beat = requestAnimationFrame(pulse); } syncPlay(); };
+  E.onchange = () => { if (!full || eng !== E) { if (!E.paused()) E === YTP ? YTP.stop() : SP.pause(); return; } /* one told to stop that started anyway, after a quick change of song */ if (!E.paused()) { if (E.begun()) began(); if (!beat) beat = requestAnimationFrame(pulse); } syncPlay(); };
   E.onended = () => { if (full && eng === E) ended(); };
 }
 SP.onfail = () => { if (full && eng === SP && playing) { if (YTP.on()) ytStart(playing); else clip(playing); syncPlay(); } }; // Spotify can't play it here: YouTube, else the preview
@@ -1209,26 +1209,13 @@ function syncSave() {
 }
 SpotifyLink.onchange = () => { syncSave(); if (S.sel) { showSongs(S.sel); showFavBox(S.sel); } };
 $("dSave").onclick = () => { const g = dockG(); if (g) SpotifyLink.status(g).none ? favSong(g) : SpotifyLink.save(g); };
-function setScan(v) { scanning = v; $("scan").setAttribute("aria-pressed", v); $("scan").title = v ? "Stop the scan" : "Play one song from each of the current results, in order"; $("scan").setAttribute("aria-label", v ? "Stop the scan" : "Scan: one song from each result"); }
-$("scan").onclick = () => {
-  if (scanning) { setScan(false); pauseAll(); return; }
-  scanList = results.slice(); scanAt = Math.max(0, S.sel ? scanList.indexOf(S.sel) : 0) - 1;
-  setScan(true); scanNext();
-};
-function scanNext() {
-  if (!scanning) return;
-  if (++scanAt >= scanList.length) return setScan(false);
-  const g = scanList[scanAt]; if (S.sel) select(g, false);
-  if (!isOn(g)) play(g); centre(g);
-}
 function surprise() {
-  if (scanning) return scanNext();
   if (!isExplore()) return dig();
   const pool = results.length > 1 ? results.filter(o => o !== dockG()) : results, g = pool[Math.floor(Math.random() * pool.length)];
   if (g) { select(g, true); centre(g); }
 }
 function goBack() { const h = back.pop(); if (!h) return; const [g, id] = h; if (g !== S.sel) select(g, false); playSong(g, Math.max(0, (g.songs || []).findIndex(o => o.track_id === id)), true); centre(g); }
-function toggle() { const g = dockG(); if (!g) return surprise(); if (scanning && !isOn(g)) setScan(false); play(g); }
+function toggle() { const g = dockG(); if (!g) return surprise(); play(g); }
 $("random").onclick = surprise; $("prev").onclick = goBack; $("dPlay").onclick = toggle;
 $("dName").onclick = () => { const g = dockG(); if (g) { select(g, false); centre(g); } };
 
@@ -1245,7 +1232,7 @@ function select(g, autoplay) {
   if (g) {
     if (!wide() && filtersOpen()) setFilters(false);
     renderDetail(g); $("detail").scrollTop = 0;
-    if (autoplay) { if (scanning) setScan(false); if (isExplore() && S.artist && S.artist.set && S.artist.set.has(g.i)) playArtist(g, S.artist.n); else if (!isOn(g)) play(g); }
+    if (autoplay) { if (isExplore() && S.artist && S.artist.set && S.artist.set.has(g.i)) playArtist(g, S.artist.n); else if (!isOn(g)) play(g); }
   } else $("detail").replaceChildren();
   if (S.view === "list") renderList();
   if (S.view === "time") renderTimeline();
@@ -1265,7 +1252,7 @@ function renderDetail(g) {
   const pill = (txt, fn) => btn("", txt, fn);
   const close = el("button", { className: "btn icon bare close", ariaLabel: "Close" }, ic("x")); close.onclick = () => select(null);
   const star = el("button", { id: "gFav", className: "btn icon bare fav" }, ic("star")); star.onclick = () => favGenre(g);
-  const pb = el("button", { id: "playBtn", className: "go" }); pb.onclick = () => { if (scanning) setScan(false); play(g); };
+  const pb = el("button", { id: "playBtn", className: "go" }); pb.onclick = () => play(g);
   const near = btn("wide", "Show only genres like this", () => {
     for (const d of SOUND) S.range[d] = [Math.max(0, Math.floor(g[d] - stats[d].sd * .5)), Math.min(100, Math.ceil(g[d] + stats[d].sd * .5))];
     applyFilters(); fit();
@@ -1471,7 +1458,7 @@ function renderList(top) {
   const nums = slim ? numCols().filter(([c]) => c === S.sort).concat([numCols()[isExplore() || isWorld() ? 5 : 0]]).slice(0, 1) : numCols();
   for (let n = a; n < b; n++) {
     const g = results[n], p = el("button", { className: "play", ariaLabel: "Play " + g.genre }, ic(isOn(g) ? "pause" : "play")); p._g = g;
-    p.onclick = e => { e.stopPropagation(); if (scanning) setScan(false); if (S.sel !== g) select(g, false); play(g); };
+    p.onclick = e => { e.stopPropagation(); if (S.sel !== g) select(g, false); play(g); };
     const tags = t => el("span", { className: "tags", textContent: t.join(", "), title: t.join(", ") }), [kindOf, whereOf] = isWorld() && g.world ? [[g.kind], g.places] : [g.families, g.regions];
     const row = el("div", { className: "row body" + (g === S.sel ? " sel" : "") }, p, el("button", { className: "name", textContent: g.genre }),
       ...(slim ? [] : [tags(kindOf), tags(whereOf)]),
@@ -1659,7 +1646,7 @@ function setMode(m, animate) {
   syncPlay();
   if (animate) animateTo(); else { setPositions(); draw(); }
 }
-const toMode = m => { if (S.mode === m) return; if (scanning) setScan(false); setMode(m, true); };
+const toMode = m => { if (S.mode === m) return; setMode(m, true); };
 $("mode").onclick = () => toMode("weird"); $("mUnder").onclick = () => toMode("underground"); $("mWorld").onclick = () => toMode("world"); $("mExplore").onclick = () => toMode("explore");
 
 // ---------- underground mode: take out what was made to sell, let in what shows signs of being made for its own sake
@@ -1878,7 +1865,7 @@ function showHits() {
 }
 function hideHits() { hitTurn++; $("hits").hidden = true; }
 function pickArtist(a) { // shows only this artist's genres, and plays them
-  hideHits(); if (scanning) setScan(false);
+  hideHits();
   if (!isExplore()) setMode("explore", false);
   S.q = $("q").value = ""; for (const s of ["fam", "reg", "famX", "regX"]) S[s].clear(); S.range = {}; S.artist = a;
   applyFilters(); const g = G[[...a.set][0]];
@@ -1948,7 +1935,7 @@ const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
 });
-window.EN_MUSIC = { pause: () => { if (playing && !isPaused()) pauseAll(); syncPlay(); } };
+window.EN_MUSIC = { pause: () => { if (playing) pauseAll(); syncPlay(); } }; // also a song still starting, which would otherwise begin over the realm's sound
 function toRealm(k, p) {
   if (k === "music") {
     if (!document.body.dataset.realm) return;
@@ -2005,7 +1992,7 @@ function showTree(g) {
   }, () => {});
 }
 let story = null; // going down the artist list, one song each: { g, list: [artist], at }
-function startStory(g, list, n) { story = { g, list, at: n }; if (S.sel !== g) select(g, false); if (scanning) setScan(false); playArtist(g, list[n]); if (S.sel === g) showSongs(g); }
+function startStory(g, list, n) { story = { g, list, at: n }; if (S.sel !== g) select(g, false); playArtist(g, list[n]); if (S.sel === g) showSongs(g); }
 function storyNext() { // a song ended: the next artist, if the list is still what is playing
   if (!story || playing !== story.g) { story = null; return false; }
   const g = story.g;

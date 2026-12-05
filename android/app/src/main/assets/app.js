@@ -359,7 +359,7 @@ let keep = store.get("en-keep", true), stay = false, auto = store.get("en-auto",
 let ctx = null; // playing down a list of songs (My songs, History): { name, list: [stored songs], at }
 let upcoming = null; // the song handed to the player to follow by itself: { g, n } or { item, at }
 const isPaused = () => full ? eng.paused() : !NP.on(), pos = () => full ? eng.pos() : NP.pos(), dur = () => (full ? eng.dur() : NP.dur()) || 0;
-const pauseAll = () => full ? eng.pause() : NP.pause();
+const pauseAll = () => { if (full) eng.pause(); else NP.pause(); if (YTP !== eng && !YTP.paused()) YTP.stop(); }; // a video that started late goes quiet too
 const wholeRelease = g => !!g.url && g.via !== "Apple preview", spId = id => /^[0-9A-Za-z]{22}$/.test(id || "");
 const srcOf = s => s.url || (s.preview ? PREVIEW + s.preview : s.spare || "");
 const canClip = s => !!(s.preview || s.url || s.spare);
@@ -413,11 +413,11 @@ function play(g, goingBack) { // the genre's current song: start it, or pause an
 }
 const remember = () => { back.push([playing, playing.track_id]); if (back.length > 200) back.shift(); };
 function playSong(g, n, goingBack) { if (playing && !goingBack) remember(); setSong(g, n); playing = g; start(g); renderNow(); }
-function goBack() { const h = back.pop(); if (!h) return toast("Nothing to go back to."); const [g, id] = h; ctx = null; loadSongs(g).then(() => playSong(g, Math.max(0, g.songs.findIndex(o => o.track_id === id)), true)); }
+function goBack() { const h = back.pop(); if (!h) return toast("Nothing to go back to."); const [g, id] = h, t = turn; ctx = null; loadSongs(g).then(() => t === turn && playSong(g, Math.max(0, g.songs.findIndex(o => o.track_id === id)), true)); }
 function toggle() {
   if (playing) return play(playing);
   const last = store.get("en-last"), g = last && bySlug.get(last.g);
-  if (g) { loadSongs(g).then(() => { const n = last.s ? adopt(g, songFrom(last.s)) : 0; ctx = null; playSong(g, n); }); return; }
+  if (g) { const t = turn; loadSongs(g).then(() => { if (t !== turn) return; const n = last.s ? adopt(g, songFrom(last.s)) : 0; ctx = null; playSong(g, n); }); return; }
   shuffle();
 }
 
@@ -617,7 +617,7 @@ function storyNext() {
 function startGenre(g) { // a genre from the start: its artist when an artist is picked, else its own song
   ctx = null; story = null;
   if (S.artist && S.artist.set.has(g.i)) return playArtist(g, S.artist.n);
-  if (playing !== g) { if (playing) remember(); playing = g; misses = 0; loadSongs(g).then(list => { if (playing !== g) return; const n = list.findIndex(s => s.track_id === g.track_id); setSong(g, Math.max(0, n)); start(g); renderNow(); }); renderNow(); return; }
+  if (playing !== g) { if (playing) remember(); playing = g; misses = 0; const t = ++turn; loadSongs(g).then(list => { if (playing !== g || t !== turn) return; const n = list.findIndex(s => s.track_id === g.track_id); setSong(g, Math.max(0, n)); start(g); renderNow(); }); renderNow(); return; }
   play(g);
 }
 let from = store.get("en-from", "all"); if (from === "mine") from = "mine"; else if (from !== "results") from = "all";
@@ -629,7 +629,7 @@ function shuffle() {
   if (!fresh.length) fresh = pool.length > 1 ? pool.filter(g => g !== playing) : pool;
   const g = fresh[Math.floor(Math.random() * fresh.length)];
   if (!g) return;
-  ctx = null; story = null; loadSongs(g).then(list => { const ok = list.map((s, n) => n).filter(n => !list[n].want && canHear(list[n])); const n = ok.length ? ok[Math.floor(Math.random() * ok.length)] : 0; if (playing) remember(); playing = g; misses = 0; setSong(g, n); start(g); renderNow(); });
+  const t = turn; ctx = null; story = null; loadSongs(g).then(list => { if (t !== turn) return; const ok = list.map((s, n) => n).filter(n => !list[n].want && canHear(list[n])); const n = ok.length ? ok[Math.floor(Math.random() * ok.length)] : 0; if (playing) remember(); playing = g; misses = 0; setSong(g, n); start(g); renderNow(); });
 }
 function setFrom(v) { from = v; store.set("en-from", v); renderNow(); }
 const songOf = g => ({ t: g.track, a: g.artist, p: g.preview || "", u: g.url || "", i: g.track_id || "", g: g.slug, v: g.via || "" });
@@ -638,15 +638,15 @@ const songKey = s => s.i || s.p || s.u;
 function playList(name, list, at) { // My songs or History: plays down the list
   if (!list.length) return;
   const item = list[at], g = bySlug.get(item.g); if (!g) return toast("That genre isn't here any more.");
-  story = null;
-  loadSongs(g).then(() => { const n = adopt(g, songFrom(item)); playSong(g, n); ctx = { name, list, at }; queueNext(); renderNow(); });
+  story = null; const t = turn;
+  loadSongs(g).then(() => { if (t !== turn) return; const n = adopt(g, songFrom(item)); playSong(g, n); ctx = { name, list, at }; queueNext(); renderNow(); });
 }
 function listNext(isAuto) { if (!ctx) return; if (ctx.at + 1 >= ctx.list.length) { const name = ctx.name; ctx = null; toast(`That was the end of ${name}.`); return isAuto ? nextSong(true) : null; } playList(ctx.name, ctx.list, ctx.at + 1); }
 
 // ---- events from the phone's player (and the <audio> stand-in)
 window.fromNative = ev => {
   if (ev === "shown" || ev === "hidden") return visibility(ev === "shown");
-  if (full) { if (ev === "next") next(); if (ev === "prev") goBack(); return; } // another player has it
+  if (full) { if (ev === "playing") { NP.stop(); nativeOn = false; } if (ev === "next") next(); if (ev === "prev") goBack(); return; } // another player has it (and a preview that got going late stops)
   if (ev === "advanced") return advanced();
   if (ev === "stuck") { toast("Can't reach the songs. Check the internet connection."); return renderNow(); }
   if (ev === "ended") return ended();
@@ -663,7 +663,7 @@ function visibility(on) { // YouTube's player plays only while it can be seen
   if (on) renderNow();
 }
 document.addEventListener("visibilitychange", () => { if (!NATIVE) visibility(!document.hidden); });
-YTP.onchange = () => { if (!full || eng !== YTP) return; if (!YTP.paused() && YTP.begun()) began(); renderNow(); };
+YTP.onchange = () => { if (!full || eng !== YTP) { if (!YTP.paused()) YTP.stop(); return; } /* a video told to stop that started anyway */ if (!YTP.paused() && YTP.begun()) began(); renderNow(); };
 YTP.onended = () => { if (full && eng === YTP) ended(); };
 YTP.onfail = () => { if (full && eng === YTP && playing) { if (playing.yt) { toast("That video won't play here."); return missed(playing, playing.track_id); } toast("That video won't play here. Playing the preview."); clip(playing); } };
 YTP.onswitch = () => { renderSettings(); if (playing && full) { const was = !isPaused(); pauseAll(); full = false; if (was) start(playing); } renderNow(); };
@@ -792,14 +792,17 @@ function artistSheet(g, artist) {
     box.append(el("p", { className: "quiet", textContent: "Finding their songs…" }));
     artistSongs(g, artist).then(list => {
       if (!box.isConnected) return;
-      const ul = el("ul", { className: "list" });
+      const ul = el("ul", { className: "list" }), at = list.findIndex(x => playing === g && sameSong(x, g)), first = Math.max(8, at + 1);
+      let shown = first;
+      const foot = el("div", { className: "foot" }), grow = () => { ul.querySelectorAll("li").forEach((li, i) => { li.hidden = i >= shown; }); const left = list.length - Math.min(shown, list.length);
+        foot.replaceChildren(...(left > 0 ? [btn("link", `Show ${Math.min(10, left)} more`, () => { shown += 10; grow(); })] : []), ...(shown > first && list.length > first ? [btn("link", "Show fewer", () => { shown = first; grow(); box.scrollIntoView({ block: "start" }); })] : [])); };
       for (const x of list) {
         const on = playing === g && sameSong(x, g), li = el("li", { className: on ? "on" : "" });
         const b = el("button", { className: "main" }, el("i", { className: "pi" }, ic(on && !isPaused() ? "pause" : "play")), el("span", {}, el("b", { textContent: x.track }), el("small", { textContent: [x.album || (Apple.norm(x.artist) !== Apple.norm(artist) ? "with " + x.artist : ""), x.via].filter(Boolean).join(" · ") || artist })));
         b.disabled = !canHear(x); b.onclick = () => { if (on) play(g); else playBy(g, x); refill(); };
         li.append(b); ul.append(li);
       }
-      box.replaceChildren(el("h3", { textContent: plural(list.length, "song") }), ul);
+      box.replaceChildren(el("h3", { textContent: plural(list.length, "song") }), ul, foot); grow();
     }, () => { if (box.isConnected) box.replaceChildren(el("p", { className: "quiet", textContent: "Couldn't reach the song search." })); });
     loadArtists().then(() => {
       const a = findArtist(artist), list = a ? [...a.set].filter(i => i !== g.i).map(i => G[i]) : [];
@@ -948,7 +951,7 @@ function fillFilters(body) {
 }
 
 // ---------- a genre's page: Listen, Story and Similar
-let pageStack = [], pageTab = store.get("en-tab", "listen"), allArtists = false, artistSort = store.get("en-asort", "known"), freeOpen = false;
+let pageStack = [], pageTab = store.get("en-tab", "listen"), artistN = 0, artistFor = null, artistSort = store.get("en-asort", "known"), freeOpen = false;
 function openPage(g) { if (pageStack[pageStack.length - 1] !== g) pageStack.push(g); $("page").hidden = false; $("page").scrollTop = 0; renderPage(true); renderNow(); }
 function closePage(all) { if (all) pageStack = []; else pageStack.pop(); if (!pageStack.length) { $("page").hidden = true; $("page").replaceChildren(); } else renderPage(true); renderNow(); }
 const goTo = o => openPage(o);
@@ -991,7 +994,8 @@ function artistRows(g) {
 function artistList(g, box) {
   const rows = artistRows(g), dated = rows.filter(r => r.year).length, old = artistSort === "old" && dated >= 3, cur = playing === g ? Apple.norm(artistOf(g)) : "";
   if (old) rows.sort((x, y) => (x.year || 1e4) - (y.year || 1e4));
-  const at = rows.findIndex(r => Apple.norm(r.a) === cur), some = allArtists ? rows : rows.slice(0, Math.max(12, at + 1));
+  if (artistFor !== g) { artistFor = g; artistN = 0; } // another genre starts short again
+  const at = rows.findIndex(r => Apple.norm(r.a) === cur), first = Math.max(12, at + 1), some = rows.slice(0, Math.max(first, artistN)), left = rows.length - some.length;
   box.append(el("div", { className: "foot" }, el("h3", { textContent: `Artists (${rows.length})` }), dated >= 3 ? seg([["known", "Best known"], ["old", "Oldest"]], artistSort, v => { artistSort = v; store.set("en-asort", v); renderPage(); }) : null));
   const mine = !!story && story.g === g;
   if (rows.length > 1) box.append(btn("btn wide", mine ? "Stop going down the list" : old ? "Play its history, oldest first" : "Play one song by each", () => { if (mine) { story = null; renderPage(); } else startStory(g, rows.map(r => r.a)); }, mine ? "x" : old ? "clock" : "play"));
@@ -1005,7 +1009,7 @@ function artistList(g, box) {
     li.append(b, more); ul.append(li);
   }
   box.append(ul);
-  if (rows.length > some.length || allArtists) box.append(btn("link", allArtists ? "Show fewer" : `Show all ${rows.length}`, () => { allArtists = !allArtists; renderPage(); }));
+  if (left > 0 || some.length > first) box.append(el("div", { className: "foot" }, ...(left > 0 ? [btn("link", `Show ${Math.min(12, left)} more`, () => { artistN = some.length + 12; renderPage(); })] : []), ...(some.length > first ? [btn("link", "Show fewer", () => { artistN = 0; renderPage(); })] : [])));
   if (old) box.append(el("p", { className: "note", textContent: "Start years of key artists, from Wikidata. A song can be from later in their career." }));
 }
 function fillFree(g, box) {
