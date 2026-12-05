@@ -14,7 +14,8 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) site-check/1.0", 
 SKIP = re.compile(r"\blive\b|en vivo|ao vivo|concert|remix|\bmix\b|\bedit\b|cover|karaoke|interview|full album|album stream|"
                   r"documentary|trailer|teaser|snippet|reaction|lesson|tutorial|playthrough|sped up|slowed|nightcore|8d audio|"
                   r"instrumental|acapella|a cappella|backing track|lyric video|\blyrics\b|behind the scenes|making of|"
-                  r"podcast|episode|\bep\.? ?\d|session|rehearsal|unboxing|\bvlog\b", re.I)
+                  r"podcast|episode|\bep\.? ?\d|session|rehearsal|unboxing|\bvlog\b|tribute|in the style of|speech|discurso|"
+                  r"^\d{1,2} de \w+ de \d{4}$|^\d{4}[-./]\d{1,2}[-./]\d{1,2}", re.I)
 n = lambda s: re.sub(r"[\W_]+", "", s.casefold())
 
 
@@ -62,6 +63,7 @@ def title_of(t, artist, topic):
     if topic:
         return t.strip()
     t = re.sub(r"\s*[(\[【][^)\]】]*(?:official|video|audio|hd|4k|mv|visuali[sz]er|remaster)[^)\]】]*[)\]】]", "", t, flags=re.I)
+    t = re.sub(r"\s+[-–—|]\s+(?:official|video|audio|lyric|clip|hd\b|4k\b|mv\b|videoclip).*$", "", t, flags=re.I)
     parts = re.split(r"\s+[-–—|]\s+", t, maxsplit=1)
     if len(parts) == 2 and n(artist) in n(parts[0]):
         t = parts[1]
