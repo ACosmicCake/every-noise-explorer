@@ -1865,6 +1865,8 @@ function pickArtist(a) { // shows only this artist's genres, and plays them
   applyFilters(); const g = G[[...a.set][0]];
   select(g, false); fit(); playArtist(g, a.n);
 }
+const autofilled = el => { try { return el.matches(":autofill"); } catch { try { return el.matches(":-webkit-autofill"); } catch { return false; } } };
+$("q").addEventListener("input", e => { if (autofilled(e.target)) { e.stopImmediatePropagation(); e.target.value = S.q; } });
 $("q").addEventListener("input", showHits); $("q").addEventListener("focus", showHits);
 $("q").addEventListener("keydown", e => { if (e.key === "ArrowDown" && !$("hits").hidden) { e.preventDefault(); $("hits").querySelector("button").focus(); } });
 $("hits").addEventListener("keydown", e => {

@@ -437,7 +437,7 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
 #ytBody { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 4px; }
 #ytBody:empty { display: none; }
 #ytBody .ytRow { display: flex; gap: 8px; margin: 12px 0 4px; }
-#ytBody .ytKey { flex: 1; min-width: 0; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; background: none; color: var(--ink); font: inherit; }
+#ytBody .ytKey { -webkit-text-security: disc; flex: 1; min-width: 0; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; background: none; color: var(--ink); font: inherit; }
 #ytBody code { font-size: 13px; overflow-wrap: anywhere; }
 /* YouTube's player, shown whole while it plays, as YouTube's rules ask (at least 200 x 200) */
 #ytCard { position: fixed; z-index: 8; right: var(--gap); bottom: calc(var(--dock) + var(--gap) * 2); width: min(380px, calc(100vw - var(--gap) * 2)); overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 10px 30px rgb(0 0 0 / .35); }

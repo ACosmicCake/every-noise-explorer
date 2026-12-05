@@ -134,7 +134,7 @@ function render() {
       el("div", { className: "pair" }, off), forget);
     return;
   }
-  const input = el("input", { type: "password", placeholder: "Paste your YouTube API key", autocomplete: "off", spellcheck: false, className: "ytKey" });
+  const input = el("input", { type: "text", name: "yt-api-key", placeholder: "Paste your YouTube API key", autocomplete: "off", spellcheck: false, className: "ytKey" });
   const save = el("button", { className: "primary", textContent: "Use YouTube" }), msg = el("p", { className: "err", hidden: true });
   save.onclick = () => {
     const v = input.value.trim();
