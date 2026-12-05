@@ -201,14 +201,25 @@ details[open] > summary::after { content: "−"; }
 
 /* ---------- mini player, nav, sheet, toast */
 #mini { position: absolute; left: 6px; right: 6px; bottom: calc(var(--nav) + 4px); height: 40px; z-index: 4; display: flex; align-items: center; border-radius: 12px; background: var(--panel2); overflow: hidden; }
-/* the YouTube video rides along into the small player: as wide as the screen, 16:9, at most 200 px tall */
-body.mini.minivid { --vidH: min(200px, calc((100vw - 20px) * 9 / 16)); --mini: calc(var(--vidH) + 52px); }
+#mini { border-radius: 14px; box-shadow: 0 8px 24px rgb(0 0 0 / .5), inset 0 0 0 1px rgb(255 255 255 / .05); }
+#miniBar { position: absolute; left: 0; bottom: 0; height: 2px; width: var(--p, 0%); background: var(--accent); transition: width .5s linear; pointer-events: none; }
+.miniBtn[hidden] { display: none; }
+/* the YouTube video rides along into the small player: edge to edge on top, 16:9, at most 200 px tall; it can be folded away */
+body.mini.minivid { --vidH: min(200px, calc((100vw - 12px) * 9 / 16)); --mini: calc(var(--vidH) + 50px); }
+body.mini.minivid.minifold { --mini: 50px; }
 #miniVid { display: none; }
-#mini.vid { height: calc(var(--vidH) + 46px); flex-wrap: wrap; align-content: flex-start; }
-#mini.vid #miniVid { display: block; flex: 0 0 100%; height: calc(var(--vidH) + 4px); padding: 4px 4px 0; }
-#miniVid #ytCard { height: var(--vidH); min-height: 0; border-radius: 10px; }
+#mini.vid { height: calc(var(--vidH) + 44px); flex-wrap: wrap; align-content: flex-start; transition: height .25s cubic-bezier(.2,.8,.2,1); }
+#mini.vid #miniVid { display: block; flex: 0 0 100%; height: var(--vidH); }
+#miniVid #ytCard { height: 100%; min-height: 0; border-radius: 0; }
 #miniVid #ytCard .yt, #miniVid #ytCard iframe { min-height: 0; }
-#mini.vid .miniOpen, #mini.vid .miniBtn { height: 42px; }
+#mini.vid .miniOpen, #mini.vid .miniBtn { height: 44px; }
+#mini.vid .miniBtn { width: 34px; }
+#mini.vid:not(.folded) .miniOpen i { display: none; }
+#mini.vid:not(.folded) .miniOpen { padding-left: 12px; }
+#mini.vid.folded { height: 44px; }
+#mini.vid.folded #miniVid { display: none; }
+#miniFold .ic { transition: transform .25s; }
+#mini.folded #miniFold .ic { transform: rotate(180deg); }
 .miniOpen { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 4px 0 10px; }
 .miniOpen i { width: 10px; height: 10px; border-radius: 5px; flex: none; background: var(--accent); }
 .miniOpen span { min-width: 0; line-height: 1.15; }

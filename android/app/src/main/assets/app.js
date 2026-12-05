@@ -732,16 +732,20 @@ function renderNow() {
     if (inMini && card.parentNode !== box) box.moveBefore(card, null);
     else if (!inMini && card.parentNode === box) $("v-now").moveBefore(card, $("ytLine"));
     $("mini").classList.toggle("vid", inMini); document.body.classList.toggle("minivid", inMini);
+    const fold = inMini && store.get("miniFold", false);
+    $("miniFold").hidden = !inMini; $("miniFold").setAttribute("aria-label", fold ? "Show the video" : "Fold the video away");
+    $("mini").classList.toggle("folded", fold); document.body.classList.toggle("minifold", fold);
   }
   if (g) { $("miniTitle").textContent = g.track || g.genre; $("miniSub").textContent = `${g.artist} · ${g.genre}`; $("miniDot").style.background = g.color; }
   tick();
 }
 function tick() {
   const d = playing ? dur() : 0, p = playing ? pos() : 0;
-  if (!seeking) { const v = d ? Math.min(1000, p / d * 1000) : 0; $("seek").value = v; $("seek").style.setProperty("--p", v / 10 + "%"); $("tPos").textContent = mmss(p); }
+  if (!seeking) { const v = d ? Math.min(1000, p / d * 1000) : 0; $("seek").value = v; $("seek").style.setProperty("--p", v / 10 + "%"); $("miniBar").style.setProperty("--p", v / 10 + "%"); $("tPos").textContent = mmss(p); }
   $("tDur").textContent = mmss(d);
 }
-setInterval(() => { if (!document.hidden && view === "now" && $("page").hidden) tick(); }, 500);
+setInterval(() => { if (!document.hidden && ((view === "now" && $("page").hidden) || !$("mini").hidden)) tick(); }, 500);
+$("miniFold").onclick = () => { store.set("miniFold", !store.get("miniFold", false)); renderNow(); };
 let seeking = false;
 $("seek").oninput = e => { seeking = true; const d = dur(); $("seek").style.setProperty("--p", e.target.value / 10 + "%"); $("tPos").textContent = mmss(e.target.value / 1000 * d); };
 $("seek").onchange = e => { const d = dur(); if (playing && d) (full ? eng : NP).seek(e.target.value / 1000 * d); seeking = false; };
