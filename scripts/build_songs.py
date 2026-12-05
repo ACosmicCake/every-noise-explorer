@@ -170,6 +170,10 @@ def main():
     if full_drop.exists():
         gone = json.loads(full_drop.read_text(encoding="utf-8"))
         full = {k: v for k, v in full.items() if v not in gone}
+    full_seen = WORK / "full_audit.json"  # and only videos the audit has looked at: fetch_full.py keeps finding more
+    if full_seen.exists():
+        seen = json.loads(full_seen.read_text(encoding="utf-8"))
+        full = {k: v for k, v in full.items() if not v or v in seen}
     yt_check = WORK / "youtube_check.json"  # scripts/check_youtube.py: videos by another act of the same name are left out
     if yt_check.exists():
         dropped = {k for k, v in json.loads(yt_check.read_text(encoding="utf-8")).items() if v[0] == "drop"}
