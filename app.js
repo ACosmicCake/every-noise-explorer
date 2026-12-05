@@ -264,7 +264,7 @@ let W = 0, H = 0, k = 1, tx = 0, ty = 0, hover = null, posX = new Float32Array(N
 const PAD = { l: 44, r: 90, t: 130, b: 150 };
 const wide = () => innerWidth > 900;
 const filtersOpen = () => document.body.dataset.filters === "open";
-const cardH = () => document.body.hasAttribute("data-card") ? wide() ? 14 : 84 : 0; // how much taller the player is with Spotify's card in it
+const cardH = () => document.body.hasAttribute("data-yt") ? wide() ? 140 : 228 : document.body.hasAttribute("data-card") ? wide() ? 14 : 84 : 0; // how much taller the player is with Spotify's card in it
 function padTarget() {
   const big = wide(), side = $("filters").offsetWidth;
   const l = big && filtersOpen() ? side + 72 : big ? 64 : 34, shift = big && !$("detail").hidden && innerWidth - l - 484 > 420;
@@ -991,6 +991,10 @@ SP.onswitch = YTP.onswitch = () => { // Spotify or YouTube turned on or off: the
   const was = !isPaused(); pauseAll(); YTP.stop(); full = false;
   if (was) start(g); else playing = null; syncPlay(); if (S.sel) showSongs(S.sel);
 };
+new MutationObserver(() => { // YouTube's player shows in the bar, which grows to hold it
+  const on = !$("ytCard").hidden; if (on === document.body.hasAttribute("data-yt")) return;
+  document.body.toggleAttribute("data-yt", on); sizeWave(); layout(true);
+}).observe($("ytCard"), { attributes: true, attributeFilter: ["hidden"] });
 $("ytToPreview").onclick = () => { const g = playing; if (g) { clip(g); syncPlay(); } };
 $("spBtn").addEventListener("click", () => YTP.render()); // fresh counts each time the dialog opens
 function setKeep(v) {
@@ -1902,7 +1906,6 @@ $("toggleFilters").onclick = () => setFilters(!filtersOpen());
 $("fClose").onclick = () => { setFilters(false); $("toggleFilters").focus(); };
 $("aboutBtn").onclick = () => $("aboutDialog").showModal(); $("abClose").onclick = () => $("aboutDialog").close();
 for (const id of ["aboutDialog", "spDialog", "favDialog", "histDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
-petals($("logo"), [92, 62, 100, 74, 86], ["#f0532d", "#e8a20c", "#3f9b1f", "#2f7de0", "#a24fd0"]);
 // ---- menus: what the map shows, the top-right menu, and the player's other ways to play
 const MENUS = [["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"], ["dMore", "dockMenu"]];
 const menuOpen = () => MENUS.some(([, m]) => !$(m).hidden);
