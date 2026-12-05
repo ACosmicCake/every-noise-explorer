@@ -109,7 +109,9 @@ Spotify ends links after 6 months, then you link again. Up to 5 people can use y
 
 When Spotify can't play a whole song here (not set up, only giving previews because you aren't logged in, or the song isn't on Spotify), the page can play it from YouTube instead, in YouTube's own embedded player. The order is: Spotify, then YouTube, then the 30-second preview. Free releases from the Internet Archive always play whole as they are.
 
-Finding a song's video needs a YouTube Data API key, which is free:
+**Songs from Apple play whole without a key.** About 9,000 songs that aren't on Spotify play as Apple's 30-second previews. For these, `scripts/fetch_full.py` found the whole song on YouTube ahead of time: from the artist's "Topic" or own channel, or an upload naming the artist that is on a label's channel or says it is the official one; with every word of the title, no live, cover, remix or other stand-in version, and a length within 6 % (at least 8 seconds) of the length Apple gives. Such a song plays whole in YouTube's player for everyone; **Play the preview instead** goes back to Apple's preview, which also plays if the video won't. Whole songs from Apple itself would need Apple Music: a paid Apple developer account to give the page a key, and a subscription for each listener.
+
+For other songs, finding the video needs a YouTube Data API key, which is free:
 
 1. In [Google Cloud](https://console.cloud.google.com/projectcreate), make a project.
 2. Turn on the [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com) for it.
