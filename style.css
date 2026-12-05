@@ -73,8 +73,6 @@ button:disabled { opacity: .38; cursor: default; }
 .pop button[aria-pressed=true] .ic { color: var(--accent); }
 #modeMenu button { display: grid; gap: 1px; } #modeMenu strong { font-weight: 600; } #modeMenu span { font-size: 13px; color: var(--ink2); }
 #modeBtn { gap: 6px; padding: 0 12px 0 16px; font-weight: 600; } #modeBtn .chev { width: 18px; height: 18px; transition: transform .15s; } #modeBtn[aria-expanded=true] .chev { transform: rotate(180deg); }
-#dockMenu { position: fixed; top: auto; left: auto; right: var(--gap); bottom: calc(var(--dock) + var(--gap) * 2); z-index: 9; }
-#dockMenu #scan kbd { display: none; }
 @keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
 
 /* ground */
@@ -351,7 +349,7 @@ body[data-card] { --dock: 98px; }
 body[data-card] #spCard { display: block; }
 body[data-card] :is(.wave, .vol, #dSave, #dTrack) { display: none; }
 body[data-card] #dock { grid-template-columns: minmax(130px, .8fr) auto minmax(300px, 1.7fr) auto; }
-#keep .lbl, #scan .lbl { white-space: nowrap; }
+#dock :is(#keep, #scan)[aria-pressed=true] { background: color-mix(in oklab, var(--accent) 20%, transparent); color: var(--accent); border-color: transparent; }
 
 
 /* list */
@@ -507,6 +505,7 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
 }
 @media (max-width: 560px) {
   #prev, #dSave, #random, .now .petal { display: none; } .now { padding-left: 14px; }
+  #dock .ctl .btn.icon, #dock .side .btn.icon { width: 36px; } #dock .ctl, #dock .side { gap: 0; } #dock .go { width: 46px; height: 46px; }
   .seg button { padding: 0 9px; } .seg.icons button { padding: 0 6px; } .brand { display: none; }
   #topbar { gap: 6px; } #logo { width: 32px; height: 32px; }
   #modeWrap { order: -2; }

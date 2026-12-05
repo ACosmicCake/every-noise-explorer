@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="connect-src https://accounts.spotify.com https://api.spotify.com https://archive.org https://itunes.apple.com https://labs.api.listenbrainz.org https://www.googleapis.com; media-src https://p.scdn.co https://archive.org https://*.archive.org https://audio-ssl.itunes.apple.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20261205f">
+<link rel="stylesheet" href="style.css?v=20261205g">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -202,25 +202,20 @@
     <button id="dPlay" class="go" aria-label="Play" title="Play or pause (Space)"><svg class="ic"><use id="dPlayIc" href="#i-play"/></svg></button>
     <button id="skip" class="btn icon bare" aria-label="Next song in this genre" title="Next song in this genre (J)" disabled><svg class="ic"><use href="#i-skip"/></svg></button>
     <button id="dBy" class="btn icon bare" aria-label="Another song by this artist" title="Another song by this artist (A)" disabled><svg class="ic"><use href="#i-byartist"/></svg></button>
+    <button id="any" class="btn icon bare" aria-label="A song from any genre" title="A song from any genre (X)"><svg class="ic"><use href="#i-dice"/></svg></button>
     <button id="random" class="btn icon bare" aria-label="Surprise me" title="Random genre from the current results (N)"><svg class="ic"><use id="nextIc" href="#i-next"/></svg></button>
   </div>
   <div class="wave"><canvas id="wave" aria-hidden="true"></canvas><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><span id="time"></span></div>
   <p id="ytNote">Playing from YouTube. <button id="ytToPreview" class="link">Play the preview instead</button></p>
   <div id="spCard"></div>
   <div class="side">
+    <button id="keep" class="btn icon bare" aria-pressed="true" aria-label="Keep playing" title="More songs will follow (R)"><svg class="ic"><use href="#i-loop"/></svg></button>
+    <button id="scan" class="btn icon bare" aria-pressed="false" aria-label="Scan: one song from each result" title="Play one song from each of the current results, in order"><svg class="ic"><use href="#i-scan"/></svg></button>
     <button id="ytFold" class="btn icon bare" aria-label="Fold the video away" title="Fold the video away" hidden><svg class="ic"><use href="#i-chev"/></svg></button>
     <button id="dSave" class="btn icon bare" aria-label="Save to Spotify" title="Save to Spotify (S)" aria-pressed="false"><svg class="ic"><use href="#i-heart"/></svg></button>
-    <button id="dMore" class="btn icon bare" aria-expanded="false" aria-controls="dockMenu" aria-label="More ways to play" title="More ways to play"><svg class="ic"><use href="#i-more"/></svg></button>
     <label class="vol" title="Volume"><svg class="ic"><use href="#i-vol"/></svg><input type="range" id="vol" min="0" max="100" aria-label="Volume"></label>
   </div>
 </section>
-
-<div id="dockMenu" class="panel pop" hidden>
-  <button id="byNext" disabled><svg class="ic"><use href="#i-byartist"/></svg><span class="lbl">Another song by this artist</span><kbd>A</kbd></button>
-  <button id="any"><svg class="ic"><use href="#i-dice"/></svg><span class="lbl">A song from any genre</span><kbd>X</kbd></button>
-  <button id="keep" aria-pressed="true"><svg class="ic"><use href="#i-loop"/></svg><span class="lbl">Keep playing</span><kbd>R</kbd></button>
-  <button id="scan" title="Play one song from each of the current results, in order" aria-pressed="false"><svg class="ic"><use href="#i-scan"/></svg><span class="lbl">Scan</span><kbd>one each</kbd></button>
-</div>
 
 <dialog id="spDialog" aria-labelledby="spTitle">
   <div class="ttl"><h2 id="spTitle">Settings: whole songs</h2><button id="spClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
@@ -246,7 +241,7 @@
   <p>A genre's panel has three tabs: Listen (its artists and songs), Story (where it came from and its family tree) and Similar (what sounds like it). Its artist list can play the genre's history in songs, one key artist after another in the order they started out. The last two view buttons show every genre on a timeline of when it began, and on a world map of where, which you can zoom to pick small countries.</p>
   <p>The star next to a genre's name keeps it in your favorites. Songs can be kept there too: songs that aren't on Spotify get a Save to my favorites button and links to look for them on YouTube and Spotify. With the Audio Grabber extension, a YouTube link finds and downloads the song to Music Library instead. Open favorites with Your favorites in the menu at the top right. Favorites stay in this browser.</p>
   <p>Listening history, in the same menu, lists every song you heard for at least 5 seconds, newest first, and the genres you hear most. Press a song to hear it again. It stays in this browser too.</p>
-  <p>The artist playing opens up in the artist list to show their other songs. Switch on Stay with this artist to keep hearing only them. The ⋯ button in the player has more ways to play: another song by this artist, a song from any genre, Keep playing and Scan.</p>
+  <p>The artist playing opens up in the artist list to show their other songs. Switch on Stay with this artist to keep hearing only them. The player's buttons also play another song by this artist, a song from any genre (the dice), Keep playing (the loop, lit while on) and Scan (one song from each result).</p>
   <p>In search, a space means and, <code>|</code> means or, <code>-word</code> excludes and <code>"word"</code> matches whole words. Hold Shift and drag on the map to filter by a rectangle. The address bar always holds your current view, so you can bookmark or share it.</p>
   <p>Whole songs: Spotify plays them if you link a Premium account or are logged in to Spotify in this browser. Otherwise, with a free YouTube key of your own, they play from YouTube in a small video window, and the preview is the last resort. Set both up under Settings in the menu at the top right.</p>
   <p>Spotify, in the menu at the top right, connects your account. Anyone can play through Spotify's own player with the login already in their browser, and save with its +. Linking your account instead gives this page its own player and save button. <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
@@ -265,6 +260,6 @@
 <script src="archive.js?v=20261205a"></script>
 <script src="apple.js?v=20261205a"></script>
 <script src="audio-grabber.js?v=20261205a"></script>
-<script src="app.js?v=20261205i"></script>
+<script src="app.js?v=20261205j"></script>
 </body>
 </html>

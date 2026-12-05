@@ -716,6 +716,7 @@ function whereText(g) {
 }
 function renderNow() {
   const g = playing, on = !!g && !isPaused(), yt = full && eng === YTP && !!g;
+  $("keepBtn").setAttribute("aria-pressed", !!keep); $("stayBtn").setAttribute("aria-pressed", !!stay);
   if (g) {
     PAL(g.color);
     $("gName").textContent = g.genre; $("sTitle").textContent = g.track || ""; $("sArtist").textContent = (g.of && Apple.norm(g.of) !== Apple.norm(g.artist) ? `${g.artist} (with ${g.of})` : g.artist) || "";
@@ -757,6 +758,8 @@ $("seek").oninput = e => { seeking = true; const d = dur(); $("seek").style.setP
 $("seek").onchange = e => { const d = dur(); if (playing && d) (full ? eng : NP).seek(e.target.value / 1000 * d); seeking = false; };
 $("toggle").onclick = toggle; $("miniToggle").onclick = toggle; $("next").onclick = next; $("miniNext").onclick = next; $("prev").onclick = goBack;
 $("shuffle").onclick = shuffle; $("byNext").onclick = () => nextBy();
+// the ways to play, always on the Now screen: any song at all, Keep playing and Stay with the artist
+$("anyBtn").onclick = () => anySong(); $("keepBtn").onclick = () => setKeep(!keep); $("stayBtn").onclick = () => setStay(!stay);
 $("likeSong").onclick = () => playing && likeSong(songOf(playing)); $("likeGenre").onclick = () => playing && starGenre(playing);
 $("gName").onclick = $("fOpen").onclick = () => playing && openPage(playing);
 $("miniOpen").onclick = () => show("now");
@@ -767,10 +770,6 @@ $("nowMore").onclick = () => sheet("Playing", body => {
     opt("shuffle", "All genres", `${num(N)} genres`, () => { setFrom("all"); refill(); }, from === "all"),
     opt(MODES[S.mode][1], `The ${MODES[S.mode][0]} list`, `${num(results.length)} genres, as filtered in Explore`, () => { setFrom("results"); refill(); }, from === "results"),
     opt("star", "My genres", plural(favG.length, "starred genre"), () => { setFrom("mine"); refill(); }, from === "mine")));
-  out.push(el("h3", { textContent: "Ways to play" }), el("div", { className: "card" },
-    opt("dice", "Any song at all", "From any of the 6,291 genres", () => { closeSheet(); anySong(); }),
-    sw("Keep playing", "More songs follow when one ends", keep, v => { setKeep(v); refill(); }),
-    sw("Stay with the artist", g ? `Next plays more by ${artistOf(g)}` : "Next plays their other songs", stay, v => { setStay(v); refill(); })));
   if (g) {
     const spOk = spId(g.track_id), q = encodeURIComponent(`${g.artist} ${g.track}`), st = Sp.status();
     const list = [opt("search", "Find it on YouTube", "Opens YouTube's search", () => openOut("https://www.youtube.com/results?search_query=" + q))];

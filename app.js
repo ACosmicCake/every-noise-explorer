@@ -1012,10 +1012,10 @@ $("ytToPreview").onclick = () => { const g = playing; if (g) { clip(g); syncPlay
 $("spBtn").addEventListener("click", () => YTP.render()); // fresh counts each time the dialog opens
 function setKeep(v) {
   keep = v; try { localStorage.setItem("en-keep", v ? "1" : "0"); } catch {}
-  $("keep").setAttribute("aria-pressed", v); $("keep").title = v ? "More songs will follow (R)" : "Stops after this song (R)";
+  $("keep").setAttribute("aria-pressed", v); $("keep").title = v ? "Keep playing is on: more songs will follow (R)" : "Keep playing is off: stops after this song (R)";
 }
 $("keep").onclick = () => { setKeep(!keep); SpotifyLink.toast(keep ? auto && !isExplore() ? `Keeps playing, and moves on after ${autoN === 1 ? "1 song" : autoN + " songs"}.` : "Keeps playing songs from the same genre." : "Stops after each song."); };
-$("skip").onclick = () => nextSong(); $("byNext").onclick = () => nextBy(); $("dBy").onclick = () => nextBy(); setKeep(keep);
+$("skip").onclick = () => nextSong(); $("dBy").onclick = () => nextBy(); setKeep(keep);
 let beat = 0;
 function pulse() { // runs only while something is playing
   beat = 0;
@@ -1061,7 +1061,7 @@ function syncPlay() {
   $("ytCard").hidden = !(full && eng === YTP && playing); // YouTube's player is shown whenever it is the one in use
   $("ytToPreview").hidden = !!(playing && playing.yt); // a video picked by hand has no preview to fall back on
   setIc("dPlayIc", on ? "pause" : "play"); $("dPlay").setAttribute("aria-label", on ? "Pause" : "Play");
-  $("dName").disabled = !g; $("seek").disabled = $("skip").disabled = $("byNext").disabled = $("dBy").disabled = !g; { const t = g ? `Another song by ${artistOf(g)}` : "Another song by this artist"; $("dBy").setAttribute("aria-label", t); $("dBy").title = t + " (A)"; } $("byNext").querySelector(".lbl").textContent = g ? `Another song by ${artistOf(g)}` : "Another song by this artist"; $("prev").disabled = !back.length;
+  $("dName").disabled = !g; $("seek").disabled = $("skip").disabled = $("dBy").disabled = !g; { const t = g ? `Another song by ${artistOf(g)}` : "Another song by this artist"; $("dBy").setAttribute("aria-label", t); $("dBy").title = t + " (A)"; } $("prev").disabled = !back.length;
   $("dGenre").textContent = g ? g.genre : "Pick a dot, any dot";
   $("dTrack").textContent = g ? failed === g ? "This song can't be played" : failed === "blocked" && g === playing ? "Press play to start" : `${g.track}, ${g.artist}` : "or press play for a surprise";
   petals($("dPetal"), g ? SOUND.map(d => g[d]) : [70, 45, 85, 55, 65], g ? css3(readable(g.color)) : "var(--rest)");
@@ -1208,7 +1208,7 @@ function syncSave() {
 }
 SpotifyLink.onchange = () => { syncSave(); if (S.sel) { showSongs(S.sel); showFavBox(S.sel); } };
 $("dSave").onclick = () => { const g = dockG(); if (g) SpotifyLink.status(g).none ? favSong(g) : SpotifyLink.save(g); };
-function setScan(v) { scanning = v; $("scan").setAttribute("aria-pressed", v); $("scan").querySelector(".lbl").textContent = v ? "Stop scan" : "Scan"; }
+function setScan(v) { scanning = v; $("scan").setAttribute("aria-pressed", v); $("scan").title = v ? "Stop the scan" : "Play one song from each of the current results, in order"; $("scan").setAttribute("aria-label", v ? "Stop the scan" : "Scan: one song from each result"); }
 $("scan").onclick = () => {
   if (scanning) { setScan(false); pauseAll(); return; }
   scanList = results.slice(); scanAt = Math.max(0, S.sel ? scanList.indexOf(S.sel) : 0) - 1;
@@ -1920,8 +1920,8 @@ $("toggleFilters").onclick = () => setFilters(!filtersOpen());
 $("fClose").onclick = () => { setFilters(false); $("toggleFilters").focus(); };
 $("aboutBtn").onclick = () => $("aboutDialog").showModal(); $("abClose").onclick = () => $("aboutDialog").close();
 for (const id of ["aboutDialog", "spDialog", "favDialog", "histDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
-// ---- menus: what the map shows, the top-right menu, and the player's other ways to play
-const MENUS = [["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"], ["dMore", "dockMenu"]];
+// ---- menus: what the map shows and the top-right menu
+const MENUS = [["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"]];
 const menuOpen = () => MENUS.some(([, m]) => !$(m).hidden);
 function closeMenus(focusBack) {
   for (const [b, m] of MENUS) if (!$(m).hidden) { $(m).hidden = true; $(b).setAttribute("aria-expanded", "false"); if (focusBack) $(b).focus(); }
@@ -1938,7 +1938,7 @@ for (const [b, m] of MENUS) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); list[(i + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length].focus(); }
   });
 }
-document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.closest(".menu, .pop, #dMore")) closeMenus(); });
+document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.closest(".menu, .pop")) closeMenus(); });
 document.addEventListener("keydown", e => {
   if (document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";

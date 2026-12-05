@@ -59,6 +59,9 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .big.ghost { background: var(--panel2); color: var(--ink); }
 .round { width: 42px; height: 42px; border-radius: 21px; display: grid; place-items: center; background: var(--panel2); flex: none; }
 .round[aria-pressed=true] { color: var(--accent); }
+.ways { display: flex; gap: 6px; flex: none; }
+.ways button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; padding: 5px 4px; border-radius: 14px; background: var(--panel2); color: var(--ink2); font-size: 12px; font-weight: 600; line-height: 1.15; text-align: center; }
+.ways button[aria-pressed=true] { color: var(--accent); background: color-mix(in oklab, var(--accent) 18%, var(--panel2)); }
 
 /* ---------- explore */
 .bar { display: flex; align-items: center; gap: 4px; flex: none; min-height: 36px; }
