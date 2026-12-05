@@ -253,7 +253,7 @@ def main():
             if v:
                 r[0], r[1], r[3] = "", "yt:" + v[0], v[1]
                 by_video += 1
-            elif len(r) > 4 and not r[1] and not r[3] and yt_auto.get(f"{g['genre']}|{r[2]}"):
+            elif len(r) > 4 and not r[1] and not r[3] and yt_auto.get(f"{g['genre']}|{r[2]}") and anorm(r[2]) != anorm(g.get("artist") or ""):  # the genre's own example song is theirs already
                 v = yt_auto[f"{g['genre']}|{r[2]}"]
                 r[0], r[1], r[3] = "", "yt:" + v[0], v[1]
                 by_auto += 1

@@ -539,7 +539,7 @@ const spotifyFirst = list => SPP.on() ? [...list.filter(x => !x.url), ...list.fi
 function artistSongs(g, artist) { // a list that keeps its order: the genre's own songs by them, then what the searches find
   const key = byKey(artist), me = Apple.norm(artist); g.by ||= new Map();
   if (!g.by.has(key)) {
-    const here = ({ track, artist, track_id, preview, url, page, via, spare, album }) => ({ track, artist, track_id, preview: preview || "", url: url || "", page: page || "", via: via || "", spare: spare || "", album: album || "" });
+    const here = ({ track, artist, track_id, preview, url, page, via, spare, album, yt }) => ({ track, artist, track_id, preview: preview || "", url: url || "", page: page || "", via: via || "", spare: spare || "", album: album || "", yt: yt || "" });
     const p = (async () => {
       await loadSongs(g);
       const own = [g, ...(g.songs || [])].filter(x => !x.want && x.artist && (Apple.norm(x.artist) === me || Apple.norm(x.of || "") === me)).map(here);

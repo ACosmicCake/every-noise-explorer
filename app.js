@@ -791,7 +791,7 @@ const after = (list, at) => list.slice(at + 1).concat(list.slice(0, Math.max(0, 
 function artistSongs(g, artist) { // a list that keeps its order: the genre's own songs by them, then what the searches find
   const key = byKey(artist), me = Apple.norm(artist); g.by = g.by || new Map();
   if (!g.by.has(key)) {
-    const here = ({ track, artist, track_id, preview, url, page, via, spare }) => ({ track, artist, track_id, preview: preview || "", url: url || "", page: page || "", via: via || "", spare: spare || "" });
+    const here = ({ track, artist, track_id, preview, url, page, via, spare, yt }) => ({ track, artist, track_id, preview: preview || "", url: url || "", page: page || "", via: via || "", spare: spare || "", yt: yt || "" }); // yt: a video picked for this genre plays like any song
     const p = (async () => {
       await loadSongs(g);
       const own = [g, ...(g.songs || [])].filter(x => !x.want && x.artist && (Apple.norm(x.artist) === me || Apple.norm(x.of || "") === me)).map(here);
@@ -1829,7 +1829,7 @@ const similarIn = (g, pool) => { let best = null, bd = Infinity; for (const o of
 // ---------- artists: every artist in the data and the genres they are in (data/artists.js, fetched when first needed)
 let artistsAsked = null, AL = [], AM = new Map();
 const fold = s => { s = s.toLowerCase(); return /^[ -~]*$/.test(s) ? s : s.normalize("NFKD").replace(/\p{M}/gu, ""); };
-const DATA_V = "20261205d";
+const DATA_V = "20261205e";
 const loadArtists = () => artistsAsked = artistsAsked || new Promise((ok, no) => {
   const s = el("script", { src: "data/artists.js?v=" + DATA_V });
   s.onload = () => { // 118,000 lines: read a slice at a time, so the page never stops to do it
