@@ -201,6 +201,14 @@ details[open] > summary::after { content: "−"; }
 
 /* ---------- mini player, nav, sheet, toast */
 #mini { position: absolute; left: 6px; right: 6px; bottom: calc(var(--nav) + 4px); height: 40px; z-index: 4; display: flex; align-items: center; border-radius: 12px; background: var(--panel2); overflow: hidden; }
+/* the YouTube video rides along into the small player: as wide as the screen, 16:9, at most 200 px tall */
+body.mini.minivid { --vidH: min(200px, calc((100vw - 20px) * 9 / 16)); --mini: calc(var(--vidH) + 52px); }
+#miniVid { display: none; }
+#mini.vid { height: calc(var(--vidH) + 46px); flex-wrap: wrap; align-content: flex-start; }
+#mini.vid #miniVid { display: block; flex: 0 0 100%; height: calc(var(--vidH) + 4px); padding: 4px 4px 0; }
+#miniVid #ytCard { height: var(--vidH); min-height: 0; border-radius: 10px; }
+#miniVid #ytCard .yt, #miniVid #ytCard iframe { min-height: 0; }
+#mini.vid .miniOpen, #mini.vid .miniBtn { height: 42px; }
 .miniOpen { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 4px 0 10px; }
 .miniOpen i { width: 10px; height: 10px; border-radius: 5px; flex: none; background: var(--accent); }
 .miniOpen span { min-width: 0; line-height: 1.15; }

@@ -727,6 +727,12 @@ function renderNow() {
   // the small player under the other screens
   const mini = !!g && (view !== "now" || !$("page").hidden);
   $("mini").hidden = !mini; document.body.classList.toggle("mini", mini);
+  { // YouTube's video moves into the small player and back, still playing (moveBefore keeps it running)
+    const card = $("ytCard"), box = $("miniVid"), inMini = mini && yt && !card.hidden && !!box.moveBefore;
+    if (inMini && card.parentNode !== box) box.moveBefore(card, null);
+    else if (!inMini && card.parentNode === box) $("v-now").moveBefore(card, $("ytLine"));
+    $("mini").classList.toggle("vid", inMini); document.body.classList.toggle("minivid", inMini);
+  }
   if (g) { $("miniTitle").textContent = g.track || g.genre; $("miniSub").textContent = `${g.artist} · ${g.genre}`; $("miniDot").style.background = g.color; }
   tick();
 }
