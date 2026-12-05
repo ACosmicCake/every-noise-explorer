@@ -1,0 +1,413 @@
+"use strict";
+/* Realms: every kind of sound other than music. app.js loads this file the first time a realm is opened, so the
+   music map's first load stays as it was. Each realm has a map of nodes (data/realms/<realm>/nodes.js, read when the
+   realm opens) and items to play (data/realms/<realm>/items/<n>.js, read when a node needs them).
+   node: [id, name, parent, x, y, colour, items, chunk, note]   item: [play, title, by, license, credit url, kind, extra]
+   Sound always streams from its source. The license list is data/realms/licenses.js, the one place to switch one on or off. */
+(() => {
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+const ic = n => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", "ic"); s.setAttribute("aria-hidden", "true"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + n); s.append(u); return s; };
+const store = { get: (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+const fold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
+const V = "20261205a";
+const toast = (m, bad) => window.SpotifyLink ? SpotifyLink.toast(m, bad) : null;
+
+// ---------- the realms
+const REALMS = {
+  animals: { name: "Animals", color: "#3f8f5a", what: "Birds, insects, frogs, mammals and sea life, on the tree of life.", from: "xeno-canto, iNaturalist, GBIF, NOAA, hand-picked Macaulay Library recordings" },
+  languages: { name: "Languages and voices", color: "#7a4fc2", what: "A speaker of every language with a recording, the sounds of the IPA chart, and ways of using the voice.", from: "Glottolog, Lingua Libre, Wikitongues, Wikimedia Commons, Tatoeba, PHOIBLE" },
+  earth: { name: "Earth", color: "#2f8f9a", what: "Weather, water, ice, volcanoes and earthquakes, each marked recorded or converted.", from: "Wikimedia Commons, NOAA, USGS, Freesound, field recordists" },
+  space: { name: "Space", color: "#3b4bb0", what: "Sound recorded on Mars, plasma waves and quakes made audible, and data turned into sound, each marked as such.", from: "NASA, ESA, the University of Iowa" },
+  places: { name: "Places and radio", color: "#2f6fb5", what: "Soundscapes from around the world, and live radio from every country.", from: "Radio Aporee, Radio Browser" },
+  instruments: { name: "Instruments", color: "#b5862f", what: "Every instrument with a recording, in its Hornbostel–Sachs family.", from: "Wikidata, Wikimedia Commons, University of Iowa Musical Instrument Samples" },
+  old: { name: "Old recordings", color: "#8a6a4a", what: "Wax cylinders and 78s from before 1926, on a timeline.", from: "Internet Archive Great 78 Project, Library of Congress National Jukebox, UCSB Cylinder Audio Archive" },
+  human: { name: "Human-made", color: "#6b6b6b", what: "Machines, vehicles, alarms, crowds and technology that is gone.", from: "Wikimedia Commons, Freesound, NASA launch audio" },
+  _test: { name: "Player test", color: "#8a7f99", what: "One real item from each kind of source, for testing the player.", from: "xeno-canto, iNaturalist, Wikimedia Commons, Internet Archive, NOAA, YouTube, Macaulay Library, SoundCloud, Radio Browser", hidden: true },
+};
+const KINDS = { recorded: "Recorded", converted: "Converted", sonified: "Sonified", recreated: "Recreated" };
+const KIND_TIP = { recorded: "A microphone in air or water", converted: "Vibrations or waves shifted into the range people can hear", sonified: "Numbers turned into tones", recreated: "Synthesised or acted out" };
+
+// ---------- licenses (data/realms/licenses.js)
+const LIC = () => window.EN_LICENSES || { play: {}, names: {} };
+const licCode = s => String(s || "").split("@")[0], licVer = s => String(s || "").split("@")[1] || "";
+const playable = s => LIC().play[licCode(s)] === true;
+const licName = s => (LIC().names[licCode(s)] || licCode(s).toUpperCase()) + (licVer(s) ? " " + licVer(s) : "");
+function licUrl(s) {
+  const c = licCode(s), v = licVer(s) || "4.0";
+  if (c === "cc0") return "https://creativecommons.org/publicdomain/zero/1.0/";
+  if (c === "pdm") return "https://creativecommons.org/publicdomain/mark/1.0/";
+  if (c.startsWith("cc-")) return `https://creativecommons.org/licenses/${c.slice(3)}/${v}/`;
+  return "";
+}
+
+// ---------- loading a realm's files once each
+const loaded = new Map();
+const script = src => loaded.get(src) || loaded.set(src, new Promise((ok, no) => {
+  const s = el("script", { src: src + "?v=" + V }); s.onload = () => ok(); s.onerror = () => { s.remove(); loaded.delete(src); no(new Error(src)); }; document.head.append(s);
+})).get(src);
+const R = {}; // realm key: { nodes, byId, kids, chunks }
+async function realmData(k) {
+  if (R[k]) return R[k];
+  try { await script(`data/realms/${k}/nodes.js`); } catch { return R[k] = { nodes: [], byId: new Map(), kids: new Map(), none: true }; }
+  const d = (window.EN_REALM_DATA || {})[k] || { nodes: [] };
+  const nodes = d.nodes.map(([id, name, parent, x, y, color, items, chunk, note]) => ({ id, name, parent, x, y, color, items, chunk, note, realm: k, text: fold(name) }));
+  const byId = new Map(nodes.map(n => [n.id, n])), kids = new Map();
+  for (const n of nodes) if (n.parent) (kids.get(n.parent) || kids.set(n.parent, []).get(n.parent)).push(n);
+  for (const n of nodes) n.total = n.items; // items in the node and everything under it, for sizing dots
+  for (const n of [...nodes].reverse()) if (n.parent && byId.has(n.parent)) byId.get(n.parent).total += n.total;
+  return R[k] = { nodes, byId, kids, title: d.title };
+}
+async function itemsOf(node) {
+  if (node.list) return node.list;
+  if (!node.items || node.chunk < 0) return node.list = [];
+  const key = `${node.realm}/${node.chunk}`;
+  try { await script(`data/realms/${node.realm}/items/${node.chunk}.js`); } catch { return []; }
+  const rows = ((window.EN_REALM_ITEMS || {})[key] || {})[node.id] || [];
+  return node.list = rows.map((r, i) => item(r, node, i));
+}
+const item = ([play, title, by, license, credit, kind, extra], node, i) => ({ play, title, by, license, credit, kind: KINDS[kind] ? kind : "recorded", x: extra || {}, node, i, key: node.realm + "|" + play });
+
+// ---------- player adapters: how each source plays. audio: a file or stream for <audio>; frame: the source's own player
+const enc = encodeURIComponent, encPath = p => p.split("/").map(enc).join("/");
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+const ADAPT = {
+  xc: (id, x) => ({ audio: x.f ? "https://xeno-canto.org/sounds/uploaded/" + encPath(x.f) : `https://xeno-canto.org/${id}/download`, src: `https://xeno-canto.org/${id}`, site: "xeno-canto", ref: "XC" + id }),
+  inat: (id, x) => ({ audio: "https://static.inaturalist.org/sounds/" + x.f, site: "iNaturalist" }),
+  wm: f => ({ audio: "https://commons.wikimedia.org/wiki/Special:FilePath/" + enc(f), src: "https://commons.wikimedia.org/wiki/File:" + enc(f.replace(/ /g, "_")), site: "Wikimedia Commons" }),
+  ia: p => ({ audio: "https://archive.org/download/" + encPath(p), src: "https://archive.org/details/" + enc(p.split("/")[0]), site: "Internet Archive" }),
+  url: u => ({ audio: u, site: host(u) }),
+  radio: (id, x) => ({ audio: x.u, live: true, site: "Radio Browser" }),
+  yt: v => { const [id, span] = v.split("@"), [s, e] = (span || "").split("-").map(n => parseInt(n, 10) || 0); return { yt: id, start: s, end: e, src: "https://www.youtube.com/watch?v=" + id + (s ? "&t=" + s : ""), site: "YouTube" }; },
+  ml: a => ({ frame: `https://macaulaylibrary.org/asset/${enc(a)}/embed`, src: `https://macaulaylibrary.org/asset/${enc(a)}`, site: "Macaulay Library", h: 230 }),
+  bc: t => ({ frame: `https://bandcamp.com/EmbeddedPlayer/track=${enc(t)}/size=large/bgcol=ffffff/linkcol=0687f5/tracklist=false/artwork=small/transparent=true/`, site: "Bandcamp", h: 120 }),
+  sc: u => ({ frame: `https://w.soundcloud.com/player/?url=${enc(u)}&auto_play=true&visual=false&show_comments=false`, src: u, site: "SoundCloud", h: 166 }),
+};
+function how(it) {
+  const at = it.play.indexOf(":"), kind = it.play.slice(0, at), rest = it.play.slice(at + 1), a = ADAPT[kind];
+  if (!a) return null;
+  const o = a(rest, it.x); o.kind = kind; o.src = it.credit || o.src || o.audio || o.frame;
+  if (kind === "radio" && it.credit) o.site = host(it.credit); // the station's own page; Radio Browser only lists it
+  return o;
+}
+const canPlay = it => playable(it.license) && !!how(it);
+// download: only the source's own file, for files whose license allows it; never embeds (YouTube, Bandcamp, SoundCloud, Macaulay) or live radio
+const DL = { xc: (id) => `https://xeno-canto.org/${id}/download`, inat: (id, h) => h.audio, wm: (f, h) => h.audio, ia: (p, h) => h.audio, url: (u, h) => h.audio };
+function dlUrl(it) { const h = how(it); if (!h || h.live || !DL[h.kind] || !canPlay(it) || licCode(it.license) === "embed") return ""; return DL[h.kind](it.play.slice(it.play.indexOf(":") + 1), h); }
+function creditLine(it) { // the credit as the source asks for it
+  const h = how(it) || {};
+  if (it.x.credit) return it.x.credit;
+  if (h.kind === "inat") return "(c) " + it.by;
+  return it.by || "";
+}
+
+// ---------- the player
+const audio = new Audio(); audio.preload = "none";
+let cur = null, list = [], at = -1, frame = null, ytp = null, failed = false, back = [];
+let keep = store.get("en-rkeep", true);
+const heard = new Set();
+try { const v = localStorage.getItem("en-vol"); audio.volume = v === null ? .8 : Math.min(1, Math.max(0, +v || 0)); } catch {}
+const pauseMusic = () => { if (window.EN_MUSIC) EN_MUSIC.pause(); };
+function stopAll() { audio.pause(); audio.removeAttribute("src"); audio.load(); if (ytp) { try { ytp.destroy(); } catch {} ytp = null; } if (frame) { frame.remove(); frame = null; } $("rEmbed").hidden = true; $("rEmbed").replaceChildren(); document.body.removeAttribute("data-rembed"); }
+async function playItem(it, from, goingBack) {
+  if (!canPlay(it)) { window.open(it.credit, "_blank", "noopener"); return; }
+  if (cur && !goingBack && cur !== it) { back.push(cur); if (back.length > 100) back.shift(); }
+  pauseMusic(); stopAll(); cur = it; failed = false; heard.add(it.key);
+  if (from) { list = from; at = from.indexOf(it); }
+  const h = how(it);
+  if (h.audio) { audio.src = h.audio; audio.play().catch(e => { if (cur !== it) return; if (e.name === "NotAllowedError") { failed = "blocked"; return sync(); } fail(it); }); }
+  else if (h.yt) startYT(it, h);
+  else { // the source's own player, shown in the bar as its terms ask
+    frame = el("iframe", { src: h.frame, title: it.title + ", " + h.site, allow: "autoplay; encrypted-media", loading: "eager" });
+    frame.style.height = h.h + "px"; frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+    $("rEmbed").replaceChildren(frame); $("rEmbed").hidden = false; document.body.setAttribute("data-rembed", "");
+  }
+  sync(); showNode(it.node, true);
+}
+let misses = 0;
+function fail(it, why) { failed = true; sync(); toast(`${it.title} can't be played here${why ? " (" + why + ")" : ""}${keep ? ". On to the next." : "."}`, true); if (keep && ++misses < 6) setTimeout(() => { if (cur === it) next(true); }, 800); }
+// YouTube through its IFrame API, so the bar knows when the video ends; the video is shown while it plays
+function ytApi() {
+  if (window.YT && YT.Player) return Promise.resolve();
+  if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) document.head.append(el("script", { src: "https://www.youtube.com/iframe_api" }));
+  return new Promise((ok, no) => { let n = 0; const t = setInterval(() => { if (window.YT && YT.Player) { clearInterval(t); ok(); } else if (++n > 100) { clearInterval(t); no(new Error("YouTube's player didn't load.")); } }, 100); });
+}
+async function startYT(it, h) {
+  const box = el("div"); $("rEmbed").replaceChildren(box); $("rEmbed").hidden = false; document.body.setAttribute("data-rembed", "yt");
+  try { await ytApi(); } catch (e) { if (cur === it) { toast(e.message, true); fail(it); } return; }
+  if (cur !== it) return;
+  ytp = new YT.Player(box, { host: "https://www.youtube-nocookie.com", videoId: h.yt, playerVars: { autoplay: 1, start: h.start || undefined, end: h.end || undefined, playsinline: 1, rel: 0 },
+    events: { onReady: e => { e.target.setVolume(Math.round(audio.volume * 100)); e.target.playVideo(); }, onStateChange: e => { if (cur !== it) return; if (e.data === 0) ended(); if (e.data === 1) misses = 0; sync(); }, onError: e => { if (cur === it) fail(it, "YouTube error " + e.data); } } });
+}
+const isPaused = () => !cur ? true : ytp && ytp.getPlayerState ? ytp.getPlayerState() !== 1 && ytp.getPlayerState() !== 3 : frame ? false : audio.paused;
+function toggle() {
+  if (!cur) return surprise();
+  if (!canPlay(cur)) return;
+  const h = how(cur);
+  if (h.audio) { if (audio.paused) { pauseMusic(); if (failed) return playItem(cur, null, true); audio.play().catch(() => fail(cur)); } else audio.pause(); }
+  else if (ytp && ytp.getPlayerState) { if (isPaused()) { pauseMusic(); ytp.playVideo(); } else ytp.pauseVideo(); }
+  else if (frame) stopAll(), cur = null; // a source's own player has its own controls; this closes it
+  sync();
+}
+function pause() { if (!cur) return; audio.pause(); if (ytp && ytp.pauseVideo) ytp.pauseVideo(); if (frame) { stopAll(); cur = null; } sync(); }
+async function next(auto) { // the next item in the node, then a node not heard yet
+  if (!auto) misses = 0;
+  const pool = list.filter(canPlay);
+  const fresh = pool.filter(x => !heard.has(x.key)), idx = list.indexOf(cur);
+  let n = null;
+  for (let k = 1; k <= list.length; k++) { const c = list[(idx + k) % list.length]; if (c && canPlay(c) && !heard.has(c.key)) { n = c; break; } }
+  if (!n && !fresh.length) n = await otherNode();
+  if (n) return playItem(n, n.node.list);
+  if (!auto) toast("Nothing else to play here yet.");
+}
+async function otherNode() {
+  const d = R[cur ? cur.node.realm : realm]; if (!d) return null;
+  const cand = d.nodes.filter(n => n.items && (!cur || n !== cur.node)).sort(() => Math.random() - .5);
+  for (const n of cand.slice(0, 12)) { const l = await itemsOf(n); const f = l.filter(x => canPlay(x) && !heard.has(x.key)); if (f.length) return f[Math.floor(Math.random() * f.length)]; }
+  return null;
+}
+async function surprise() {
+  const d = R[realm]; if (!d) return;
+  const cand = d.nodes.filter(n => n.items).sort(() => Math.random() - .5);
+  for (const n of cand.slice(0, 12)) { const l = (await itemsOf(n)).filter(canPlay); if (l.length) { select(n); return playItem(l[Math.floor(Math.random() * l.length)], l); } }
+  toast("Nothing in this realm plays yet.");
+}
+function ended() { if (keep && cur && !how(cur).live) next(true); else sync(); }
+audio.addEventListener("ended", ended);
+audio.addEventListener("playing", () => { misses = 0; sync(); });
+audio.addEventListener("error", () => { if (cur && how(cur) && how(cur).audio && audio.getAttribute("src")) fail(cur); });
+["play", "pause", "timeupdate", "durationchange"].forEach(t => audio.addEventListener(t, () => t === "timeupdate" || t === "durationchange" ? time() : sync()));
+const mmss = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+let seeking = false;
+function time() {
+  const live = cur && how(cur) && how(cur).live, d = audio.duration;
+  $("rTime").textContent = !cur || !how(cur).audio ? "" : live ? "Live" : d && isFinite(d) ? `${mmss(audio.currentTime)} / ${mmss(d)}` : "";
+  if (!seeking) $("rSeek").value = d && isFinite(d) ? audio.currentTime / d * 1000 : 0;
+  $("rSeek").disabled = !cur || !how(cur).audio || live || !isFinite(d);
+}
+
+// ---------- the bar: what is playing, who made it, its license, where it is from, what kind of sound it is
+function sync() {
+  requestAnimationFrame(() => { const d = $("rDock"); if (d) document.body.style.setProperty("--rdock", d.offsetHeight + "px"); });
+  const it = cur, on = !isPaused(), h = it && how(it);
+  $("rPlayIc").setAttribute("href", on ? "#i-pause" : "#i-play"); $("rPlay").setAttribute("aria-label", on ? "Pause" : "Play");
+  $("rPrev").disabled = !back.length; $("rNext").disabled = !it;
+  const card = $("rNow");
+  if (!it) card.replaceChildren(el("span", { className: "txt" }, el("strong", { textContent: REALMS[realm] ? REALMS[realm].name : "Realms" }), el("span", { className: "by", textContent: "Pick a node, or press play for a surprise" })));
+  else {
+    const lic = licUrl(it.license), licEl = lic ? el("a", { href: lic, target: "_blank", rel: "noopener", textContent: licName(it.license) }) : el("span", { textContent: licName(it.license) });
+    const status = failed === "blocked" ? "Press play to start" : failed ? "This one can't be played here" : "";
+    card.replaceChildren(
+      el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }),
+      el("span", { className: "txt" },
+        el("strong", { textContent: it.title, title: it.title }),
+        el("span", { className: "by" }, status ? el("b", { textContent: status + " · " }) : null, creditLine(it), " · ", licEl, " · ", el("a", { href: h.src, target: "_blank", rel: "noopener", textContent: (h.ref ? h.ref + " at " : "") + h.site + " ↗" }))));
+  }
+  $("rFav").disabled = !it; $("rFav").setAttribute("aria-pressed", !!it && isFav(it));
+  const dl = it ? dlUrl(it) : "", a = $("rDl"); a.hidden = !dl;
+  if (dl) { a.href = dl; const t = `Download from ${h.site}: ${creditLine(it)}, ${licName(it.license)}. Keep the credit and license with it.`; a.title = t; a.setAttribute("aria-label", t); }
+  const rb = $("realmBtn"); // from the music map, the realm button shows that a realm's sound is still playing
+  if (it && on) { rb.dataset.playing = ""; rb.title = `Playing: ${it.title} (${REALMS[it.node.realm].name})`; } else { delete rb.dataset.playing; rb.title = "Which kind of sound"; }
+  time(); markRows();
+}
+function markRows() { document.querySelectorAll("#rPanel .ritem").forEach(b => { const o = b._it === cur && !isPaused(); b.classList.toggle("on", b._it === cur); const u = b.querySelector(".pl use"); if (u) u.setAttribute("href", o ? "#i-pause" : canPlay(b._it) ? "#i-play" : "#i-out"); }); }
+function setKeep(v) { keep = v; store.set("en-rkeep", v); $("rKeep").setAttribute("aria-pressed", v); $("rKeep").title = v ? "Keep playing is on: more will follow (R)" : "Keep playing is off: stops after this one (R)"; }
+
+// ---------- favorites: nodes and items from any realm, kept in this browser only
+let favs = store.get("en-realm-favs", []);
+const favKey = it => "i|" + it.key, nodeKey = n => "n|" + n.realm + "|" + n.id;
+const isFav = it => favs.some(f => f.k === favKey(it)), isFavN = n => favs.some(f => f.k === nodeKey(n));
+function toggleFav(it) {
+  const k = favKey(it), i = favs.findIndex(f => f.k === k);
+  if (i >= 0) favs.splice(i, 1); else favs.unshift({ k, r: it.node.realm, node: it.node.id, play: it.play, title: it.title, by: it.by });
+  store.set("en-realm-favs", favs); sync(); if (panelFor === "favs") showFavs();
+}
+function toggleFavN(n) {
+  const k = nodeKey(n), i = favs.findIndex(f => f.k === k);
+  if (i >= 0) favs.splice(i, 1); else favs.unshift({ k, r: n.realm, node: n.id, title: n.name });
+  store.set("en-realm-favs", favs); if (sel === n) showNode(n);
+}
+async function openFav(f) {
+  if (f.r !== realm) await open(f.r);
+  const d = R[f.r], n = d && d.byId.get(f.node); if (!n) return toast("That one isn't in the realm any more.", true);
+  select(n); centre(n);
+  if (f.play) { const l = await itemsOf(n), it = l.find(x => x.play === f.play); if (it) playItem(it, l); else toast("That recording isn't in the realm any more.", true); }
+}
+function showFavs() {
+  panelFor = "favs"; const p = $("rPanel"); p.hidden = false; document.body.setAttribute("data-rpanel", "");
+  const close = el("button", { className: "btn icon bare close", ariaLabel: "Close" }, ic("x")); close.onclick = () => select(null);
+  const rows = favs.length ? favs.map(f => { const b = el("button", { className: "ritem fav" }, el("span", { className: "badge", textContent: (REALMS[f.r] || {}).name || f.r }), el("span", { className: "t" }, el("strong", { textContent: f.title }), el("small", { textContent: f.play ? f.by || "" : "A whole node" }))); b.onclick = () => openFav(f); return b; })
+    : [el("p", { className: "quiet", textContent: "Nothing kept yet. The star next to a node or a recording keeps it here, in this browser only." })];
+  p.replaceChildren(el("div", { className: "face" }, el("p", { textContent: "Every realm" }), el("h2", { textContent: "Your favorites" }), close), el("div", { className: "in" }, ...rows));
+}
+
+// ---------- the map: nodes where the realm's build put them, sized by how much they hold
+let realm = "", sel = null, panelFor = "", hover = null, cam = { x: 500, y: 500, k: 1 }, W = 0, H = 0, cv, cx;
+function css() { const s = getComputedStyle(document.body); return { ink: s.getPropertyValue("--ink").trim(), ink2: s.getPropertyValue("--ink2").trim(), line: s.getPropertyValue("--line").trim(), base: s.getPropertyValue("--panel0").trim() }; }
+const rad = n => Math.max(5, Math.min(48, 4 + Math.sqrt(n.total || 0) * 3)) * Math.min(2, Math.max(.6, Math.sqrt(cam.k)));
+const toScreen = n => [(n.x - cam.x) * cam.k + W / 2, (n.y - cam.y) * cam.k + H / 2];
+function resize() { const r = devicePixelRatio || 1; W = innerWidth; H = innerHeight; cv.width = W * r; cv.height = H * r; cv.style.width = W + "px"; cv.style.height = H + "px"; cx.setTransform(r, 0, 0, r, 0, 0); draw(); }
+function fit() {
+  const d = R[realm]; if (!d || !d.nodes.length) return;
+  const xs = d.nodes.map(n => n.x), ys = d.nodes.map(n => n.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const top = 110, bottom = (document.getElementById("rDock").offsetHeight || 90) + 70, room = Math.max(120, H - top - bottom); // clear of the bar at the top and the player
+  cam.k = Math.min(4, Math.min((W - 180) / Math.max(1, x1 - x0), room / Math.max(1, y1 - y0)));
+  cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2 + (bottom - top) / 2 / cam.k;
+  draw();
+}
+function centre(n) { cam.x = n.x; cam.y = n.y; draw(); }
+function draw() {
+  if (!cv || !realm) return;
+  const d = R[realm], c = css();
+  cx.clearRect(0, 0, W, H);
+  if (!d || !d.nodes.length) return;
+  cx.lineWidth = 1; cx.strokeStyle = c.line;
+  for (const n of d.nodes) { const p = d.byId.get(n.parent); if (!p) continue; const [a, b] = toScreen(n), [e, f] = toScreen(p); cx.beginPath(); cx.moveTo(a, b); cx.lineTo(e, f); cx.stroke(); }
+  const playingNode = cur && !isPaused() ? cur.node : null;
+  for (const n of d.nodes) {
+    const [a, b] = toScreen(n), r = rad(n); if (a < -60 || b < -60 || a > W + 60 || b > H + 60) continue;
+    cx.globalAlpha = n.total ? 1 : .45; cx.fillStyle = n.color || "#888"; cx.beginPath(); cx.arc(a, b, r, 0, 7); cx.fill(); cx.globalAlpha = 1;
+    if (n === sel || n === hover || n === playingNode) { cx.lineWidth = 3; cx.strokeStyle = c.ink; cx.beginPath(); cx.arc(a, b, r + 4, 0, 7); cx.stroke(); cx.lineWidth = 1; cx.strokeStyle = c.line; }
+  }
+  cx.font = "600 13px system-ui, sans-serif"; cx.textAlign = "center"; cx.textBaseline = "top"; cx.fillStyle = c.ink;
+  for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n); if (r < 9 && d.nodes.length > 60 && n !== sel && n !== hover) continue; cx.fillText(n.name, a, b + r + 5, 220); }
+}
+function nodeAt(x, y) { const d = R[realm]; if (!d) return null; let best = null, bd = 1e9; for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n) + 6, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
+function bindMap() {
+  let drag = null, moved = false;
+  cv.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; moved = false; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => {
+    if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) moved = true; if (moved) { cam.x = drag.cx - dx / cam.k; cam.y = drag.cy - dy / cam.k; draw(); } return; }
+    const n = nodeAt(e.clientX, e.clientY); if (n !== hover) { hover = n; draw(); }
+    const t = $("rTip"); if (!n) { t.hidden = true; cv.style.cursor = ""; return; }
+    cv.style.cursor = "pointer"; t.hidden = false; t.replaceChildren(el("strong", { textContent: n.name }), el("div", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` : n.note || "Nothing to play yet" }));
+    t.style.left = Math.min(W - 280, e.clientX + 14) + "px"; t.style.top = e.clientY + 14 + "px";
+  });
+  cv.addEventListener("pointerup", e => { if (drag && !moved) { const n = nodeAt(e.clientX, e.clientY); select(n); } drag = null; });
+  cv.addEventListener("pointerleave", () => { hover = null; $("rTip").hidden = true; draw(); });
+  cv.addEventListener("wheel", e => { e.preventDefault(); const f = Math.exp(-e.deltaY * .0015), x = (e.clientX - W / 2) / cam.k + cam.x, y = (e.clientY - H / 2) / cam.k + cam.y; cam.k = Math.min(40, Math.max(.05, cam.k * f)); cam.x = x - (e.clientX - W / 2) / cam.k; cam.y = y - (e.clientY - H / 2) / cam.k; draw(); }, { passive: false });
+  addEventListener("resize", () => { if (realm) resize(); });
+}
+
+// ---------- the panel: a node, where it sits, what is under it and what it holds
+function select(n) {
+  sel = n; draw(); saveHash();
+  if (!n) { panelFor = ""; $("rPanel").hidden = true; document.body.removeAttribute("data-rpanel"); return; }
+  showNode(n);
+}
+async function showNode(n, quiet) {
+  if (quiet && (panelFor !== n || sel !== n)) return markRows();
+  panelFor = n; const p = $("rPanel"), d = R[n.realm]; p.hidden = false; document.body.setAttribute("data-rpanel", "");
+  const trail = []; for (let q = d.byId.get(n.parent); q; q = d.byId.get(q.parent)) trail.unshift(q);
+  const close = el("button", { className: "btn icon bare close", ariaLabel: "Close" }, ic("x")); close.onclick = () => select(null);
+  const star = el("button", { className: "btn icon bare fav", ariaLabel: "Keep in favorites", title: "Keep in favorites" }, ic("star")); star.setAttribute("aria-pressed", isFavN(n)); star.onclick = () => toggleFavN(n);
+  const crumbs = el("p", { className: "trail" }, ...trail.flatMap((q, i) => { const b = el("button", { className: "link", textContent: q.name }); b.onclick = () => { select(q); centre(q); }; return i ? [" › ", b] : [b]; }));
+  const face = el("div", { className: "face" }, crumbs, el("h2", { textContent: n.name }), el("p", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` + (n.items && n.items !== n.total ? `, ${n.items.toLocaleString("en")} here` : "") : "" }), star, close);
+  const body = el("div", { className: "in" });
+  const kids = (d.kids.get(n.id) || []).slice().sort((a, b) => b.total - a.total);
+  if (kids.length) body.append(el("h3", { textContent: "In it" }), el("div", { className: "kids" }, ...kids.map(k => { const b = el("button", { className: "chip" }, el("i", { style: "background:" + k.color }), k.name, el("b", { textContent: k.total ? k.total.toLocaleString("en") : "–" })); b.onclick = () => { select(k); centre(k); }; return b; })));
+  p.replaceChildren(face, body);
+  if (!n.items) { if (!kids.length || n.note) body.append(el("p", { className: "quiet", textContent: n.note || "Nothing to play here yet." })); return; }
+  const wait = el("p", { className: "quiet", textContent: "Loading…" }); body.append(wait);
+  const l = await itemsOf(n); if (panelFor !== n) return;
+  wait.remove();
+  body.append(el("h3", { textContent: "Listen" }), ...l.map(it => {
+    const ok = canPlay(it);
+    const b = el("button", { className: "ritem", title: ok ? "Play" : "Its license doesn't allow playing it here: opens it at the source" },
+      el("span", { className: "pl" }, ic(ok ? "play" : "out")),
+      el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.by, licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") })),
+      el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }));
+    b._it = it; b.onclick = () => { if (cur === it) toggle(); else playItem(it, l); };
+    const s = el("button", { className: "btn icon bare star", ariaLabel: "Keep in favorites" }, ic("star")); s.setAttribute("aria-pressed", isFav(it)); s.onclick = () => { toggleFav(it); s.setAttribute("aria-pressed", isFav(it)); };
+    return el("div", { className: "rrow" }, b, s);
+  }));
+  if (l.some(x => !canPlay(x))) body.append(el("p", { className: "note", textContent: "Rows marked with an arrow can't be played here, because of their license or their source. They open where they came from." }));
+  if (l.some(x => x.x.why)) for (const x of l.filter(x => x.x.why)) body.append(el("p", { className: "note", textContent: `${x.title}: ${x.x.why}` }));
+  markRows();
+}
+
+// ---------- search: the nodes of this realm, with a realm badge on each
+function search(q) {
+  const box = $("rHits"), t = fold(q.trim()), d = R[realm];
+  if (!t || !d) { box.hidden = true; return; }
+  const hits = d.nodes.filter(n => n.text.includes(t)).sort((a, b) => (b.text.startsWith(t) - a.text.startsWith(t)) || b.total - a.total).slice(0, 12);
+  box.replaceChildren(...(hits.length ? hits.map(n => { const b = el("button", {}, el("span", { className: "badge", textContent: REALMS[realm].name }), el("span", { textContent: n.name }), el("b", { textContent: n.total ? n.total.toLocaleString("en") : "" })); b.onclick = () => { box.hidden = true; select(n); centre(n); }; return b; }) : [el("p", { className: "quiet", textContent: "Nothing by that name in " + REALMS[realm].name + "." })]));
+  box.hidden = false;
+}
+
+// ---------- the page around it
+let built = false;
+function build() {
+  if (built) return; built = true;
+  cv = el("canvas", { id: "rMap", tabIndex: 0, ariaLabel: "Map of the realm" }); cx = cv.getContext("2d");
+  document.body.append(
+    el("main", { id: "rStage" }, cv, el("div", { id: "rTip", hidden: true }), el("div", { id: "rEmpty", hidden: true })),
+    el("aside", { id: "rPanel", className: "panel", hidden: true, ariaLabel: "Selected node" }),
+    el("section", { id: "rDock", ariaLabel: "Player" },
+      el("div", { id: "rEmbed", hidden: true }),
+      el("div", { id: "rNow", className: "now" }),
+      el("div", { className: "ctl" },
+        el("button", { id: "rPrev", className: "btn icon bare", ariaLabel: "Previous", title: "Previous (P)" }, ic("prev")),
+        el("button", { id: "rPlay", className: "go", ariaLabel: "Play", title: "Play or pause (Space)" }, (() => { const s = ic("play"); s.firstChild.id = "rPlayIc"; return s; })()),
+        el("button", { id: "rNext", className: "btn icon bare", ariaLabel: "Next", title: "Next (J)" }, ic("skip")),
+        el("button", { id: "rAny", className: "btn icon bare", ariaLabel: "Something from anywhere in the realm", title: "Something from anywhere in the realm (X)" }, ic("dice"))),
+      el("div", { className: "wave" }, el("input", { type: "range", id: "rSeek", min: 0, max: 1000, value: 0, ariaLabel: "Position" }), el("span", { id: "rTime" })),
+      el("div", { className: "side" },
+        el("button", { id: "rKeep", className: "btn icon bare", ariaLabel: "Keep playing" }, ic("loop")),
+        el("button", { id: "rFav", className: "btn icon bare", ariaLabel: "Keep in favorites", title: "Keep in favorites (S)" }, ic("star")),
+        el("a", { id: "rDl", className: "btn icon bare", hidden: true, download: "", target: "_blank", rel: "noopener" }, ic("down")),
+        el("label", { className: "vol", title: "Volume" }, ic("vol"), el("input", { type: "range", id: "rVol", min: 0, max: 100, value: Math.round(audio.volume * 100), ariaLabel: "Volume" })))));
+  const search_ = el("div", { className: "search", id: "rSearch" }, ic("search"), el("input", { id: "rQ", type: "search", autocomplete: "off", spellcheck: false, ariaLabel: "Search this realm", placeholder: "Search this realm" }), el("div", { id: "rHits", className: "panel", hidden: true }));
+  const favB = el("button", { id: "rFavs", className: "btn icon", ariaLabel: "Your favorites from every realm", title: "Your favorites from every realm" }, ic("star"));
+  $("realmWrap").after(search_, favB);
+  favB.onclick = () => panelFor === "favs" ? select(null) : showFavs();
+  $("rQ").addEventListener("input", e => search(e.target.value));
+  $("rQ").addEventListener("keydown", e => { if (e.key === "Enter") { const b = $("rHits").querySelector("button"); if (b) b.click(); } if (e.key === "Escape") { $("rHits").hidden = true; e.target.blur(); } });
+  $("rPlay").onclick = toggle; $("rNext").onclick = () => next(); $("rAny").onclick = () => { misses = 0; surprise(); };
+  $("rPrev").onclick = () => { const it = back.pop(); if (it) playItem(it, it.node.list, true); };
+  $("rKeep").onclick = () => { setKeep(!keep); toast(keep ? "Keeps playing: the rest of the node, then another." : "Stops after each one."); };
+  $("rFav").onclick = () => cur && toggleFav(cur);
+  $("rVol").oninput = e => { audio.volume = e.target.value / 100; if (ytp && ytp.setVolume) ytp.setVolume(+e.target.value); try { localStorage.setItem("en-vol", audio.volume); } catch {} };
+  $("rSeek").oninput = e => { seeking = true; if (audio.duration && isFinite(audio.duration)) audio.currentTime = e.target.value / 1000 * audio.duration; };
+  $("rSeek").onchange = () => { seeking = false; };
+  setKeep(keep); bindMap();
+  document.addEventListener("keydown", e => { // the realm's own keys; app.js leaves them alone while a realm is open
+    if (!realm || document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
+    if (e.key === "Escape") { if (!$("rHits").hidden) $("rHits").hidden = true; else if (field) t.blur(); else if (sel || panelFor) select(null); return; }
+    if (field) return;
+    if (e.key === "/") { e.preventDefault(); $("rQ").focus(); }
+    else if (e.key === " " && !press) { e.preventDefault(); toggle(); }
+    else if (!e.repeat) ({ j: () => next(), x: () => surprise(), r: () => $("rKeep").click(), p: () => $("rPrev").click(), s: () => $("rFav").click() }[e.key.toLowerCase()] || (() => {}))();
+  });
+}
+function emptyCard(k) { // a realm whose map isn't built yet says what it will hold and where it will come from
+  const r = REALMS[k], box = $("rEmpty");
+  box.replaceChildren(el("div", { className: "panel card" }, el("h2", { textContent: r.name }), el("p", { textContent: r.what }), el("p", { className: "quiet", textContent: "Being built. Nothing plays here yet." }), el("p", { className: "note", textContent: "Sources: " + r.from + "." })));
+  box.hidden = false;
+}
+function saveHash() {
+  if (!realm) return;
+  const p = new URLSearchParams(); p.set("realm", realm); if (sel) p.set("node", sel.id);
+  const s = p.toString(); if (location.hash.slice(1) !== s) history.replaceState(null, "", "#" + s);
+}
+async function open(k, p) {
+  if (!REALMS[k]) return;
+  build();
+  const r = REALMS[k]; realm = k; document.body.dataset.realm = k; document.body.style.setProperty("--realm", r.color);
+  $("realmLbl").textContent = r.name;
+  document.querySelectorAll("#realmMenu button").forEach(b => b.setAttribute("aria-pressed", b.dataset.realm === k));
+  $("rQ").value = ""; $("rHits").hidden = true; $("rEmpty").hidden = true; sel = null; select(null);
+  resize(); sync();
+  const d = await realmData(k); if (realm !== k) return;
+  if (!d.nodes.length) { emptyCard(k); draw(); saveHash(); return; }
+  fit();
+  const want = p && p.get && p.get("node"), n = want && d.byId.get(want);
+  if (n) { select(n); centre(n); } else saveHash();
+}
+function close() { // back to music: what plays here goes on until music starts
+  realm = ""; sel = null; delete document.body.dataset.realm; document.body.style.removeProperty("--realm");
+  $("rPanel") && ($("rPanel").hidden = true); document.body.removeAttribute("data-rpanel");
+}
+window.EN_REALM = { open, close, pause, REALMS, playing: () => !!cur && !isPaused() };
+})();

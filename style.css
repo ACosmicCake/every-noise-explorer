@@ -71,7 +71,7 @@ button:disabled { opacity: .38; cursor: default; }
 .pop kbd { font: 12px/1 inherit; color: var(--ink2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
 .pop button[aria-pressed=true] { background: color-mix(in oklab, var(--accent) 20%, transparent); }
 .pop button[aria-pressed=true] .ic { color: var(--accent); }
-#modeMenu button { display: grid; gap: 1px; } #modeMenu strong { font-weight: 600; } #modeMenu span { font-size: 13px; color: var(--ink2); }
+:is(#modeMenu, #realmMenu) button { display: grid; gap: 1px; } :is(#modeMenu, #realmMenu) strong { font-weight: 600; } :is(#modeMenu, #realmMenu) span { font-size: 13px; color: var(--ink2); }
 #modeBtn { gap: 6px; padding: 0 12px 0 16px; font-weight: 600; } #modeBtn .chev { width: 18px; height: 18px; transition: transform .15s; } #modeBtn[aria-expanded=true] .chev { transform: rotate(180deg); }
 @keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
 
@@ -509,6 +509,7 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
   .seg button { padding: 0 9px; } .seg.icons button { padding: 0 6px; } .brand { display: none; }
   #topbar { gap: 6px; } #logo { width: 32px; height: 32px; }
   #modeWrap { order: -2; }
+  body:not([data-realm]) #realmWrap { order: 9; } #realmBtn .chev { display: none; } #realmBtn { padding: 0 10px; }
   .search { order: 8; flex: 1 1 60px; min-width: 0; position: static; } .tick:not(:has(:checked)) { display: none; }
   .tick span { padding: 5px 9px; }
   .keys { grid-template-columns: auto 1fr; }

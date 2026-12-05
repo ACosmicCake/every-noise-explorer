@@ -1,0 +1,88 @@
+/* Realms (realms.js): loaded with it, the first time a realm is opened. While one is open, body[data-realm] hides the
+   music map, its filters, panel and player, and shows the realm's own, built from the same parts. */
+body[data-realm] { --accent: var(--realm); }
+body[data-realm] :is(#stage, #strip, #filters, #rail, #detail, #dock, #modeWrap, #toggleFilters, #topbar > .search:not(#rSearch), #topbar > .seg) { display: none !important; }
+body:not([data-realm]) :is(#rStage, #rPanel, #rDock, #rSearch, #rFavs) { display: none !important; }
+
+#rStage { position: fixed; inset: 0; }
+#rMap { display: block; touch-action: none; }
+#rMap:focus-visible { outline: none; }
+#rTip { position: fixed; pointer-events: none; max-width: 270px; background: var(--ink); color: var(--base); border-radius: 12px; padding: 9px 13px; font-size: 13px; line-height: 1.35; z-index: 3; }
+#rTip strong { display: block; font-size: 15px; font-weight: 600; }
+#rEmpty { position: fixed; inset: 0; display: grid; place-items: center; padding: 120px var(--gap) calc(var(--dock) + 40px); pointer-events: none; }
+#rEmpty .card { max-width: 460px; padding: 24px 28px; pointer-events: auto; }
+#rEmpty h2 { font-size: 30px; font-weight: 700; font-stretch: 80%; margin-bottom: 8px; }
+#rEmpty p + p { margin-top: 10px; }
+
+#rSearch { position: relative; }
+#rHits { position: absolute; left: 0; right: 0; top: 50px; max-height: 60vh; overflow: auto; padding: 6px; z-index: 9; }
+#rHits button { display: flex; width: 100%; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 12px; background: none; text-align: left; }
+#rHits button:hover, #rHits button:focus-visible { background: var(--wash); }
+#rHits button span:nth-child(2) { flex: 1; }
+#rHits b { color: var(--ink2); font-weight: 400; font-size: 13px; }
+.badge { flex: none; padding: 1px 8px; border-radius: 10px; background: color-mix(in oklab, var(--accent) 18%, transparent); color: var(--ink); font-size: 12px; font-weight: 600; white-space: nowrap; }
+
+#rPanel { position: fixed; z-index: 6; right: var(--gap); top: calc(44px + var(--gap) * 2); bottom: calc(var(--dock) + var(--gap) * 2); width: 380px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+body[data-realm] #rPanel { bottom: calc(var(--rdock, var(--dock)) + var(--gap) * 2); }
+#rPanel .face { position: relative; background: var(--accent); color: var(--on); padding: 18px 20px 20px; }
+#rPanel .face h2 { font-size: clamp(26px, 2.4vw, 36px); font-weight: 700; font-stretch: 78%; line-height: 1.05; overflow-wrap: anywhere; margin: 8px 96px 10px 0; }
+#rPanel .face p { font-size: 13px; padding-right: 96px; }
+#rPanel .face .trail .link { color: inherit; text-decoration-color: currentColor; padding: 0; }
+#rPanel .face .close { position: absolute; right: 8px; top: 8px; color: inherit; }
+#rPanel .face .fav { position: absolute; right: 52px; top: 8px; color: inherit; }
+#rPanel .face .fav[aria-pressed=true] .ic, .rrow .star[aria-pressed=true] .ic, #rFav[aria-pressed=true] .ic { fill: currentColor; }
+#rPanel .in { padding: 14px 16px 22px; }
+#rPanel h3 { margin: 14px 4px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink2); }
+#rPanel .kids { display: flex; flex-wrap: wrap; gap: 6px; }
+#rPanel .chip { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 17px; background: var(--panel); font-size: 14px; }
+#rPanel .chip i { width: 10px; height: 10px; border-radius: 50%; }
+#rPanel .chip b { color: var(--ink2); font-weight: 400; font-size: 12px; }
+#rPanel .chip:hover { background: var(--wash); }
+.rrow { display: flex; align-items: center; gap: 2px; }
+.ritem { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 8px; border: 0; border-radius: 14px; background: none; text-align: left; }
+.ritem:hover { background: var(--wash); }
+.ritem.on { background: color-mix(in oklab, var(--accent) 16%, transparent); }
+.ritem .pl { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--on); }
+.ritem .pl .ic { width: 16px; height: 16px; }
+.ritem .t { flex: 1; min-width: 0; display: grid; }
+.ritem strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ritem small { color: var(--ink2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ritem.fav .badge { margin-right: 2px; }
+.rrow .star { width: 36px; height: 36px; color: var(--ink2); }
+.kind { flex: none; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 700; letter-spacing: .02em; border: 1px solid currentColor; }
+.k-recorded { color: #2f8a4c; } .k-converted { color: #b56a12; } .k-sonified { color: #7a4fc2; } .k-recreated { color: #b03a5b; }
+#rPanel .note { margin-top: 12px; }
+
+#rDock { position: fixed; z-index: 7; left: var(--gap); right: var(--gap); bottom: var(--gap); min-height: var(--dock); display: grid; grid-template: "embed embed embed embed" auto "now ctl wave side" var(--dock) / minmax(220px, 1.4fr) auto minmax(140px, 1fr) auto; column-gap: 20px; align-items: center; padding: 0 20px 0 16px; border-radius: 26px; border: 1px solid var(--line); background: var(--panel); }
+#rEmbed { grid-area: embed; margin: 12px -4px 0 0; max-width: 720px; }
+#rEmbed[hidden] { display: none; }
+#rEmbed iframe, #rEmbed > div { display: block; width: 100%; border: 0; border-radius: 14px; background: var(--wash); }
+body[data-rembed=yt] #rEmbed iframe { aspect-ratio: 16 / 9; height: auto; max-height: 30vh; }
+#rNow { grid-area: now; min-width: 0; height: auto; padding: 0; gap: 10px; }
+#rNow .txt { min-width: 0; }
+#rNow strong { font-size: 18px; }
+#rNow .by { font-size: 13px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#rNow .by a { color: inherit; }
+#rDock .ctl { grid-area: ctl; }
+#rDock .go { background: var(--accent); color: var(--on); }
+#rDock .ctl .ic { width: 24px; height: 24px; }
+#rDock .wave { grid-area: wave; height: auto; }
+#rSeek { position: static; flex: 1; width: auto; opacity: 1; accent-color: var(--accent); }
+#rTime { width: 90px; flex: none; text-align: right; font-size: 13px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+#rDock .side { grid-area: side; }
+#rKeep[aria-pressed=true] { background: color-mix(in oklab, var(--accent) 20%, transparent); color: var(--accent); border-color: transparent; }
+#rFav[aria-pressed=true] { color: var(--accent); }
+#rDl[hidden] { display: none; }
+
+body:not([data-realm]) #realmBtn[data-playing]::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: rPulse 1.6s ease-in-out infinite; }
+@keyframes rPulse { 50% { opacity: .35; } }
+#realmMenu button i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
+
+@media (max-width: 900px) {
+  #rSearch { order: 9; flex: 1 0 100%; max-width: none; margin: 0; }
+  #rPanel { left: var(--gap); right: var(--gap); top: auto; width: auto; max-height: 46dvh; bottom: calc(var(--dock) + var(--gap) * 2); }
+  #rDock { grid-template: "embed embed embed" auto "now ctl side" var(--dock) / minmax(0, 1fr) auto auto; column-gap: 6px; padding: 0 10px; }
+  #rDock .wave, #rDock .vol, #rAny { display: none; }
+  #rNow strong { font-size: 16px; }
+}
+@media (max-width: 560px) { #rPrev, #rFav { display: none; } #rNow .kind { display: none; } }

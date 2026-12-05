@@ -37,19 +37,21 @@ The rule is to play from the source and never copy audio into the repository or 
 - **xeno-canto**: birds, grasshoppers, bats, frogs and land mammals; over 1 million recordings.
   - Every recording carries its own Creative Commons license.
   - The terms ask for the recordist's name, the license and the XC number to be shown.
-  - API v3 has needed a personal key since October 2025. A member with a verified email gets one, and **the user has to register**.
-  - First check whether the mp3 file URLs still play without a key. If they don't, use xeno-canto's embed player.
+  - API v3 has needed a personal key since October 2025. A member with a verified email gets one.
+  - *Survey 2026-12-05:* the mp3 file URLs, `/<id>/download` and the embed player all work **without a key**. GBIF mirrors every xeno-canto dataset with the mp3 URL, per-recording license, type, XC number and the grade (`xap:Rating`, 5 = A … 1 = E). So the data comes from GBIF with no key, and **the xeno-canto key is optional** (fresher records, grade filter in the query).
   - Quality grades A to E: keep A and B. Prefer the "song" or "call" type, 5 to 90 s long, with no background species when that can be told.
 - **iNaturalist**: observations with sound under CC licenses, which fill insects, frogs and mammals. Its read API needs no key; keep under about 60 requests a minute. Keep research-grade observations only.
+  - *Survey:* about a third of its sound files are WAV (up to 12 MB or more). Prefer m4a/mp3. About 280,000 research-grade sounds have no license and are excluded.
 - **Macaulay Library (Cornell)**: there is no public API. Its embed player is allowed for non-commercial use and shows the credit itself. Use it only to fill a species nothing else covers, chosen by hand. Credit format: "Name / Macaulay Library at the Cornell Lab (ML123)".
 - **Whales and marine life**: NOAA and USGS (US government, public domain), MBARI's hydrophone, the Watkins Marine Mammal Sound Database (personal and academic use, so link or stream only), and Wikimedia Commons.
+  - *Survey:* NOAA Fisheries has 53 public-domain clips, several sped up, so those are labelled **converted**. The NOAA PMEL sounds page returns 403. Watkins was offline (maintenance). MBARI's archive is day-long files, so hand-pick at most. iNaturalist adds 17 cetacean species.
 - **Taxonomy**: GBIF or iNaturalist names and ranks, plus each species' common name in English.
 
 ### Earth
 - Wikimedia Commons sound categories (thunder, rain, waterfalls, glaciers, geysers and so on).
 - USGS volcano and infrasound recordings and NOAA PMEL ocean acoustics (icequakes, "Bloop", undersea volcanoes). Both are public domain.
 - IRIS/EarthScope sonified earthquakes.
-- Freesound: CC0 and CC BY sounds, which needs a free API key from the user.
+- Freesound: CC0 and CC BY sounds, which needs a free API key from the user. *Survey:* Commons has only tens to hundreds of files per phenomenon (thunder 81, volcano 8), so **Freesound is what makes 60 kinds possible**.
 - Radio Aporee sound map and Internet Archive field-recording collections.
 - YouTube only from an allowlist of channels: USGS, NOAA, NASA, universities and named field recordists.
 - **Reject** "relaxing", "sleep", "ASMR", "10 hours", "meditation", "with music" and narration.
@@ -63,6 +65,7 @@ The rule is to play from the source and never copy audio into the repository or 
 - ESA (Rosetta comet "song", Huygens descent on Titan): check each item's license.
 - Pulsars from radio observatories such as Jodrell Bank.
 - Each item gets its body (Sun, Earth's magnetosphere, Mars, Jupiter, Saturn, comet, pulsar...) and its kind (recorded, converted or sonified).
+- *Survey:* the NASA Images API's 138 audio items are podcasts and launch coverage, not space sounds. Space is hand-curated from the mission pages: Hubble's 27 sonifications (YouTube plus mp4), Chandra (YouTube), Perseverance (mp4) and ESA's SoundCloud.
 
 ### Languages and voices
 - **Glottolog** (CC BY 4.0) is the backbone: about 8,500 languages with family, coordinates and ISO code. Wikidata adds speaker counts (P1098) and endangerment.
@@ -70,19 +73,26 @@ The rule is to play from the source and never copy audio into the repository or 
 - **Wikimedia Commons and Lingua Libre**: word pronunciations under CC BY-SA, such as "hello" and numbers, for hundreds of languages. Also a recording of every IPA consonant and vowel.
 - **PHOIBLE** (CC BY-SA): the sounds each language uses. Combined with the IPA recordings, a language page can play its own consonants and vowels.
 - **Tatoeba**: CC-licensed recordings of sentences. **UCLA Phonetics Lab Archive** (CC BY-NC): word lists for hundreds of languages.
+  - *Survey:* Tatoeba audio covers only 43 languages, and 77 % of it is CC BY-NC-ND.
+  - UCLA lists 312 languages, but its site now serves Git LFS pointer files instead of audio. The real files sit only in Zenodo zips, so **UCLA is link-only** for now.
+  - Lingua Libre has 386 languages with files (245 with 50 or more). Wikitongues is the main route to the rest.
 - **Endangered-language archives** (ELAR, PARADISEC, AILLA): many items are restricted or sacred. Link to the archive page, never embed, and skip anything marked restricted.
 - **Mozilla Common Voice** comes only as bulk downloads of many gigabytes, so skip it.
 - The **voice** groups (whistled languages, clicks, tones, throat singing, yodelling, beatboxing, lullabies) link to the music genres that use them.
+
+*Survey note on Wikimedia:* the Commons API caps the generic User-Agent at 10 requests a minute, and the Wikidata Query Service was down to 1 a minute. For Wikidata use QLever (`qlever.cs.uni-freiburg.de/api/wikidata`), which needs no key.
 
 ### Places and live radio
 - **Radio Browser** (radio-browser.info): an open, community-run list of about 50,000 stations, with no key.
   - Keep stations whose HTTPS stream plays, grouped by country and language.
   - Map their tags onto music genres, so a genre's panel can say "live now: 3 stations play this".
+  - *Survey:* 47,907 stations have a checked HTTPS stream, across 230 countries. Their tags match 608 genre ids (389 with 3 or more stations).
+  - Radio Aporee is on the Internet Archive (`radio-aporee-maps`): 80,925 geotagged recordings, each with its own license.
 - **Soundscapes**: Radio Aporee, geotagged Freesound, Wikimedia Commons and the Internet Archive.
 
 ### Instruments
 - **Wikidata**: an instrument's Hornbostel–Sachs class (P1762), its origin and image, and **P51 "audio"**, which links a Commons recording.
-  - P51 is also a cheap catch-all for birds, languages and anything else.
+  - *Survey:* P51 is **not** a cheap catch-all. It is on only 9,882 items in all: 1,496 taxa, about 85 languages, and 93 of the 2,398 instruments that have a Hornbostel–Sachs class. Commons categories have to do the real work.
 - Wikimedia Commons instrument categories and the University of Iowa Musical Instrument Samples (free to use).
 - YouTube demos from museum, university and the maker's own channels for instruments with nothing else.
 - Each instrument links to the music genres named after it, such as "kora", "duduk" and "steel pan" in World mode.
@@ -93,10 +103,12 @@ The rule is to play from the source and never copy audio into the repository or 
 - Library of Congress (National Jukebox, American Folklife Center).
 - First Sounds phonautograms, back to 1860.
 - Each gets its year, so the timeline works, and links to its music genre where there is one.
+- *Survey:* Great 78 has 28,176 items dated 1890–1925, and the Library of Congress Jukebox 20,126 (WAV masters only). US recordings published before 1926 are public domain in 2026, so **keep to pre-1926 items**. Great 78 was the subject of a 2023 label lawsuit. UCSB's mp3s returned 403 to a script, so test them in the browser.
 
 ### Music Spotify does not have
 - Keep going with `scripts/fetch_youtube.py` and the hand picks.
 - Add **Bandcamp** and **SoundCloud** through their own official embed players. Underground, netlabel and DIY scenes live there, and these are exactly the genres where Spotify misrepresents acts.
+  - *Survey:* both embeds work without a key. SoundCloud search needs a registered app, and Bandcamp has no API. So find tracks through **MusicBrainz artist URL relations** (`work/mb.json`), not keyword search.
 - Add the Lomax / Global Jukebox and Smithsonian Folkways YouTube channels for traditional music. Check their terms first.
 - Targets:
   - every genre with at least 5 playable songs (336 short of that now);
@@ -153,6 +165,8 @@ Claude cannot listen, so accuracy comes from checks that can be run plus a short
   - 5 s to 10 min, or a start and end time picked inside a longer video;
   - prefer the clip where the subject is loudest and alone, by the source's own tags ("no background species", type "song").
 - **License:** an allowlist (public domain, CC0, CC BY, CC BY-SA, CC BY-NC, CC BY-NC-SA, CC BY-ND, platform embeds). Anything else is a link only, never played in the page. The credit is always shown.
+  - *Survey:* CC BY-NC-ND is missing from this list, yet it covers about 15 % of xeno-canto, 77 % of Tatoeba audio and 19,063 iNaturalist sounds. Streaming unmodified with credit is allowed under it. Add it once the user agrees.
+  - With GBIF's xeno-canto records, read the per-recording `dc:rights`, not the record-level `license`.
 - **Coverage:** every node of every realm has at least one playable item, or is listed as empty with a reason. Counts per realm go into a status file after each build.
 - **Spot list:** after each realm, write `work/review/<realm>_listen.md` with 30 random items (link and what it should be) for the user to listen to. Fix what they report.
 - **Respect:** skip recordings marked sacred, secret or restricted, recordings of identifiable private people outside a published archive, and anything the source asks not to embed.
@@ -177,6 +191,14 @@ Claude cannot listen, so accuracy comes from checks that can be run plus a short
 
 ## 6. Targets to calibrate in step 0
 
+*Replaced on 2026-12-05 by the calibrated targets in `docs/sound-explorer-status.md`.* The first targets are kept below for the record. In short:
+- birds rise to ≥ 9,000 species and other animals to ≥ 4,000;
+- languages drop to ≥ 900 with speech (stretch 1,000) and ≥ 90 % of the 314 languages with ≥ 1 M speakers;
+- Earth is 35 kinds without Freesound and 60 with it;
+- places rise to radio from ≥ 200 countries and ≥ 5,000 soundscapes;
+- instruments drop to ≥ 300;
+- old recordings rise to ≥ 3,000 before 1926.
+
 | Realm | First target |
 |---|---|
 | Animals | at least 5,000 bird species and every bird family; at least 1,500 other species (insects, frogs, mammals, marine) |
@@ -190,6 +212,8 @@ Claude cannot listen, so accuracy comes from checks that can be run plus a short
 
 ## 7. Things only the user can do
 
-- **Create accounts and keys:** xeno-canto (API v3), Freesound, and Europeana if it is used. Put each key in a git-ignored `work/keys.json` that the scripts read. Claude never prints or commits them.
+- **Create accounts and keys:** Freesound (needed), xeno-canto API v3 (optional since the survey found a keyless route through GBIF), and Europeana if it is used. Put each key in a git-ignored `work/keys.json` that the scripts read. Claude never prints or commits them.
+- **Decide on the Wikimedia User-Agent:** `site-check/1.0` is capped at 10 requests a minute. A User-Agent with a contact URL gets 200, but that URL would identify the user.
+- **Decide on CC BY-NC-ND:** recommended for the allowlist, played unmodified. About 15 % of xeno-canto and 77 % of Tatoeba audio carry it.
 - **Approve large downloads:** anything over about 100 MB, such as full Glottolog or PHOIBLE dumps if they turn out large. Common Voice is out.
 - **Listen** to the spot lists.
