@@ -9,7 +9,9 @@ genre's list, or a row without a song, which the page fills when it is played.
 With WORKFOLDER/apple.json (from fetch_apple.py), a key artist with no song of their own here gets one of their songs on Apple,
 as long as Apple files that act under a style that fits the genre (two acts can share a name). An act whose one Every Noise
 song already stands for them in several genres gets another of their songs in the genres that borrowed it.
-Karaoke, sped-up and other off-style versions are left out of genres that are not about them.
+Karaoke, sped-up and other off-style versions are left out of genres that are not about them, and a live recording or a remix
+gives way to the act's studio version (from another genre's list, else Apple) in genres that are not about those.
+"Remastered" labels are taken off the titles shown.
 """
 import json
 import re
@@ -36,13 +38,32 @@ APPLE_KIND = {"Pop": "pop", "Rock": "rock|alternative|metal|blues", "Indie & Alt
               "Reggae & Dub": "reggae|dancehall|dub", "Afrobeat & African": "afro|african|world|highlife", "South Asian & Filmi": "bollywood|indian|tamil|telugu|punjabi|world|devotional",
               "Religious & Gospel": "christian|gospel|inspirational|devotional|religious", "Soundtrack, Stage & Spoken": "soundtrack|anime|vocal|spoken|comedy|musical", "Children's": "children"}
 # versions made to stand in for a song, and the genres that are about them
-COPY = re.compile(r"karaoke|in the style of|made (?:famous|popular) by|originally (?:performed|by)|backing track|lullaby version|ringtone|\binstrumental only\b", re.I)
+COPY = re.compile(r"karaoke|in the style of|made (?:famous|popular) by|originally (?:performed|by)|backing track|lullaby version|ringtone|\binstrumental only\b|without (?:background )?vocals|performance track|accompaniment|\b(?:low|high|medium|original) key\b", re.I)
 COPY_OK = re.compile(r"karaoke|ringtone|backing|cover|kids|children|lullab|workout|glee|erotica|product|beats|baby|kindie|barn|sleep|piano")
 FAST = re.compile(r"\bsped[ -]?up\b|\bslowed\b|\bnightcore\b|\b8d audio\b", re.I)
 FAST_OK = re.compile(r"phonk|slowed|sped|nightcore|lo-?fi|8d|weirdcore|hyperpop|funk|rap|hip hop|drill|club|meme|viral|trap|gym|witch|electronic|house|tiktok|sad")
 SIDE = re.compile(r"\blive\b|\bdemo\b|remix|\bmix\)|\bedit\b|acoustic|version|instrumental|karaoke|interview|commentary|\bintro\b|\bskit\b|medley", re.I)
 HOLIDAY = re.compile(r"christmas|xmas|rudolph|santa|jingle|sleigh|navidad|no[eë]l|weihnacht|reindeer|snowman|holiday", re.I)
 POPULAR = re.compile(r"pop|rock|hip.hop|rap|r&b|soul|dance|electronic|alternative|funk|disco|blues", re.I)
+LIVE = re.compile(r"(?:\s-\s|[(\[])[^)\]]*?\blive\b|\bunplugged\b", re.I)  # a label ("- Live", "(Live at ...)"), not "Love Don't Live"; English only: in much Brazilian and Mexican music the "ao vivo" / "en vivo" album is the known version
+LIVE_OK = re.compile(r"live|jam|improv|concert|unplugged|bluegrass|comedy|spoken|freestyle|battle|batalla|worship|praise|gospel|ccm|christian|liturg", re.I)
+REMIX = re.compile(r"\bremix|\brmx\b|\bclub mix\b|\bbootleg\b|\bvip mix\b|\bdub mix\b|\bextended mix\b", re.I)
+REMIX_OK = re.compile(r"remix|club|dj|mix|edm|house|techno|trance|bass|dubstep|garage|moombah|electro|dance|rave|hardstyle|breaks|jungle|drum|funk|baile|phonk|reggaeton|mashup|trap|urban|latin|dembow|perreo|dancehall", re.I)
+REMASTER = re.compile(r"\s*(?:[-\u2013]\s*(?:\d{4}\s+)?(?:digital(?:ly)?\s+)?(?:re-?master(?:ed|izado|izada|is[ée]e?)?|remasterizad[oa])(?:\s+(?:version|edition|\d{4}))*(?:\s*/\s*\d{4})?|[(\[](?:\d{4}\s+)?(?:digital(?:ly)?\s+)?(?:re-?master(?:ed|izado|izada|is[ée]e?)?|remasterizad[oa])(?:\s+(?:version|edition|\d{4}))*[)\]])\s*$", re.I)
+
+
+def standin(title, g):
+    """A live recording or a remix in a genre that is not about them."""
+    return bool(LIVE.search(title) and not (LIVE_OK.search(g["genre"]) or {"Classical & Orchestral", "Jazz", "Religious & Gospel"} & set(g["families"]))
+                or REMIX.search(title) and not ("Electronic & Dance" in g["families"] or REMIX_OK.search(g["genre"])))
+
+
+def tidy(title):
+    """Cruel Summer - 2019 Remaster -> Cruel Summer"""
+    t = REMASTER.sub("", title).strip()
+    return t or title
+
+
 REUSED = 3  # a borrowed song that already stands for the act in this many genres is swapped for another of theirs
 
 
@@ -130,7 +151,7 @@ def main():
         return max(near, key=lambda h: h[1])[2] if near else None
     apple_file = WORK / "apple.json"
     apple = json.loads(apple_file.read_text(encoding="utf-8")) if apple_file.exists() else {}
-    unfit, from_apple, swapped = [], 0, 0  # unfit: key artists Apple knows only as an act of another style, for a look by hand
+    unfit, from_apple, swapped, studio_en, studio_apple = [], 0, 0, 0, 0  # unfit: key artists Apple knows only as an act of another style, for a look by hand
     uses = {}  # Spotify track id -> how many genres it stands in for its act
     for rows in lists.values():
         for r in rows:
@@ -201,6 +222,30 @@ def main():
                     blank += not row[1]
             used = {r[1] for r in first}
             rows = first + [r for r in rows if r[1] not in used]
+        ids = {r[1] for r in rows}
+        for r in rows:  # a live recording or a remix gives way to the studio version, unless chosen by hand
+            if not r[1] or not standin(r[3], g) or picked.get(f"{g['genre']}|{r[2]}") or picked.get(r[2]):
+                continue
+            base = plain(r[3])
+            alt = next((h[2] for h in sorted(by_artist.get(norm(r[2]), []), key=lambda h: -h[1])
+                        if h[2][1] not in ids and plain(h[2][3]) == base and not standin(h[2][3], g) and not FAST.search(h[2][3])), None)
+            if not alt:  # another studio song of theirs, from a related genre (or one that sounds alike, for names too long to be shared by chance)
+                near = {genres[n]["slug"] for n in facts.get(g["slug"], {}).get("s", [])}
+                alt = next((h[2] for h in sorted(by_artist.get(norm(r[2]), []), key=lambda h: -h[1])
+                            if h[2][1] not in ids and not standin(h[2][3], g) and not SIDE.search(h[2][3]) and not FAST.search(h[2][3])
+                            and (h[0] in near or len(norm(r[2])) >= 9 and alike(g, h[0]))), None)
+            if alt:
+                studio_en += 1
+            elif apple.get(r[2]):
+                songs_, fits = apple_songs(r[2], apple[r[2]], base, kind(g), g["genre"])
+                clean = [x for x in songs_ if not standin(x["trackName"] or "", g) and not SIDE.search(x["trackName"] or "") and f"am:{x['trackId']}" not in ids]
+                x = fits and (next((x for x in clean if plain(x["trackName"]) == base), None) or (clean[0] if clean else None))
+                alt = apple_row(x) if x else None
+                studio_apple += bool(alt)
+            if alt:
+                ids.discard(r[1]); r[0], r[1], r[3] = alt[0], alt[1], alt[3]; ids.add(r[1])
+        for r in rows:
+            r[3] = tidy(r[3])
         for at, r in enumerate(rows):
             name = re.sub(r"\s+", " ", r[2]).strip()
             entry = index.setdefault(name.lower(), [name, [], []])
@@ -223,8 +268,10 @@ def main():
     print(f"{len(lines)} artists")
     print(f"{songs} songs in {covered} of {len(genres)} genres; {blank} key artists still without a song")
     print(f"from Apple: {from_apple} songs for key artists with none, {swapped} in place of a song borrowed by {REUSED}+ genres")
+    print(f"live recordings and remixes swapped for the studio version: {studio_en} from Every Noise's lists, {studio_apple} from Apple")
     (WORK / "apple_unfit.tsv").write_text("genre\tartist\tApple's styles for the act by that name\n" + "\n".join(unfit) + "\n", encoding="utf-8")
     print(f"{len(unfit)} key artists whom Apple knows only under another style: {WORK / 'apple_unfit.tsv'}")
 
 
-main()
+if __name__ == "__main__":
+    main()
