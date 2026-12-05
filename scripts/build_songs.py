@@ -162,6 +162,8 @@ def main():
     picked = hand.get("song", {})  # artist, or "genre|artist" -> the song that best stands for them there
     not_same = {tuple(p) for p in hand.get("not the same act", [])}
     on_youtube, by_video = hand.get("youtube", {}), 0
+    yt_file = WORK / "youtube.json"  # scripts/fetch_youtube.py: a video from their own channel, for key artists with no song anywhere
+    yt_auto, by_auto = (json.loads(yt_file.read_text(encoding="utf-8")) if yt_file.exists() else {}), 0
 
     def longer(rows, k):
         """The genre's own row for an act Spotify names at more length: Banda MS -> Banda MS de Sergio Lizárraga"""
@@ -251,6 +253,10 @@ def main():
             if v:
                 r[0], r[1], r[3] = "", "yt:" + v[0], v[1]
                 by_video += 1
+            elif len(r) > 4 and not r[1] and not r[3] and yt_auto.get(f"{g['genre']}|{r[2]}"):
+                v = yt_auto[f"{g['genre']}|{r[2]}"]
+                r[0], r[1], r[3] = "", "yt:" + v[0], v[1]
+                by_auto += 1
         for r in rows:
             r[3] = tidy(r[3])
         for at, r in enumerate(rows):
@@ -275,7 +281,7 @@ def main():
     print(f"{len(lines)} artists")
     print(f"{songs} songs in {covered} of {len(genres)} genres; {blank} key artists still without a song")
     print(f"from Apple: {from_apple} songs for key artists with none, {swapped} in place of a song borrowed by {REUSED}+ genres")
-    print(f"{by_video} songs are YouTube videos chosen by hand")
+    print(f"{by_video} songs are YouTube videos chosen by hand, {by_auto} from the artist's own YouTube channel (no song anywhere else)")
     print(f"live recordings and remixes swapped for the studio version: {studio_en} from Every Noise's lists, {studio_apple} from Apple")
     (WORK / "apple_unfit.tsv").write_text("genre\tartist\tApple's styles for the act by that name\n" + "\n".join(unfit) + "\n", encoding="utf-8")
     print(f"{len(unfit)} key artists whom Apple knows only under another style: {WORK / 'apple_unfit.tsv'}")
