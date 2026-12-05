@@ -164,6 +164,10 @@ def main():
     on_youtube, by_video = hand.get("youtube", {}), 0
     yt_file = WORK / "youtube.json"  # scripts/fetch_youtube.py: a video from their own channel, for key artists with no song anywhere
     yt_auto, by_auto = (json.loads(yt_file.read_text(encoding="utf-8")) if yt_file.exists() else {}), 0
+    yt_check = WORK / "youtube_check.json"  # scripts/check_youtube.py: videos by another act of the same name are left out
+    if yt_check.exists():
+        dropped = {k for k, v in json.loads(yt_check.read_text(encoding="utf-8")).items() if v[0] == "drop"}
+        yt_auto = {k: v for k, v in yt_auto.items() if k not in dropped}
 
     def longer(rows, k):
         """The genre's own row for an act Spotify names at more length: Banda MS -> Banda MS de Sergio Lizárraga"""
