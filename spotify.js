@@ -238,7 +238,7 @@ const sdkPlayer = {
 };
 let by = sdkPlayer; // whichever of the two started the current song
 const P = {
-  on: () => on() || card(), card: () => by === E && !!E, more, byArtist, onchange: null, onended: null, onfail: null, onswitch: null,
+  on: () => on() || card(), card: () => by === E && !!E, more, byArtist, onchange: null, onended: null, onfail: null, onswitch: null, onshort: null,
   start(id) { const next = on() || !E ? sdkPlayer : E; if (next !== by) by.pause(); by = next; return by.start(id); },
   paused: () => by.paused(), begun: () => by.begun(), pos: () => by.pos(), dur: () => by.dur(),
   pause() { by.pause(); }, resume() { by.resume(); }, seek(s) { by.seek(s); },
@@ -249,7 +249,11 @@ let hinted = false, short = false;
 if (E) Object.assign(E, {
   onchange: () => by === E && P.onchange && P.onchange(), onended: () => by === E && P.onended && P.onended(), onfail: () => by === E && P.onfail && P.onfail(),
   onask: () => toast("Press play on the Spotify card to start."),
-  onlength(ms) { short = ms > 0 && ms < 31000; if (short && !hinted) { hinted = true; toast("Spotify is playing a preview. For whole songs, log in to Spotify: use Spotify in the menu at the top right."); } },
+  onlength(ms) {
+    short = ms > 0 && ms < 31000; if (!short) return;
+    if (P.onshort && window.YouTubePlayer && window.YouTubePlayer.ready()) return P.onshort(); // whole songs from YouTube instead
+    if (!hinted) { hinted = true; toast("Spotify is playing a preview. For whole songs, log in to Spotify, or add YouTube: use Spotify in the menu at the top right."); }
+  },
 });
 function setCard(v) { E.set(v); hinted = short = false; if (P.onswitch) P.onswitch(); render(); }
 
@@ -383,9 +387,9 @@ addEventListener("focus", () => { // back from Spotify's login page: make a play
 });
 function render() {
   const b = $("spBtn"); if (!b) return;
-  $("spLabel").textContent = linked() ? "Spotify linked" : card() ? "Spotify on" : "Link Spotify";
+  $("spLabel").textContent = "Settings: " + (linked() ? "Spotify linked" : card() ? "Spotify on" : "Spotify") + " and YouTube";
   b.title = linked() ? (token.name ? "Linked as " + token.name : "Linked") : card() ? "Spotify is on" : "Link Spotify to save songs and play them in full";
-  b.setAttribute("aria-label", b.title);
+  b.setAttribute("aria-label", $("spLabel").textContent); b.title = "Whole songs from Spotify or YouTube. " + b.title;
   $("spBody").replaceChildren(...dialogBody());
   const box = $("saveBox"); if (box && box._g) fill(box, box._g);
   if (window.SpotifyLink && SpotifyLink.onchange) SpotifyLink.onchange();

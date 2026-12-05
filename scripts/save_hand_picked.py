@@ -15,6 +15,10 @@ def save(h):
     for key in ("add", "drop"):
         rows = ",\n".join(f"  {json.dumps(k, ensure_ascii=False)}: {line(v)}" for k, v in h[key].items())
         parts.append(f" {json.dumps(key)}: {{\n{rows}\n }}")
-    rest = [k for k in h if k not in ("add", "drop")]
-    parts += [f" {json.dumps(k, ensure_ascii=False)}: {json.dumps(h[k], ensure_ascii=False)}" for k in rest]
+    for key in [k for k in h if k not in ("add", "drop")]:
+        if isinstance(h[key], dict):  # "song": one artist per line
+            rows = ",\n".join(f"  {json.dumps(k, ensure_ascii=False)}: {line(v)}" for k, v in sorted(h[key].items(), key=lambda kv: kv[0].lower()))
+            parts.append(f" {json.dumps(key, ensure_ascii=False)}: {{\n{rows}\n }}")
+        else:
+            parts.append(f" {json.dumps(key, ensure_ascii=False)}: {json.dumps(h[key], ensure_ascii=False)}")
     PATH.write_text("{\n" + ",\n".join(parts) + "\n}", encoding="utf-8", newline="\n")

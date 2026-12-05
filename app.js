@@ -217,7 +217,7 @@ function recolor() {
     colors = G.map(g => css3(rgb(ramp[Math.max(0, Math.min(ramp.length - 1, Math.floor((g[S.ac] - p2) / (p98 - p2) * ramp.length)))])));
     labelCol = colors.map(() => ink);
   }
-  hazeDirty = true;
+  rgbOf = colors.map(c => c.match(/\d+/g).map(Number)); hazeDirty = true;
   const L = $("legend");
   if (ac === "original") {
     L.replaceChildren(...[["#e24632", "Red: more energy"], ["#3f9b1f", "Green: more varied"], ["#3467e6", "Blue: more instrumental"]]
@@ -302,17 +302,17 @@ function animateTo() {
   const x0 = posX.slice(), y0 = posY.slice(); anim = 1;
   stopAnim = tween(700, (e, end) => {
     for (let i = 0; i < N; i++) { posX[i] = x0[i] + (tX(i) - x0[i]) * e; posY[i] = y0[i] + (tY(i) - y0[i]) * e; }
-    if (end) anim = 0; hazeDirty = true; paint();
+    if (end) anim = 0; if (end || performance.now() - hazeAt > 180) hazeDirty = true; paint();
   });
 }
 let stopPad = () => {};
 function layout(animate) {
   stopPad();
   const a = { ...PAD }, b = padTarget();
-  const go = e => { for (const n in b) PAD[n] = a[n] + (b[n] - a[n]) * e; hazeDirty = true; chromeDirty = true; paint(); };
+  const go = e => { for (const n in b) PAD[n] = a[n] + (b[n] - a[n]) * e; if (e >= 1) hazeDirty = chromeDirty = true; paint(); }; // the haze stretches meanwhile
   if (!animate || still()) go(1); else stopPad = tween(320, go);
 }
-let raf = 0, hazeDirty = true, chromeDirty = true, chrome = [];
+let raf = 0, hazeDirty = true, chromeDirty = true, chrome = [], rgbOf = [], hazePad = { ...PAD }, hazeAt = 0;
 function draw() { if (S.view === "map") { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); } }
 
 // a soft cloud of the results' own colours, drawn small and stretched
@@ -327,11 +327,21 @@ function puff(col) {
   return p;
 }
 function buildHaze() {
-  hazeDirty = false;
-  const s = Math.min(1, 420 / W); hz.width = Math.ceil(W * s); hz.height = Math.ceil(H * s);
-  const n = Math.max(1, results.length), d = n > 2000 ? 34 : n > 400 ? 46 : 60;
-  hc.globalAlpha = Math.min(.4, .035 + 2.6 / Math.sqrt(n));
-  for (const g of results) hc.drawImage(puff(colors[g.i]), bx(posX[g.i]) * s - d / 2, by(posY[g.i]) * s - d / 2, d, d);
+  hazeDirty = false; hazePad = { ...PAD }; hazeAt = performance.now();
+  const s = Math.min(1, 240 / W), w = Math.ceil(W * s), h = Math.ceil(H * s); // a soft blur: a small canvas is enough
+  if (hz.width !== w || hz.height !== h) { hz.width = w; hz.height = h; } else hc.clearRect(0, 0, w, h);
+  const n = Math.max(1, results.length), d = (n > 2000 ? 34 : n > 400 ? 46 : 60) * 240 / 420;
+  const a = Math.min(.4, .035 + 2.6 / Math.sqrt(n)), cell = Math.max(3, d / 4), cells = new Map();
+  // genres close together share one puff of their mixed colour, as thick as all of theirs: the same cloud from far fewer drawings
+  for (const g of results) {
+    const x = bx(posX[g.i]) * s, y = by(posY[g.i]) * s, key = Math.floor(x / cell) * 65536 + Math.floor(y / cell), c = rgbOf[g.i] || [128, 128, 128];
+    const o = cells.get(key); if (o) { o[0] += x; o[1] += y; o[2] += c[0]; o[3] += c[1]; o[4] += c[2]; o[5]++; } else cells.set(key, [x, y, c[0], c[1], c[2], 1]);
+  }
+  for (const [x, y, r, gr, b, m] of cells.values()) {
+    hc.globalAlpha = 1 - (1 - a) ** m;
+    hc.drawImage(puff(`rgb(${Math.round(r / m)},${Math.round(gr / m)},${Math.round(b / m)})`), x / m - d / 2, y / m - d / 2, d, d);
+  }
+  hc.globalAlpha = 1;
 }
 function readChrome() {
   chromeDirty = false;
@@ -345,7 +355,11 @@ function paint() {
   ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, W, H);
   if ("fontStretch" in ctx) ctx.fontStretch = "semi-condensed";
   ctx.globalAlpha = (css.dark ? .62 : .42) * Math.max(.3, 1 - Math.log2(k) * .16); ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(hz, tx, ty, W * k, H * k); ctx.globalAlpha = 1;
+  { // the haze was made for hazePad: stretch it to the padding now (they differ while the panels slide)
+    const a = hazePad, fx = (W - PAD.l - PAD.r) / (W - a.l - a.r), fy = (H - PAD.t - PAD.b) / (H - a.t - a.b);
+    ctx.drawImage(hz, (PAD.l - a.l * fx) * k + tx, (PAD.t - a.t * fy) * k + ty, W * fx * k, H * fy * k);
+  }
+  ctx.globalAlpha = 1;
   if (isWeird()) paintRings(css);
   const inView = [];
   if (S.fade && results.length < N) {
@@ -599,7 +613,8 @@ let playing = null, failed = null, scanning = false, scanList = [], scanAt = 0, 
 const BARS = 84, peaks = new Float32Array(BARS);
 try { const v = localStorage.getItem("en-vol"); audio.volume = v === null ? .8 : Math.min(1, Math.max(0, +v || 0)); } catch { audio.volume = .8; }
 $("vol").value = audio.volume * 100;
-$("vol").oninput = e => { audio.volume = e.target.value / 100; SP.volume(audio.volume); try { localStorage.setItem("en-vol", audio.volume); } catch {} };
+window.YouTubePlayer.volume(audio.volume);
+$("vol").oninput = e => { audio.volume = e.target.value / 100; SP.volume(audio.volume); YTP.volume(audio.volume); try { localStorage.setItem("en-vol", audio.volume); } catch {} };
 function wake() { // lets the page see the sound; playback works without it
   try {
     if (!actx) {
@@ -618,12 +633,16 @@ const shard = k => shards.get(k) || shards.set(k, new Promise(ok => {
   const sc = el("script", { src: `data/songs/${k}.js?v=${DATA_V}` });
   sc.onload = () => ok(true); sc.onerror = () => { sc.remove(); shards.delete(k); ok(false); }; document.head.append(sc);
 })).get(k);
+// a row: [Spotify preview, or "a:" and the rest of an Apple preview's address, track id, artist, song, key artist?]; no id: a song still to be found
+const APPLE_AUDIO = "https://audio-ssl.itunes.apple.com/itunes-assets/";
+const row = ([preview, track_id, artist, track, key]) => { const ap = preview.startsWith("a:");
+  return { track, artist, track_id: track_id || "want:" + artist, preview: ap ? "" : preview, url: ap ? APPLE_AUDIO + preview.slice(2) : "", page: "", via: ap ? "Apple preview" : "", key: !!key, want: !track_id }; };
 function loadSongs(g) {
   const k = g.i % SHARDS;
   return g.songsLoading ||= shard(k).then(got => {
     const first = g.songs ? g.songs[0] : { track: g.track, artist: g.artist, track_id: g.track_id, preview: g.preview, url: "", page: "", via: "" };
     const rows = ((window.EN_SONGS || {})[k] || {})[g.slug] || [];
-    g.songs = [first, ...rows.filter(r => r[1] !== first.track_id).map(([preview, track_id, artist, track, key]) => ({ track, artist, track_id: track_id || "want:" + artist, preview, url: "", page: "", via: "", key: !!key, want: !track_id }))];
+    g.songs = [first, ...rows.filter(r => r[1] !== first.track_id).map(row)];
     g.keys = rows.filter(r => r[4]).map(r => r[2]); { const had = new Set(g.keys.map(Apple.norm)); g.others = rows.filter(r => !r[4] && !had.has(Apple.norm(r[2])) && had.add(Apple.norm(r[2]))).map(r => r[2]); }
     g.at = Math.max(0, g.songs.findIndex(o => o.track_id === g.track_id));
     if (!got) g.songsLoading = null; // only its own song for now: try the file again when next asked
@@ -633,14 +652,16 @@ function loadSongs(g) {
 // a genre carries its current song in track, artist, track_id and preview, so everything that shows or saves a song follows along
 function setSong(g, n) { if (!g.songs || !g.songs[n]) return; g.at = n; const { key, want, ...song } = g.songs[n]; Object.assign(g, { url: "", page: "", via: "", spare: "", of: "" }, song); if (g === S.sel) showSong(g); }
 
-// ---------- what makes the sound: a 30-second preview, or the whole song through Spotify
-const SP = SpotifyLink.player;
-let full = false, misses = 0, turn = 0, keep = true;
+// ---------- what makes the sound: the whole song through Spotify, else the whole song from YouTube, else a 30-second preview
+const SP = SpotifyLink.player, YTP = window.YouTubePlayer;
+let full = false, eng = SP, misses = 0, turn = 0, keep = true; // full: a whole-song player is in use, eng: which one (SP or YTP)
+let spShort = false; // Spotify's player here gives only previews (not logged in): go to YouTube first
 try { keep = localStorage.getItem("en-keep") !== "0"; } catch {}
-const isPaused = () => full ? SP.paused() : audio.paused, pos = () => full ? SP.pos() : audio.currentTime, dur = () => (full ? SP.dur() : audio.duration) || 0;
-const pauseAll = () => full ? SP.pause() : audio.pause();
+const isPaused = () => full ? eng.paused() : audio.paused, pos = () => full ? eng.pos() : audio.currentTime, dur = () => (full ? eng.dur() : audio.duration) || 0;
+const pauseAll = () => full ? eng.pause() : audio.pause();
+const wholeRelease = g => !!g.url && g.via !== "Apple preview", spId = id => /^[0-9A-Za-z]{22}$/.test(id || "");
 function clip(g) {
-  full = false; SP.pause();
+  full = false; SP.pause(); YTP.stop();
   if (!g.preview && !g.url && !g.spare) return missed(g, g.track_id);
   audio.src = g.url || (g.preview ? "https://p.scdn.co/mp3-preview/" + g.preview : g.spare); playClip(g);
 }
@@ -658,14 +679,29 @@ function missed(g, id) { // this song can't be heard: say so, and move on if som
   if ((scanning || keep) && ++misses < 8) setTimeout(() => { if (t === turn && playing === g && g.track_id === id) scanning ? scanNext() : stay || g.of ? nextBy(true) : nextSong(true); }, 600);
 }
 function start(g) { // from the top of the genre's current song
-  const id = g.track_id; turn++; failed = null; peaks.fill(0); g.played = (g.played || new Set()).add(id); loadSongs(g);
-  if (g.url || !SP.on()) return clip(g);
-  full = true; audio.pause();
+  const id = g.track_id; turn++; failed = null; peaks.fill(0); g.played = (g.played || new Set()).add(id); loadSongs(g); heardLater(g);
+  if (wholeRelease(g)) return clip(g); // a free release plays whole as it is
+  if (SP.on() && spId(id) && !(spShort && YTP.ready())) return spStart(g);
+  if (YTP.on()) return ytStart(g);
+  clip(g);
+}
+function spStart(g) {
+  const id = g.track_id; full = true; eng = SP; YTP.stop(); audio.pause();
   SP.start(id).catch(e => {
-    if (playing !== g || g.track_id !== id || !full) return;
+    if (playing !== g || g.track_id !== id || !full || eng !== SP) return;
+    if (YTP.on()) return ytStart(g); // Spotify can't play it here: YouTube, then the preview
     if (e.message) SpotifyLink.toast(e.message, true);
     clip(g); syncPlay();
   });
+}
+function ytStart(g) { // look the song up on YouTube (once; it is remembered), play it there, or fall back to the preview
+  const id = g.track_id, t = turn; full = true; eng = YTP; SP.pause(); audio.pause(); syncPlay();
+  const back = msg => { if (t !== turn || playing !== g || g.track_id !== id) return; if (msg) SpotifyLink.toast(msg, true); clip(g); syncPlay(); };
+  YTP.find(g).then(v => {
+    if (t !== turn || playing !== g || g.track_id !== id) return;
+    if (!v) return back(""); // nothing on YouTube that fits: the preview
+    return YTP.start(v).catch(e => back(e.message));
+  }, e => back(e.message));
 }
 function play(g, goingBack) {
   if (playing === g && !isPaused()) { pauseAll(); return; }
@@ -674,7 +710,7 @@ function play(g, goingBack) {
     if (playing && !goingBack) remember();
     playing = g; misses = 0; start(g);
   } else if (failed && failed !== "blocked") start(g);
-  else if (full) SP.resume(); else playClip(g);
+  else if (full) eng.resume(); else playClip(g);
   syncPlay();
 }
 const remember = () => { back.push([playing, playing.track_id]); if (back.length > 200) back.shift(); };
@@ -687,13 +723,18 @@ const APPLE_KIND = { "Pop": "pop", "Rock": "rock|alternative|metal|blues", "Indi
   "Reggae & Dub": "reggae|dancehall|dub", "Afrobeat & African": "afro|african|world|highlife", "South Asian & Filmi": "bollywood|indian|tamil|telugu|punjabi|world|devotional",
   "Religious & Gospel": "christian|gospel|inspirational|devotional|religious", "Soundtrack, Stage & Spoken": "soundtrack|anime|vocal|spoken|comedy|musical", "Children's": "children" };
 const appleKind = g => { const k = g && g.families.map(f => APPLE_KIND[f]).filter(Boolean).join("|"); return k ? new RegExp(k, "i") : null; };
-async function songsBy(artist, g) {
-  if (SP.on()) { const s = await SP.byArtist(artist); if (s.length) return s; }
-  return spotifyFirst(await Apple.songs(artist, "", appleKind(g)));
+async function songsBy(artist, g, hint) { // hint: the song picked for them in this genre, put first when found
+  let list = SP.on() ? await SP.byArtist(artist) : [];
+  if (!list.length) list = spotifyFirst(await Apple.songs(artist, hint || "", appleKind(g)));
+  return hintFirst(list, hint);
 }
+const hintFirst = (list, hint) => { // the picked song first, if it is among them
+  const h = hint && plain(hint), i = h ? list.findIndex(x => plain(x.track) === h) : -1, j = i < 0 && h ? list.findIndex(x => plain(x.track).startsWith(h)) : i;
+  return j > 0 ? [list[j], ...list.slice(0, j), ...list.slice(j + 1)] : list;
+};
 const spotifyFirst = list => SP.on() ? [...list.filter(x => !x.url), ...list.filter(x => x.url)] : list; // whole songs before Apple's previews
-async function addSongs(g, artist, most, at) { // puts up to `most` new songs by the artist into the list; returns the first one's place
-  const found = (await songsBy(artist, g)).filter(x => !g.songs.some(o => o.track_id === x.track_id || Apple.norm(o.track) === Apple.norm(x.track) && Apple.norm(o.artist) === Apple.norm(x.artist))).slice(0, most).map(x => ({ key: true, ...x }));
+async function addSongs(g, artist, most, at, hint) { // puts up to `most` new songs by the artist into the list; returns the first one's place
+  const found = (await songsBy(artist, g, hint)).filter(x => !g.songs.some(o => o.track_id === x.track_id || Apple.norm(o.track) === Apple.norm(x.track) && Apple.norm(o.artist) === Apple.norm(x.artist))).slice(0, most).map(x => ({ key: true, ...x }));
   const now = g.track_id; g.songs.splice(at, 0, ...found); g.at = Math.max(0, g.songs.findIndex(o => o.track_id === now));
   return found.length ? at : -1;
 }
@@ -706,7 +747,7 @@ async function playAt(g, n) { // a row may still need its song found
   playSong(g, k); showSongs(g);
 }
 async function fillRow(g, s) { // -1: nothing exists, so the row goes; -2: couldn't ask
-  let k; try { k = await addSongs(g, s.artist, 2, g.songs.indexOf(s)); } catch { return -2; }
+  let k; try { k = await addSongs(g, s.artist, 2, g.songs.indexOf(s), s.track); } catch { return -2; }
   const i = g.songs.indexOf(s); if (i < 0) return -1;
   g.songs.splice(i, 1); g.at = Math.max(0, g.songs.findIndex(o => o.track_id === g.track_id));
   if (k < 0) { (g.none = g.none || new Set()).add(s.artist); if (g === S.sel) showSongs(g); }
@@ -748,17 +789,18 @@ function artistSongs(g, artist) { // a list that keeps its order: the genre's ow
     const p = (async () => {
       await loadSongs(g);
       const own = [g, ...(g.songs || [])].filter(x => !x.want && x.artist && (Apple.norm(x.artist) === me || Apple.norm(x.of || "") === me)).map(here);
-      const known = own.find(x => !x.via && Apple.norm(x.artist) === me);
+      const known = own.find(x => !x.via && Apple.norm(x.artist) === me), picked = (g.songs || []).find(x => x.want && x.track && Apple.norm(x.artist) === me);
       if (own.length > 1) own.sort((a, b) => g.songs.findIndex(o => o.track_id === a.track_id) - g.songs.findIndex(o => o.track_id === b.track_id));
       const mine = SP.on() ? await SP.byArtist(artist) : []; let more = [], failed = false;
-      try { more = spotifyFirst(await Apple.songs(artist, known ? known.track : "", appleKind(g))); } catch (e) { if (!mine.length && !own.length) throw e; failed = true; }
-      const list = [];
+      try { more = spotifyFirst(await Apple.songs(artist, known ? known.track : picked ? picked.track : "", appleKind(g))); } catch (e) { if (!mine.length && !own.length) throw e; failed = true; }
+      let list = [];
       for (const x of [...own, ...mine, ...more]) {
         const o = list.find(o => sameSong(o, x));
         if (!o) list.push({ ...x, of: artist });
         else { o.album = o.album || x.album; o.spare = o.spare || x.spare || (o.url ? "" : x.url); if (SP.on() && o.url && !x.url) Object.assign(o, here(x), { spare: o.url }); }
       }
       if (failed) setTimeout(() => g.by.delete(key), 30000); // only what was known: search again later
+      if (picked && !own.length) list = hintFirst(list, picked.track);
       return list;
     })();
     g.by.set(key, p); p.catch(() => g.by.delete(key));
@@ -932,11 +974,25 @@ audio.addEventListener("playing", () => { if (!full) began(); });
   syncPlay(); if (t === "ended" && !full) ended();
   if (t === "play" && !beat) beat = requestAnimationFrame(pulse);
 }));
-SP.onchange = () => { if (!full) return; if (!SP.paused()) { if (SP.begun()) began(); if (!beat) beat = requestAnimationFrame(pulse); } syncPlay(); };
-SP.onended = () => { if (full) ended(); };
-SP.onfail = () => { if (full && playing) { clip(playing); syncPlay(); } }; // Spotify can't play it here: use the preview
-SP.onrelogin = was => { const g = playing; SpotifyEmbed.reset(); if (g && full) { if (was) start(g); else playing = null; } syncPlay(); };
-SP.onswitch = () => { const g = playing; if (!g || full === SP.on()) return; const was = !isPaused(); pauseAll(); if (was) start(g); else playing = null; syncPlay(); if (S.sel) showSongs(S.sel); };
+for (const E of [SP, YTP]) {
+  E.onchange = () => { if (!full || eng !== E) return; if (!E.paused()) { if (E.begun()) began(); if (!beat) beat = requestAnimationFrame(pulse); } syncPlay(); };
+  E.onended = () => { if (full && eng === E) ended(); };
+}
+SP.onfail = () => { if (full && eng === SP && playing) { if (YTP.on()) ytStart(playing); else clip(playing); syncPlay(); } }; // Spotify can't play it here: YouTube, else the preview
+YTP.onfail = () => { if (full && eng === YTP && playing) { clip(playing); syncPlay(); } }; // the video won't play here: the preview
+SP.onshort = () => { // Spotify's player only gives previews in this browser: whole songs from YouTube instead, from now on
+  if (!YTP.ready()) return;
+  spShort = true; const g = playing;
+  if (g && full && eng === SP) { SP.pause(); ytStart(g); }
+};
+SP.onrelogin = was => { const g = playing; SpotifyEmbed.reset(); spShort = false; if (g && full && eng === SP) { if (was) start(g); else playing = null; } syncPlay(); };
+SP.onswitch = YTP.onswitch = () => { // Spotify or YouTube turned on or off: the song playing starts again the new way
+  spShort = false; const g = playing; if (!g) return;
+  const was = !isPaused(); pauseAll(); YTP.stop(); full = false;
+  if (was) start(g); else playing = null; syncPlay(); if (S.sel) showSongs(S.sel);
+};
+$("ytToPreview").onclick = () => { const g = playing; if (g) { clip(g); syncPlay(); } };
+$("spBtn").addEventListener("click", () => YTP.render()); // fresh counts each time the dialog opens
 function setKeep(v) {
   keep = v; try { localStorage.setItem("en-keep", v ? "1" : "0"); } catch {}
   $("keep").setAttribute("aria-pressed", v); $("keep").title = v ? "More songs will follow (R)" : "Stops after this song (R)";
@@ -974,7 +1030,7 @@ function drawWave() { // the preview's own waveform, drawn as it is heard
 }
 audio.addEventListener("timeupdate", () => { if (!beat) drawWave(); });
 $("seek").oninput = e => { seeking = true; if (!full && audio.duration && dockG() === playing) audio.currentTime = e.target.value / 1000 * audio.duration; drawWave(); };
-$("seek").onchange = e => { seeking = false; if (full && dur() && dockG() === playing) SP.seek(e.target.value / 1000 * dur()); drawWave(); };
+$("seek").onchange = e => { seeking = false; if (full && dur() && dockG() === playing) eng.seek(e.target.value / 1000 * dur()); drawWave(); };
 
 function showCard(on) { // Spotify's player must be seen whole while it is the one playing
   if (on === document.body.hasAttribute("data-card")) return;
@@ -984,7 +1040,8 @@ const dockG = () => playing && !isPaused() ? playing : S.sel || playing;
 const isOn = g => !!g && playing === g && !isPaused();
 function syncPlay() {
   const g = dockG(), on = isOn(g);
-  showCard(full && SP.card() && g === playing);
+  showCard(full && eng === SP && SP.card() && g === playing);
+  $("ytCard").hidden = !(full && eng === YTP && playing); // YouTube's player is shown whenever it is the one in use
   setIc("dPlayIc", on ? "pause" : "play"); $("dPlay").setAttribute("aria-label", on ? "Pause" : "Play");
   $("dName").disabled = !g; $("seek").disabled = $("skip").disabled = $("byNext").disabled = !g; $("byNext").querySelector(".lbl").textContent = g ? `Another song by ${artistOf(g)}` : "Another song by this artist"; $("prev").disabled = !back.length;
   $("dGenre").textContent = g ? g.genre : "Pick a dot, any dot";
@@ -1004,6 +1061,10 @@ const songKey = g => g.track_id || g.page || `${g.artist}|${g.track}`;
 const isFavG = g => favG.includes(g.slug), favAt = g => favS.findIndex(s => s.id === songKey(g));
 const ytFind = g => "https://www.youtube.com/results?search_query=" + encodeURIComponent(`${g.artist} ${g.track}`);
 const spFind = g => "https://open.spotify.com/search/" + encodeURIComponent(`${g.artist} ${g.track}`);
+function ytDownload(g, a) { // with Audio Grabber: search and save; otherwise follow the normal search link
+  a.addEventListener("click", e => { if (AudioGrabber.download(g)) e.preventDefault(); });
+  return a;
+}
 function favSave() {
   try { localStorage.setItem("en-fav-genres", JSON.stringify(favG)); localStorage.setItem("en-fav-songs", JSON.stringify(favS)); } catch {}
   syncFav();
@@ -1029,13 +1090,13 @@ function syncFav() {
 }
 function showFavBox(g) { // under the Spotify button: the site's own favorites, and where else to look for a song that isn't on Spotify
   const box = $("favBox"); if (!box || S.sel !== g) return;
-  const on = favAt(g) >= 0, off = SpotifyLink.status(g).none, ext = (t, href) => el("a", { className: "ext", href, target: "_blank", rel: "noopener" }, ic("out"), t);
+  const on = favAt(g) >= 0, off = SpotifyLink.status(g).none, ext = (t, href, icon = "out") => el("a", { className: "ext", href, target: "_blank", rel: "noopener" }, ic(icon), t);
   const b = el("button", { className: off ? "wide save" + (on ? " saved" : "") : "link", ariaPressed: String(on) }, ic("star"),
     off ? on ? "In my favorites" : "Save to my favorites" : on ? "In my favorites on this site" : "Save to my favorites on this site");
   b.title = on ? "Press to take it out of your favorites" : off ? "Kept in this browser. Shortcut: S" : "Kept in this browser";
   b.onclick = () => favSong(g);
   box.replaceChildren(...(off ? [el("p", { className: "quiet", textContent: "This song isn't on Spotify. Keep it here instead, or look for it elsewhere:" })] : []), b,
-    ...(off ? [el("div", { className: "where" }, ext("Find on YouTube", ytFind(g)), ext("Look for it on Spotify", spFind(g)))] : []));
+    ...(off ? [el("div", { className: "where" }, ytDownload(g, ext("Find & download on YouTube", ytFind(g), "down")), ext("Look for it on Spotify", spFind(g)))] : []));
 }
 function renderFavs() {
   const x = (label, fn) => { const b = el("button", { className: "btn icon bare", ariaLabel: label, title: label }, ic("x")); b.onclick = fn; return b; };
@@ -1049,23 +1110,78 @@ function renderFavs() {
     const g = G.find(o => o.slug === s.g), b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: s.track }), el("small", { textContent: [s.artist, s.genre].filter(Boolean).join(" · ") })));
     b.disabled = !g; b.title = g ? `Play it in ${g.genre}` : "Its genre is gone";
     b.onclick = () => playFav(s);
-    const yt = el("a", { className: "btn icon bare", href: ytFind(s), target: "_blank", rel: "noopener", ariaLabel: `Find “${s.track}” on YouTube`, title: "Find on YouTube" }, ic("out"));
+    const yt = el("a", { className: "btn icon bare", href: ytFind(s), target: "_blank", rel: "noopener", ariaLabel: `Find and download “${s.track}” on YouTube`, title: "Find and download on YouTube with Audio Grabber" }, ic("down"));
+    ytDownload(s, yt);
     return el("li", {}, b, yt, x(`Take “${s.track}” out of your favorites`, () => { favS = favS.filter(o => o !== s); favSave(); }));
   })) : el("p", { className: "quiet", textContent: "None yet. Save a song with the heart in the player or the button under it in the Listen tab." });
-  $("favBody").replaceChildren(el("h3", { textContent: `Genres (${gs.length})` }), genres, el("h3", { textContent: `Songs (${favS.length})` }), songs,
+  const phone = el("button", { className: "link", textContent: "Copy for the phone app" }); // the Jelly Star app's "Bring favorites over" reads this
+  phone.onclick = () => {
+    const text = JSON.stringify({ v: 1, g: favG, s: favS.filter(s => s.preview || s.url).map(s => ({ t: s.track, a: s.artist, p: s.preview || "", u: s.url || "", g: s.g })) });
+    navigator.clipboard.writeText(text).then(() => SpotifyLink.toast("Copied. Send it to your phone and paste it in the app's Songs tab."), () => SpotifyLink.toast("Couldn't copy. Try again.", true));
+  };
+  $("favBody").replaceChildren(el("h3", { textContent: `Genres (${gs.length})` }), genres, el("h3", { textContent: `Songs (${favS.length})` }), songs, ...(gs.length || favS.length ? [phone] : []),
     el("p", { className: "note", textContent: "Favorites are kept in this browser only, on this device. Songs on Spotify can also be saved to your Spotify library." }));
 }
-function playFav(s) {
+function playFav(s) { // a saved song, from favorites or the history: find it in its genre's list, or put it there
   const g = G.find(o => o.slug === s.g); if (!g) return;
-  $("favDialog").close();
+  for (const d of ["favDialog", "histDialog"]) if ($(d).open) $(d).close();
   loadSongs(g).then(list => {
     let n = list.findIndex(o => o.track_id && o.track_id === s.track_id || o.page && o.page === s.page);
-    if (n < 0) { const { id, g: _, genre, ...song } = s; n = Math.min(g.at + 1, list.length); list.splice(n, 0, song); }
+    if (n < 0) { const { id, g: _, genre, t, ...song } = s; n = Math.min(g.at + 1, list.length); list.splice(n, 0, song); }
     if (S.sel !== g) select(g, false);
     playSong(g, n); centre(g);
   });
 }
 $("favBtn").onclick = () => { renderFavs(); $("favDialog").showModal(); }; $("favClose").onclick = () => $("favDialog").close();
+
+// ---------- listening history: each song heard for 5 seconds, newest first, kept in this browser only
+const HIST_MAX = 1000;
+let hist = favLoad("en-history"), histAll = false;
+function heardLater(g) { // called as a song starts: log it if it is still playing 5 seconds later
+  const t = turn, id = g.track_id;
+  setTimeout(() => {
+    if (t !== turn || playing !== g || g.track_id !== id || failed === g || isPaused()) return;
+    const { track, artist, track_id, url, page, preview, spare, via } = g;
+    if (hist[0] && hist[0].track_id === track_id && hist[0].g === g.slug) return; // the same song again, straight after
+    hist.unshift({ t: Date.now(), track, artist, of: artistOf(g), track_id, url, page, preview, spare, via, g: g.slug, genre: g.genre });
+    if (hist.length > HIST_MAX) hist.length = HIST_MAX;
+    try { localStorage.setItem("en-history", JSON.stringify(hist)); } catch {}
+    if ($("histDialog").open) renderHist();
+  }, 5000);
+}
+const dayName = ms => {
+  const d = new Date(ms), today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = Math.round((today - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  return days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) });
+};
+function renderHist() {
+  const body = $("histBody");
+  if (!hist.length) return body.replaceChildren(el("p", { className: "quiet", textContent: "Nothing yet. Songs show up here once you have heard them for 5 seconds." }));
+  const count = new Map(); for (const h of hist) count.set(h.g, (count.get(h.g) || 0) + 1);
+  const top = [...count].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => [G.find(o => o.slug === k), n]).filter(([g]) => g);
+  const some = histAll ? hist : hist.slice(0, 100), out = [];
+  if (top.length) out.push(el("h3", { textContent: "Heard most" }), el("div", { className: "pills" }, ...top.map(([g, n]) => {
+    const b = el("button", { textContent: `${g.genre} (${n})`, title: `Open ${g.genre}` }); b.onclick = () => { $("histDialog").close(); select(g, true); centre(g); }; return b;
+  })));
+  let day = "", list = null;
+  for (const h of some) {
+    const d = dayName(h.t);
+    if (d !== day) { day = d; list = el("ul", { className: "favs" }); out.push(el("h3", { textContent: d }), list); }
+    const g = G.find(o => o.slug === h.g), b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: h.track }),
+      el("small", { textContent: [h.artist, h.genre, new Date(h.t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })].filter(Boolean).join(" · ") })));
+    b.disabled = !g; b.title = g ? "Hear it again" : "Its genre is gone"; b.onclick = () => playFav(h);
+    const fav = el("button", { className: "btn icon bare", ariaPressed: String(favS.some(s => s.id === songKey(h))) }, ic("star"));
+    fav.title = fav.ariaLabel = `Keep “${h.track}” in your favorites`;
+    fav.onclick = () => { favSong({ ...h, slug: h.g }); renderHist(); };
+    list.append(el("li", {}, b, fav));
+  }
+  const more = el("button", { className: "link", textContent: histAll ? "Show fewer" : `Show all ${hist.length}` }); more.onclick = () => { histAll = !histAll; renderHist(); };
+  const clear = el("button", { className: "link", textContent: "Clear history" });
+  clear.onclick = () => { if (!confirm("Clear your whole listening history in this browser? This can't be undone.")) return; hist = []; try { localStorage.removeItem("en-history"); } catch {} renderHist(); };
+  body.replaceChildren(el("p", { className: "quiet", textContent: `${hist.length.toLocaleString()} song${hist.length === 1 ? "" : "s"} heard. Kept in this browser only.` }), ...out,
+    el("div", { className: "foot" }, ...(hist.length > some.length || histAll ? [more] : []), clear));
+}
+$("histBtn").onclick = () => { renderHist(); $("histDialog").showModal(); }; $("histClose").onclick = () => $("histDialog").close();
 function syncSave() {
   const g = dockG(), s = g ? SpotifyLink.status(g) : {}, b = $("dSave"), fav = !!g && s.none && favAt(g) >= 0;
   b.disabled = !g || s.working; b.setAttribute("aria-pressed", s.none ? fav : !!s.saved);
@@ -1279,7 +1395,7 @@ function showSongs(g) { // the artist list in the panel
   const mine = !!story && story.g === g, each = el("button", { className: "wide" }, ic(mine ? "x" : "play"), mine ? "Stop going down the list" : old ? `Play its history, one song each from the oldest` : "Play one song by each, down the list");
   each.dataset.k = "each"; each.onclick = () => { if (mine) { story = null; showSongs(g); } else startStory(g, rows.map(r => r.a), 0); };
   const more = el("button", { className: "link", textContent: allArtists ? "Show fewer" : `Show all ${rows.length}` }); more.dataset.k = "more"; more.onclick = () => { allArtists = !allArtists; showSongs(g); };
-  const how = el("button", { className: "link", textContent: SpotifyLink.status(g).card ? "Playing with Spotify" : SP.on() ? "Playing full songs" : "Play full songs" }); how.title = "Spotify settings"; how.onclick = () => SpotifyLink.open();
+  const how = el("button", { className: "link", textContent: SpotifyLink.status(g).card ? "Playing with Spotify" : SP.on() || YTP.on() ? "Playing whole songs" : "Play whole songs" }); how.title = "Whole songs from Spotify or YouTube"; how.onclick = () => SpotifyLink.open();
   const list = el("div", { className: "artists" });
   for (const r of some) {
     const me = Apple.norm(r.a) === cur, meta = [r.key ? "key artist" : "", r.year ? "started " + r.year : "", r.song ? r.song.track : "a song is found when you play it"].filter(Boolean).join(" · ");
@@ -1695,22 +1811,28 @@ const similarIn = (g, pool) => { let best = null, bd = Infinity; for (const o of
 // ---------- artists: every artist in the data and the genres they are in (data/artists.js, fetched when first needed)
 let artistsAsked = null, AL = [], AM = new Map();
 const fold = s => { s = s.toLowerCase(); return /^[ -~]*$/.test(s) ? s : s.normalize("NFKD").replace(/\p{M}/gu, ""); };
-const DATA_V = "20261204l";
+const DATA_V = "20261205a";
 const loadArtists = () => artistsAsked = artistsAsked || new Promise((ok, no) => {
   const s = el("script", { src: "data/artists.js?v=" + DATA_V });
-  s.onload = () => {
+  s.onload = () => { // 118,000 lines: read a slice at a time, so the page never stops to do it
     const of = t => t ? t.split(",").map(x => parseInt(x, 36)) : [], many = t => t ? t.split(",").length : 0;
-    AL = window.EN_ARTISTS.split("\n").map(l => {
-      const [n, a, b] = l.split("\t"); let set;
-      return { n, f: fold(n), many: many(a) * 2 + many(b), get set() { return set = set || new Set([...of(a), ...of(b)]); } };
-    });
-    for (const a of AL) if (!AM.has(a.f)) AM.set(a.f, a);
-    ok();
+    const lines = window.EN_ARTISTS.split("\n"), list = []; let at = 0;
+    (function slice() {
+      const end = Math.min(lines.length, at + 6000);
+      for (; at < end; at++) {
+        const [n, a, b] = lines[at].split("\t"); let set;
+        const x = { n, f: fold(n), many: many(a) * 2 + many(b), get set() { return set = set || new Set([...of(a), ...of(b)]); } };
+        list.push(x); if (!AM.has(x.f)) AM.set(x.f, x);
+      }
+      if (at < lines.length) return setTimeout(slice);
+      AL = list; window.EN_ARTISTS = ""; ok();
+    })();
   };
   s.onerror = () => { artistsAsked = null; no(); };
   document.head.append(s);
 });
 const findArtist = n => AM.get(fold(n));
+setTimeout(() => (window.requestIdleCallback || setTimeout)(() => loadArtists().catch(() => {})), 2500); // ready before the first search
 function artistHits(q) {
   q = fold(q.trim()); const out = [];
   if (q.length < 2) return out;
@@ -1777,7 +1899,7 @@ function setFilters(open) {
 $("toggleFilters").onclick = () => setFilters(!filtersOpen());
 $("fClose").onclick = () => { setFilters(false); $("toggleFilters").focus(); };
 $("aboutBtn").onclick = () => $("aboutDialog").showModal(); $("abClose").onclick = () => $("aboutDialog").close();
-for (const id of ["aboutDialog", "spDialog", "favDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
+for (const id of ["aboutDialog", "spDialog", "favDialog", "histDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
 petals($("logo"), [92, 62, 100, 74, 86], ["#f0532d", "#e8a20c", "#3f9b1f", "#2f7de0", "#a24fd0"]);
 // ---- menus: what the map shows, the top-right menu, and the player's other ways to play
 const MENUS = [["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"], ["dMore", "dockMenu"]];

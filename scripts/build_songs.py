@@ -6,10 +6,15 @@ Source: data/raw/genre_artists.json of https://github.com/HoangTran0410/everynoi
 the artists at the top of its Every Noise page as [weight, preview, track id, artist, track], strongest first.
 data/key_artists.json then puts each genre's key artists first. One with no song in that list gets its song from another
 genre's list, or a row without a song, which the page fills when it is played.
+With WORKFOLDER/apple.json (from fetch_apple.py), a key artist with no song of their own here gets one of their songs on Apple,
+as long as Apple files that act under a style that fits the genre (two acts can share a name). An act whose one Every Noise
+song already stands for them in several genres gets another of their songs in the genres that borrowed it.
+Karaoke, sped-up and other off-style versions are left out of genres that are not about them.
 """
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -21,6 +26,64 @@ SOUND = ("electric", "bouncy", "energy", "dynamics", "instrumental")
 # genres that were renamed between the two captures
 OLD = {"musicapitiusa": "msicapitiusa", "gabber": "gabba", "pixel": "minecraft"}
 ROOT = Path(__file__).resolve().parent.parent
+APPLE_AUDIO = "https://audio-ssl.itunes.apple.com/itunes-assets/"  # app.js stores Apple previews as "a:" + the rest
+# Apple's genre names that fit each family; the same table as APPLE_KIND in app.js
+APPLE_KIND = {"Pop": "pop", "Rock": "rock|alternative|metal|blues", "Indie & Alternative": "alternative|indie|rock|pop|electronic", "Metal": "metal|rock",
+              "Punk & Hardcore": "punk|rock|alternative|metal", "Hip hop & Rap": "hip.hop|rap", "Electronic & Dance": "electronic|dance|house|techno|trance|drum|dubstep",
+              "Ambient & Experimental": "electronic|ambient|avant|new age|experimental|classical", "R&B, Soul & Funk": "r&b|soul|funk|disco", "Jazz": "jazz", "Blues": "blues",
+              "Country & Americana": "country|americana|bluegrass|folk", "Folk & Singer-songwriter": "folk|singer|songwriter|country|world",
+              "Classical & Orchestral": "classical|opera|soundtrack", "Latin & Caribbean": "latin|salsa|tropical|reggaeton|urbano|mexic|brazil|mpb|samba|sertanejo|forr|axé|bachata|merengue|cumbia",
+              "Reggae & Dub": "reggae|dancehall|dub", "Afrobeat & African": "afro|african|world|highlife", "South Asian & Filmi": "bollywood|indian|tamil|telugu|punjabi|world|devotional",
+              "Religious & Gospel": "christian|gospel|inspirational|devotional|religious", "Soundtrack, Stage & Spoken": "soundtrack|anime|vocal|spoken|comedy|musical", "Children's": "children"}
+# versions made to stand in for a song, and the genres that are about them
+COPY = re.compile(r"karaoke|in the style of|made (?:famous|popular) by|originally (?:performed|by)|backing track|lullaby version|ringtone|\binstrumental only\b", re.I)
+COPY_OK = re.compile(r"karaoke|ringtone|backing|cover|kids|children|lullab|workout|glee|erotica|product|beats|baby|kindie|barn|sleep|piano")
+FAST = re.compile(r"\bsped[ -]?up\b|\bslowed\b|\bnightcore\b|\b8d audio\b", re.I)
+FAST_OK = re.compile(r"phonk|slowed|sped|nightcore|lo-?fi|8d|weirdcore|hyperpop|funk|rap|hip hop|drill|club|meme|viral|trap|gym|witch|electronic|house|tiktok|sad")
+SIDE = re.compile(r"\blive\b|\bdemo\b|remix|\bmix\)|\bedit\b|acoustic|version|instrumental|karaoke|interview|commentary|\bintro\b|\bskit\b|medley", re.I)
+HOLIDAY = re.compile(r"christmas|xmas|rudolph|santa|jingle|sleigh|navidad|no[eë]l|weihnacht|reindeer|snowman|holiday", re.I)
+POPULAR = re.compile(r"pop|rock|hip.hop|rap|r&b|soul|dance|electronic|alternative|funk|disco|blues", re.I)
+REUSED = 3  # a borrowed song that already stands for the act in this many genres is swapped for another of theirs
+
+
+def anorm(s):
+    """Apple.norm in apple.js"""
+    s = "".join(c for c in unicodedata.normalize("NFKD", s.lower().replace("&", "and")) if not unicodedata.combining(c))
+    return re.sub(r"^the(?=.{3})", "", re.sub(r"[\W_]+", "", s))
+
+
+def apple_songs(artist, found, hint, kind, genre=""):
+    """Apple.pick in apple.js: the songs of the act by this name whose songs fit the genre, one per album first;
+    and whether that act fits the genre at all."""
+    me = anorm(artist)
+    solo = [x for x in found if anorm(x["artistName"] or "") == me]
+    own = [x for x in solo if x["artistName"] == artist] or solo
+    if not own:
+        return [], True
+    fit = lambda x: not kind or bool(kind.search(x.get("primaryGenreName") or ""))
+    score = {}
+    for x in own:
+        score[x["artistId"]] = score.get(x["artistId"], 0) + 1 + 1000 * fit(x)
+    sure = hint and next((x for x in own if anorm(x["trackName"] or "") == anorm(hint)), None)
+    act = sure["artistId"] if sure else max(score, key=score.get)
+    out, rest, albums, names = [], [], set(), set()
+    for x in own:
+        if x["artistId"] != act or x["trackName"] in names or COPY.search(x["trackName"] or "") or FAST.search(x["trackName"] or ""):
+            continue
+        names.add(x["trackName"])
+        (rest if x["collectionId"] in albums else out).append(x)
+        albums.add(x["collectionId"])
+    if not HOLIDAY.search(genre):
+        out, rest = [x for x in out if not HOLIDAY.search(x["trackName"] or "")], rest + [x for x in out if HOLIDAY.search(x["trackName"] or "")]
+    songs = sorted(out, key=lambda x: bool(SIDE.search(x["trackName"] or ""))) + rest  # the act's own studio songs first
+    # popular styles cross over (ABBA is "Pop" on Apple, and disco): only a clash with a style outside them counts as another act
+    near = lambda x: fit(x) or bool(kind and POPULAR.search(kind.pattern) and POPULAR.search(x.get("primaryGenreName") or ""))
+    return songs, sure is not None or any(near(x) for x in songs) or not songs
+
+
+def apple_row(x):
+    url = x["previewUrl"]
+    return ["a:" + url[len(APPLE_AUDIO):] if url.startswith(APPLE_AUDIO) else url, f"am:{x['trackId']}", x["artistName"], x["trackName"]]
 
 
 def valid(preview, track_id):
@@ -42,7 +105,7 @@ def main():
     by_artist = {}  # artist -> [(genre, weight, row)] over all genres
     for slug, rows in lists.items():
         for weight, preview, track_id, artist, track in rows:
-            if valid(preview, track_id):
+            if valid(preview, track_id) and not COPY.search(track):
                 by_artist.setdefault(norm(artist), []).append((slug, weight, [preview, track_id, artist, track]))
 
     by_slug = {g["slug"]: g for g in genres}
@@ -56,27 +119,83 @@ def main():
         far = sum(((g[d] - o[d]) / sd[d]) ** 2 for d in SOUND) ** .5
         return far <= 2 or bool(set(g["families"]) & set(o["families"]))
 
+    def kind(g):
+        k = "|".join(APPLE_KIND[f] for f in g["families"] if f in APPLE_KIND)
+        return re.compile(k, re.I) if k else None
+
     def elsewhere(g, name, related, skip=False):
         """The artist's heaviest song in a related genre; in any genre that sounds alike only for names too long to be shared by chance."""
         hits = [h for h in by_artist.get(norm(name), []) if not (skip and plain(h[2][3]) in standards)]
         near = [h for h in hits if h[0] in related] or ([h for h in hits if alike(g, h[0])] if len(norm(name)) >= 9 else [])
         return max(near, key=lambda h: h[1])[2] if near else None
+    apple_file = WORK / "apple.json"
+    apple = json.loads(apple_file.read_text(encoding="utf-8")) if apple_file.exists() else {}
+    unfit, from_apple, swapped = [], 0, 0  # unfit: key artists Apple knows only as an act of another style, for a look by hand
+    uses = {}  # Spotify track id -> how many genres it stands in for its act
+    for rows in lists.values():
+        for r in rows:
+            uses[r[2]] = uses.get(r[2], 0) + 1
+    heard = {}  # artist -> the song titles already standing for them, so each genre gets the next
+    hand = json.loads((ROOT / "scripts/hand_picked.json").read_text(encoding="utf-8"))
+    picked = hand.get("song", {})  # artist, or "genre|artist" -> the song that best stands for them there
+    not_same = {tuple(p) for p in hand.get("not the same act", [])}
+
+    def longer(rows, k):
+        """The genre's own row for an act Spotify names at more length: Banda MS -> Banda MS de Sergio Lizárraga"""
+        if len(k) < 5:
+            return None
+        return next((r for r in rows if norm(r[2]) != k and norm(r[2]).startswith(k) and (k, norm(r[2])) not in not_same), None)
+
+    def chosen(name, title, rows):
+        t, k = plain(title), norm(name)
+        hits = [r for r in rows if norm(r[2]) == k] + [h[2] for h in sorted(by_artist.get(k, []), key=lambda h: -h[1])]
+        return next((r for r in hits if plain(r[3]) == t), None) or next((r for r in hits if plain(r[3]).startswith(t)), None)
     index = {}  # lower-case artist -> [name, genres they are key in, other genres], for data/artists.js
     for i, g in enumerate(genres):
         seen, rows = set(), []
         for _, preview, track_id, artist, track in lists.get(g["slug"]) or lists.get(OLD.get(g["slug"]), []):
             if valid(preview, track_id) and track_id not in seen:
                 seen.add(track_id)
+                if COPY.search(track) and not COPY_OK.search(g["genre"]) or FAST.search(track) and not FAST_OK.search(g["genre"]):
+                    continue
                 rows.append([preview, track_id, artist, track])
+        names = {norm(r[2]): r[2] for r in rows}
+        for r in rows:  # "Los Rayos de Oaxaca Oficial" is Los Rayos de Oaxaca
+            base = re.sub(r"(?:oficial|official|oficiales)$", "", norm(r[2]))
+            if base != norm(r[2]) and base in names:
+                r[2] = names[base]
         if g["slug"] in keys:
             related = {genres[n]["slug"] for n in facts.get(g["slug"], {}).get("s", [])}
             mine, first = {norm(r[2]): r for r in rows}, []
             for name in keys[g["slug"]]:
                 k = norm(name)
                 offbeat = bool(OFFBEAT.search(g["genre"]))
-                row = mine.get(k)
+                row = mine.get(k) or longer(rows, k)
                 if not row or offbeat and plain(row[3]) in standards:
-                    row = elsewhere(g, name, related, offbeat) or ["", "", name, ""]
+                    row = elsewhere(g, name, related, offbeat)
+                    found = apple.get(name)
+                    if found is not None and (not row or uses.get(row[1], 0) >= REUSED):
+                        songs_, fits = apple_songs(name, found, row[3] if row else "", kind(g), g["genre"])
+                        if not fits and name not in hand["add"].get(g["genre"], []):  # an act put here by hand is the right one
+                            unfit.append(f"{g['genre']}\t{name}\t{', '.join(sorted({x['primaryGenreName'] or '' for x in songs_}))}")
+                        else:
+                            used = heard.get(k, set()) | ({plain(row[3])} if row else set())
+                            pick = next((x for x in songs_ if plain(x["trackName"]) not in used), songs_[0] if songs_ and not row else None)
+                            if pick:
+                                swapped += bool(row)
+                                from_apple += not row
+                                row = apple_row(pick)
+                    row = row or ["", "", name, ""]
+                want = picked.get(f"{g['genre']}|{name}") or picked.get(name)
+                if want:  # the song chosen by hand: from the Every Noise data if it is there, else on Apple, else a title for the page to look for
+                    hit = chosen(name, want, rows)
+                    if not hit and apple.get(name):
+                        songs_, fits = apple_songs(name, apple[name], want, kind(g), g["genre"])
+                        x = next((x for x in songs_ if plain(x["trackName"]) == plain(want)), None) or next((x for x in songs_ if plain(x["trackName"]).startswith(plain(want))), None)
+                        hit = apple_row(x) if x else None
+                    row = hit or ["", "", name, want]
+                if row[3]:
+                    heard.setdefault(k, set()).add(plain(row[3]))
                 if not row[1] or row[1] not in {r[1] for r in first}:
                     first.append([*row, 1])
                     blank += not row[1]
@@ -103,6 +222,9 @@ def main():
     (ROOT / "data/artists.js").write_text("window.EN_ARTISTS=" + json.dumps("\n".join(lines), ensure_ascii=False) + ";\n", encoding="utf-8")
     print(f"{len(lines)} artists")
     print(f"{songs} songs in {covered} of {len(genres)} genres; {blank} key artists still without a song")
+    print(f"from Apple: {from_apple} songs for key artists with none, {swapped} in place of a song borrowed by {REUSED}+ genres")
+    (WORK / "apple_unfit.tsv").write_text("genre\tartist\tApple's styles for the act by that name\n" + "\n".join(unfit) + "\n", encoding="utf-8")
+    print(f"{len(unfit)} key artists whom Apple knows only under another style: {WORK / 'apple_unfit.tsv'}")
 
 
 main()

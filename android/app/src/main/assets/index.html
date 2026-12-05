@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" id="vp" content="width=216, user-scalable=no">
+<script>/* the layout width sets the size of everything: the screen is filled whatever density the phone reports */
+(function () { var w = { s: 240, m: 216, l: 196 }[(function () { try { return JSON.parse(localStorage.getItem("en-size")); } catch (e) { return null; } })() || "m"] || 216;
+  document.getElementById("vp").setAttribute("content", "width=" + w + ", user-scalable=no"); })();</script>
+<title>Every Noise</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8a.8.8 0 0 0-1.2.7z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 5.8v12.4a.8.8 0 0 0 1.2.7l9.5-6.2a.8.8 0 0 0 0-1.4L6.2 5.1a.8.8 0 0 0-1.2.7z" fill="currentColor" stroke="none"/><rect x="17" y="5" width="2.6" height="14" rx="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M19 5.8v12.4a.8.8 0 0 1-1.2.7l-9.5-6.2a.8.8 0 0 1 0-1.4l9.5-6.2a.8.8 0 0 1 1.2.7z" fill="currentColor" stroke="none"/><rect x="4.4" y="5" width="2.6" height="14" rx="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M13.5 10c1-1.7 2.2-3 4-3H21"/><path d="M18 4l3 3-3 3M18 14l3 3-3 3"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20S4 15.2 4 9.3A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8 2.3C20 15.2 12 20 12 20z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></symbol>
+  <symbol id="i-library" viewBox="0 0 24 24"><path d="M5 4v16M9.5 4v16M14 5.5l4.5 14"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 20c.8-3.8 3.6-5.8 7.2-5.8s6.4 2 7.2 5.8"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="M8 4v16M4 16l4 4 4-4M16 20V4M12 8l4-4 4 4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-dig" viewBox="0 0 24 24"><path d="M12 3v13M7 11l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 21V8M7 13l5-5 5 5M5 4h14"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.4 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.4-3.5-8.5s1-5.9 3.5-8.5z"/></symbol>
+  <symbol id="i-no" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="9" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="9" cy="15" r="1.2" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<main>
+  <!-- Now playing -->
+  <section id="v-now" class="view now" aria-label="Now playing">
+    <div id="face">
+      <div class="faceTop"><span id="fWhere">Every Noise</span><button id="fOpen" class="chip">Genre page</button></div>
+      <button id="gName" class="gName">Every Noise</button>
+      <p id="sTitle">Press Shuffle to start</p>
+      <button id="sArtist" class="sArtist">6,291 genres, one song at a time</button>
+    </div>
+    <div id="ytCard" hidden aria-label="YouTube player"><div class="yt"></div></div>
+    <p id="ytLine" hidden><span id="ytSong"></span> <button id="ytToPreview" class="link">Preview instead</button></p>
+    <div class="seek"><span id="tPos">0:00</span><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position in the song"><span id="tDur">0:00</span></div>
+    <div class="ctl">
+      <button id="likeSong" class="sm" aria-label="Save this song" aria-pressed="false"><svg class="ic"><use href="#i-heart"/></svg></button>
+      <button id="prev" class="sm" aria-label="Back"><svg class="ic"><use href="#i-prev"/></svg></button>
+      <button id="toggle" class="go" aria-label="Play"><svg class="ic"><use href="#i-play"/></svg></button>
+      <button id="next" class="sm" aria-label="Next song"><svg class="ic"><use href="#i-next"/></svg></button>
+      <button id="likeGenre" class="sm" aria-label="Star this genre" aria-pressed="false"><svg class="ic"><use href="#i-star"/></svg></button>
+    </div>
+    <div class="acts">
+      <button id="shuffle" class="big"><svg class="ic"><use href="#i-shuffle"/></svg><span><b>Shuffle</b><small id="fromLbl">All genres</small></span></button>
+      <button id="byNext" class="round" aria-label="Another song by this artist"><svg class="ic"><use href="#i-person"/></svg></button>
+      <button id="nowMore" class="round" aria-label="More ways to play"><svg class="ic"><use href="#i-more"/></svg></button>
+    </div>
+  </section>
+
+  <!-- Explore: the four modes, search, filters and the list -->
+  <section id="v-explore" class="view" aria-label="Explore" hidden>
+    <div class="bar">
+      <button id="modeBtn" class="modeBtn"><span class="ml"><span id="modeLbl">Explore</span><svg class="ic"><use href="#i-down"/></svg></span><small id="count" class="count"></small></button>
+      <button id="sortBtn" class="iconBtn" aria-label="Sort"><svg class="ic"><use href="#i-sort"/></svg></button>
+      <button id="filterBtn" class="iconBtn" aria-label="Filters"><svg class="ic"><use href="#i-filter"/></svg><i id="fBadge" hidden></i></button>
+    </div>
+    <label class="find"><svg class="ic"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Genres or artists" autocomplete="off" enterkeyhint="search"><button id="qClear" class="clr" aria-label="Clear" hidden><svg class="ic"><use href="#i-x"/></svg></button></label>
+    <div id="chips" class="chips" hidden></div>
+    <div id="hits" class="hits" hidden></div>
+    <div id="listWrap" class="vlist"><div id="space"></div></div>
+    <p id="empty" class="empty" hidden>Nothing matches. Loosen the filters or the search.</p>
+  </section>
+
+  <!-- Library: favorites and history -->
+  <section id="v-library" class="view" aria-label="Library" hidden>
+    <div class="seg" role="group" aria-label="Show">
+      <button id="lib-genres" aria-pressed="true">Genres</button><button id="lib-songs" aria-pressed="false">Songs</button><button id="lib-history" aria-pressed="false">History</button>
+    </div>
+    <div id="libBody" class="scroll"></div>
+  </section>
+
+  <!-- Settings -->
+  <section id="v-more" class="view" aria-label="Settings" hidden>
+    <div class="scroll" id="moreBody">
+      <h2>Playing</h2>
+      <div class="card">
+        <label class="sw"><span><b>Keep playing</b><small>More songs follow when one ends</small></span><input id="keep" type="checkbox" role="switch"></label>
+        <label class="sw"><span><b>Stay with the artist</b><small>Next plays their other songs</small></span><input id="stay" type="checkbox" role="switch"></label>
+        <label class="sw"><span><b>Move on by itself</b><small id="autoSub">In Weird, Underground and World</small></span><input id="auto" type="checkbox" role="switch"></label>
+        <div class="row2"><span>After</span><div class="seg mini" id="autoN"></div><span>songs</span></div>
+      </div>
+      <h2>Size</h2>
+      <div class="card"><div class="row2"><span>Text and buttons</span></div><div class="seg" id="sizeSeg"></div><p class="quiet sizeNote">Bigger shows less at once.</p></div>
+      <h2>Whole songs</h2>
+      <p class="quiet">Songs play as 30-second previews. Link Spotify (Premium) or YouTube to hear them whole.</p>
+      <div class="card" id="spBody"></div>
+      <div class="card" id="ytBody"></div>
+      <h2>Your favorites</h2>
+      <div class="card"><button id="importBtn" class="rowBtn"><span><b>Bring them over from the website</b><small>Paste the text from Copy for the phone app</small></span></button></div>
+      <h2>About</h2>
+      <div class="card about">
+        <p>6,291 genres and their songs from <a href="https://everynoise.com">Every Noise at Once</a> by Glenn McDonald. Genre facts from Wikipedia (CC BY-SA) and Wikidata. More songs from Apple's search and free releases from the Internet Archive.</p>
+        <p>Nothing about you leaves this phone, except the searches the app makes for songs, and what you send to Spotify or YouTube if you link them.</p>
+        <p class="quiet" id="ver"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- a genre's page, over the views -->
+  <section id="page" class="page" aria-label="Genre" hidden></section>
+</main>
+
+<div id="mini" hidden>
+  <button id="miniOpen" class="miniOpen"><i id="miniDot"></i><span><b id="miniTitle"></b><small id="miniSub"></small></span></button>
+  <button id="miniToggle" class="miniBtn" aria-label="Play"><svg class="ic"><use href="#i-play"/></svg></button>
+  <button id="miniNext" class="miniBtn" aria-label="Next song"><svg class="ic"><use href="#i-next"/></svg></button>
+</div>
+
+<nav>
+  <button id="t-now" aria-pressed="true"><svg class="ic"><use href="#i-wave"/></svg><span>Now</span></button>
+  <button id="t-explore" aria-pressed="false"><svg class="ic"><use href="#i-compass"/></svg><span>Explore</span></button>
+  <button id="t-library" aria-pressed="false"><svg class="ic"><use href="#i-library"/></svg><span>Library</span></button>
+  <button id="t-more" aria-pressed="false"><svg class="ic"><use href="#i-gear"/></svg><span>Settings</span></button>
+</nav>
+
+<div id="shade" hidden></div>
+<div id="sheet" role="dialog" aria-modal="true" hidden><div class="grip"></div><div class="sheetHead"><b id="sheetTitle"></b><button id="sheetClose" class="iconBtn" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div><div id="sheetBody"></div></div>
+<div id="toast" role="status" hidden></div>
+<div id="boot"><p>Every Noise</p><small>Opening 6,291 genres…</small></div>
+
+<script src="data/genres.js"></script>
+<script src="data/extra.js"></script>
+<script src="lib/weird-metrics.js"></script>
+<script src="lib/underground.js"></script>
+<script src="lib/world.js"></script>
+<script src="lib/apple.js"></script>
+<script src="lib/archive.js"></script>
+<script src="lib/yt.js"></script>
+<script src="sp.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

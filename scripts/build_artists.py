@@ -272,7 +272,7 @@ def main():
         first = [a for a in hand["add"].get(g["genre"], []) if a not in silent]
         got = {norm(a) for a in first}
         names = (first + [n for n, k in found if k not in got])[:MOST]
-        if len(names) >= LEAST:
+        if len(names) >= LEAST or first:  # a genre given artists by hand keeps them, however few
             out[g["slug"]] = names
     (ROOT / "data/key_artists.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (WORK / "need.json").write_text(json.dumps(sorted(need)), encoding="utf-8")

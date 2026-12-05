@@ -1,0 +1,169 @@
+"use strict";
+/* Spotify in the phone app. Linking uses the listener's own Spotify app (Client ID, no secret) and PKCE: the sign-in
+   happens in the phone's browser and comes back through everynoise://spotify. The keys stay on this phone and go only
+   to accounts.spotify.com and api.spotify.com.
+   With Premium, whole songs play in the Spotify app on this phone, steered from here (Spotify Connect); the song after
+   is handed over too, so it goes on with the screen off. Anyone linked can save songs to their Spotify library. */
+window.Sp = (() => {
+const AUTH = "https://accounts.spotify.com/authorize", TOKEN = "https://accounts.spotify.com/api/token", API = "https://api.spotify.com/v1";
+const REDIRECT = "everynoise://spotify";
+const SCOPES = "user-library-modify user-library-read user-read-private user-read-playback-state user-modify-playback-state user-read-currently-playing";
+const K = { id: "en-sp-client", tok: "en-sp-token", pend: "en-sp-pending", play: "en-sp-play" };
+const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const write = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const okClient = id => /^[0-9a-f]{32}$/i.test(id || ""), okId = id => /^[A-Za-z0-9]{22}$/.test(id || "");
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const random = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+const challenge = async v => b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)));
+const openOut = url => window.Android ? Android.openUrl(url) : window.open(url, "_blank");
+class SpErr extends Error { constructor(msg, kind) { super(msg); this.kind = kind; } }
+
+let token = read(K.tok), play = read(K.play) !== false, notice = "", saved = new Map();
+const S = { onchange: null, ontrack: null, onended: null, onfail: null, onstate: null };
+const tell = (k, ...a) => { if (S[k]) S[k](...a); };
+
+// ---------- linking
+async function link(id) {
+  id = (id || "").trim();
+  if (!okClient(id)) throw new SpErr("A Client ID is 32 letters and numbers. Copy it from your app in the Spotify dashboard.");
+  write(K.id, id);
+  const verifier = random(48), state = random(16);
+  write(K.pend, { verifier, state, id });
+  openOut(AUTH + "?" + new URLSearchParams({ client_id: id, response_type: "code", redirect_uri: REDIRECT, state, scope: SCOPES, code_challenge_method: "S256", code_challenge: await challenge(verifier) }));
+}
+async function tokenRequest(body) {
+  let r;
+  try { r = await fetch(TOKEN, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body), credentials: "omit" }); }
+  catch { throw new SpErr("Couldn't reach Spotify. Check the internet connection.", "network"); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new SpErr(d.error === "invalid_client" ? "Spotify doesn't recognise that Client ID." : d.error === "invalid_grant" ? "The Spotify link has expired. Link it again." : `Spotify sign-in failed (${d.error || r.status}).`, d.error || "http");
+  return d;
+}
+function keep(d, old = {}) {
+  token = { access: d.access_token, refresh: d.refresh_token || old.refresh, expires: Date.now() + (d.expires_in || 3600) * 1000, id: old.id, name: old.name || "", premium: old.premium, scope: d.scope || old.scope || "" };
+  write(K.tok, token);
+}
+// the browser sends the sign-in back to the app, which calls this with what came after the "?"
+window.spotifyBack = async query => {
+  const back = new URLSearchParams(query || ""), pend = read(K.pend);
+  write(K.pend, null);
+  if (!pend || back.get("state") !== pend.state) { notice = "That sign-in didn't start here, so it was ignored. Try linking again."; return tell("onchange", notice); }
+  if (back.has("error")) {
+    const e = back.get("error");
+    notice = e === "access_denied" ? "You cancelled the Spotify link." : e === "server_error" ? "Spotify refused the link. An app in development mode works only if the account that made it has Premium, and every account using it is listed under User Management in the Spotify dashboard." : "Spotify said: " + e;
+    return tell("onchange", notice);
+  }
+  try {
+    keep(await tokenRequest({ grant_type: "authorization_code", code: back.get("code"), redirect_uri: REDIRECT, client_id: pend.id, code_verifier: pend.verifier }), { id: pend.id });
+    notice = "";
+    try { const me = await api("GET", "/me"); token.name = me.display_name || me.id || ""; token.premium = me.product === "premium"; write(K.tok, token); } catch (e) { notice = e.message; }
+    tell("onchange", notice || (token.premium ? "Spotify linked. Songs now play whole in the Spotify app." : "Spotify linked. Whole songs need Premium; you can save songs to your library."));
+  } catch (e) { notice = e.message; tell("onchange", notice); }
+};
+function unlink(msg = "") { token = null; saved.clear(); write(K.tok, null); notice = msg; stopWatch(); cur = ""; tell("onchange", msg); }
+async function access(force) {
+  if (!token) throw new SpErr("Spotify isn't linked.", "unlinked");
+  if (!force && Date.now() < token.expires - 60000) return token.access;
+  try { keep(await tokenRequest({ grant_type: "refresh_token", refresh_token: token.refresh, client_id: token.id }), token); }
+  catch (e) { if (e.kind === "invalid_grant" || e.kind === "invalid_client") unlink(e.message); throw e; }
+  return token.access;
+}
+async function api(method, path, body, retried) {
+  const t = await access(retried);
+  let r;
+  try { r = await fetch(API + path, { method, headers: { Authorization: "Bearer " + t, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), credentials: "omit" }); }
+  catch { throw new SpErr("Couldn't reach Spotify. Check the internet connection.", "network"); }
+  if (r.status === 401 && !retried) return api(method, path, body, true);
+  if (!r.ok) {
+    const d = await r.json().catch(() => ({})), why = (d.error && (d.error.reason || d.error.message)) || "";
+    throw new SpErr(r.status === 404 && path.startsWith("/me/player") ? "The Spotify app isn't open on this phone." :
+      r.status === 403 && path.startsWith("/me/player") ? (why === "PREMIUM_REQUIRED" ? "Playing whole songs here needs Spotify Premium." : "Spotify won't play that song here.") :
+      r.status === 403 ? "Spotify refused. Your account must be listed under User Management in your app's Spotify dashboard." :
+      r.status === 429 ? "Too many requests to Spotify. Wait a moment." : `Spotify error ${r.status}.`, r.status);
+  }
+  const text = await r.text();
+  try { return text ? JSON.parse(text) : null; } catch { return null; }
+}
+
+// ---------- library
+const uris = id => "?" + new URLSearchParams({ uris: "spotify:track:" + id });
+async function save(id, on) { await api(on ? "PUT" : "DELETE", "/me/library" + uris(id)); saved.set(id, on); }
+async function isSaved(id) { if (!saved.has(id)) { const d = await api("GET", "/me/library/contains" + uris(id)); saved.set(id, !!(Array.isArray(d) && d[0])); } return saved.get(id); }
+
+// ---------- other songs by an artist
+const same = s => s.toLowerCase().replace(/&/g, "and").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, "").replace(/^the(?=.{3})/, "");
+async function byArtist(a) {
+  if (!token) return [];
+  let d; try { d = await api("GET", "/search?" + new URLSearchParams({ q: `artist:"${a.replace(/"/g, "")}"`, type: "track", limit: "10" })); } catch { return []; }
+  return ((d && d.tracks && d.tracks.items) || []).filter(t => t && okId(t.id) && t.is_playable !== false && t.artists.some(x => same(x.name) === same(a)))
+    .map(t => ({ track: t.name, artist: t.artists.map(x => x.name).join(", "), track_id: t.id, preview: "", url: "", page: "", via: "" }));
+}
+
+// ---------- the player: the Spotify app on this phone, steered by Spotify Connect
+let cur = "", after = "", device = "", st = { paused: true, pos: 0, dur: 0, at: 0 }, begun = false, watch = 0, hidden = false;
+const on = () => !!token && token.premium !== false && play && /user-modify-playback-state/.test(token.scope || "");
+const now = () => st.paused ? st.pos : Math.min(st.dur || Infinity, st.pos + Date.now() - st.at);
+async function findDevice() {
+  const d = await api("GET", "/me/player/devices"), list = (d && d.devices) || [];
+  const phone = list.find(x => x.is_active && x.type === "Smartphone") || list.find(x => x.type === "Smartphone") || list.find(x => x.is_active) || list[0];
+  if (!phone) throw new SpErr("Open the Spotify app once, so this phone shows up in Spotify, then press play again.", "nodevice");
+  return device = phone.id;
+}
+async function start(id, next) { // plays id, then next (if given) by itself
+  if (!okId(id)) throw new SpErr("", "id");
+  cur = id; after = okId(next) ? next : ""; begun = false; st = { paused: false, pos: 0, dur: 0, at: Date.now() };
+  const body = { uris: ["spotify:track:" + id, ...(after ? ["spotify:track:" + after] : [])] };
+  const go = async () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device || await findDevice() }), body);
+  try { await go(); }
+  catch (e) {
+    if (e.kind !== 404 && e.kind !== 502) throw e;
+    device = ""; await findDevice(); if (cur !== id) return; await go(); // the phone's Spotify had gone to sleep: wake it by name
+  }
+  if (cur !== id) return;
+  poll(1200);
+}
+function setNext(next) { // the song after changed: start again from where this one is, with the new one after
+  next = okId(next) ? next : "";
+  if (next === after || !cur) return;
+  after = next;
+  if (!begun) return;
+  api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), { uris: ["spotify:track:" + cur, ...(after ? ["spotify:track:" + after] : [])], position_ms: Math.round(now()) }).catch(() => {});
+}
+function stopWatch() { clearTimeout(watch); watch = 0; }
+function poll(ms) { stopWatch(); if (cur && !hidden) watch = setTimeout(check, ms); }
+async function check() { // what the Spotify app is doing
+  watch = 0; if (!cur) return;
+  let d; try { d = await api("GET", "/me/player"); } catch { return poll(5000); }
+  const id = d && d.item && d.item.id;
+  if (!d || !id) { // nothing playing: it ended, or Spotify was closed
+    if (begun) { const was = cur; cur = ""; st.paused = true; if (now() > st.dur - 4000) tell("onended", was); else tell("onstate"); }
+    else poll(1500);
+    return;
+  }
+  if (id === cur) {
+    st = { paused: !d.is_playing, pos: d.progress_ms || 0, dur: (d.item.duration_ms) || 0, at: Date.now() };
+    if (d.is_playing) begun = true;
+    if (begun && !d.is_playing && st.pos === 0) { cur = ""; tell("onended", id); return; }
+    tell("onstate");
+  } else if (id === after && begun) { // went on to the next song by itself
+    const was = cur; cur = id; after = ""; st = { paused: !d.is_playing, pos: d.progress_ms || 0, dur: d.item.duration_ms || 0, at: Date.now() };
+    tell("ontrack", was, id);
+  } else if (begun) { cur = ""; st.paused = true; tell("onstate", "elsewhere"); return; } // something else is playing in Spotify now
+  poll(st.paused ? 4000 : 2000);
+}
+const player = {
+  on, start, setNext,
+  paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000, current: () => cur,
+  pause() { if (!cur) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; api("PUT", "/me/player/pause").catch(() => {}); tell("onstate"); poll(3000); },
+  resume() { if (!cur) return; if (!begun) return start(cur, after).catch(e => tell("onfail", e)); st = { ...st, paused: false, at: Date.now() }; api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device })).catch(e => tell("onfail", e)); tell("onstate"); poll(1500); },
+  seek(s) { if (!cur) return; st = { ...st, pos: s * 1000, at: Date.now() }; api("PUT", "/me/player/seek?" + new URLSearchParams({ position_ms: Math.round(s * 1000) })).catch(() => {}); },
+  stop() { if (cur && !st.paused) api("PUT", "/me/player/pause").catch(() => {}); cur = ""; after = ""; begun = false; st = { paused: true, pos: 0, dur: 0, at: 0 }; stopWatch(); },
+  seen(v) { hidden = !v; if (v && cur) poll(100); else stopWatch(); }, // the page can be seen again: catch up with Spotify
+};
+
+// ---------- settings
+function setPlay(v) { play = v; write(K.play, v); tell("onchange", ""); }
+const status = () => ({ linked: !!token, name: token ? token.name : "", premium: token ? token.premium : null, play, notice, clientId: read(K.id) || "" });
+Object.assign(S, { link, unlink, status, setPlay, save, isSaved, byArtist, okId, player, redirect: REDIRECT, openApp: id => openOut(okId(id) ? "https://open.spotify.com/track/" + id : "spotify:") });
+return S;
+})();
