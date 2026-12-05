@@ -164,6 +164,12 @@ def main():
     on_youtube, by_video = hand.get("youtube", {}), 0
     yt_file = WORK / "youtube.json"  # scripts/fetch_youtube.py: a video from their own channel, for key artists with no song anywhere
     yt_auto, by_auto = (json.loads(yt_file.read_text(encoding="utf-8")) if yt_file.exists() else {}), 0
+    full_file = WORK / "full.json"  # scripts/fetch_full.py: the whole song on YouTube for songs that play an Apple preview
+    full, by_full = (json.loads(full_file.read_text(encoding="utf-8")) if full_file.exists() else {}), 0
+    yt_check = WORK / "youtube_check.json"  # scripts/check_youtube.py: videos by another act of the same name are left out
+    if yt_check.exists():
+        dropped = {k for k, v in json.loads(yt_check.read_text(encoding="utf-8")).items() if v[0] == "drop"}
+        yt_auto = {k: v for k, v in yt_auto.items() if k not in dropped}
 
     def longer(rows, k):
         """The genre's own row for an act Spotify names at more length: Banda MS -> Banda MS de Sergio Lizárraga"""
@@ -264,6 +270,10 @@ def main():
             entry = index.setdefault(name.lower(), [name, [], []])
             if name and not any(i == n for _, n in entry[1] + entry[2]):
                 entry[1 if len(r) > 4 else 2].append((at, i))  # the genres where they come highest go first
+        for r in rows:  # after the artist index, which tells key rows by their length
+            if r[0].startswith("a:") and full.get(r[1]):
+                r[4:] = [r[4] if len(r) > 4 else 0, full[r[1]]]  # [preview, id, artist, song, key, whole song on YouTube]
+                by_full += 1
         if rows:
             shards[i % SHARDS][g["slug"]] = rows
             covered += 1
@@ -282,6 +292,7 @@ def main():
     print(f"{songs} songs in {covered} of {len(genres)} genres; {blank} key artists still without a song")
     print(f"from Apple: {from_apple} songs for key artists with none, {swapped} in place of a song borrowed by {REUSED}+ genres")
     print(f"{by_video} songs are YouTube videos chosen by hand, {by_auto} from the artist's own YouTube channel (no song anywhere else)")
+    print(f"{by_full} Apple previews also have the whole song on YouTube")
     print(f"live recordings and remixes swapped for the studio version: {studio_en} from Every Noise's lists, {studio_apple} from Apple")
     (WORK / "apple_unfit.tsv").write_text("genre\tartist\tApple's styles for the act by that name\n" + "\n".join(unfit) + "\n", encoding="utf-8")
     print(f"{len(unfit)} key artists whom Apple knows only under another style: {WORK / 'apple_unfit.tsv'}")

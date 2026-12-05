@@ -314,9 +314,9 @@ const shard = k => shards.get(k) || shards.set(k, new Promise(ok => {
 })).get(k);
 // a row: [Spotify preview, or "a:" and the rest of an Apple preview's address, track id, artist, song, key artist?]; no id: a song still to be found
 const APPLE_AUDIO = "https://audio-ssl.itunes.apple.com/itunes-assets/";
-const row = ([preview, track_id, artist, track, key]) => { const ap = preview.startsWith("a:");
+const row = ([preview, track_id, artist, track, key, full]) => { const ap = preview.startsWith("a:"); // full: the whole song on YouTube, found ahead (scripts/fetch_full.py)
   const yt = (track_id || "").startsWith("yt:") ? track_id.slice(3) : ""; // a YouTube video chosen by hand: it plays without a key
-  return { track, artist, track_id: track_id || "want:" + artist, preview: ap ? "" : preview, url: ap ? APPLE_AUDIO + preview.slice(2) : "", page: "", via: ap ? "Apple preview" : yt ? "YouTube" : "", yt, key: !!key, want: !track_id }; };
+  return { track, artist, track_id: track_id || "want:" + artist, preview: ap ? "" : preview, url: ap ? APPLE_AUDIO + preview.slice(2) : "", page: "", via: ap ? "Apple preview" : yt ? "YouTube" : "", yt, full: full || "", key: !!key, want: !track_id }; };
 function loadSongs(g) {
   const k = g.i % SHARDS;
   return g.songsLoading ||= shard(k).then(got => {
@@ -332,7 +332,7 @@ function loadSongs(g) {
   });
 }
 // a genre carries its current song in track, artist, track_id, preview and url, so everything that shows or saves a song follows along
-function setSong(g, n) { if (!g.songs || !g.songs[n]) return; g.at = n; const { key, want, ...song } = g.songs[n]; Object.assign(g, { url: "", page: "", via: "", spare: "", of: "", yt: "" }, song); }
+function setSong(g, n) { if (!g.songs || !g.songs[n]) return; g.at = n; const { key, want, ...song } = g.songs[n]; Object.assign(g, { url: "", page: "", via: "", spare: "", of: "", yt: "", full: "" }, song); }
 function adopt(g, s) { // puts a song (from favorites or history) into its genre's list, and returns its place
   if (!g.songs) g.songs = [{ track: g.track, artist: g.artist, track_id: g.track_id, preview: g.preview, url: "", page: "", via: "" }];
   let n = g.songs.findIndex(o => o.track_id === s.track_id || s.preview && o.preview === s.preview);
@@ -381,7 +381,7 @@ function start(g) { // from the top of the genre's current song
   if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
   if (wholeRelease(g)) return clip(g);
   if (SPP.on() && spId(id)) return spStart(g);
-  if (YTP.on() && seen) return ytStart(g);
+  if ((YTP.on() || g.full) && seen) return ytStart(g); // a whole song found on YouTube ahead needs no key
   clip(g);
 }
 function spStart(g) {
@@ -402,7 +402,7 @@ function ytChosen(g) { // the video is known: no search, so no key is needed
 function ytStart(g) { // look the song up on YouTube (once; it is remembered), play it there, or fall back to the preview
   const id = g.track_id, t = turn; full = true; eng = YTP; stopNative(); SPP.stop(); renderNow();
   const back = msg => { if (t !== turn || playing !== g || g.track_id !== id) return; if (msg) toast(msg); clip(g); };
-  YTP.find(g).then(v => { if (t !== turn || playing !== g || g.track_id !== id) return; if (!v) return back(""); return YTP.start(v).catch(e => back(e.message)); }, e => back(e.message));
+  (g.full ? Promise.resolve(g.full) : YTP.find(g)).then(v => { if (t !== turn || playing !== g || g.track_id !== id) return; if (!v) return back(""); return YTP.start(v).catch(e => back(e.message)); }, e => back(e.message));
 }
 function play(g, goingBack) { // the genre's current song: start it, or pause and go on
   if (playing === g && !isPaused()) { pauseAll(); return renderNow(); }
@@ -539,7 +539,7 @@ const spotifyFirst = list => SPP.on() ? [...list.filter(x => !x.url), ...list.fi
 function artistSongs(g, artist) { // a list that keeps its order: the genre's own songs by them, then what the searches find
   const key = byKey(artist), me = Apple.norm(artist); g.by ||= new Map();
   if (!g.by.has(key)) {
-    const here = ({ track, artist, track_id, preview, url, page, via, spare, album, yt }) => ({ track, artist, track_id, preview: preview || "", url: url || "", page: page || "", via: via || "", spare: spare || "", album: album || "", yt: yt || "" });
+    const here = ({ track, artist, track_id, preview, url, page, via, spare, album, yt, full }) => ({ track, artist, track_id, preview: preview || "", url: url || "", page: page || "", via: via || "", spare: spare || "", album: album || "", yt: yt || "", full: full || "" });
     const p = (async () => {
       await loadSongs(g);
       const own = [g, ...(g.songs || [])].filter(x => !x.want && x.artist && (Apple.norm(x.artist) === me || Apple.norm(x.of || "") === me)).map(here);
