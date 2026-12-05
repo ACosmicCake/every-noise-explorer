@@ -680,6 +680,7 @@ function missed(g, id) { // this song can't be heard: say so, and move on if som
   if ((scanning || keep) && ++misses < 8) setTimeout(() => { if (t === turn && playing === g && g.track_id === id) scanning ? scanNext() : stay || g.of ? nextBy(true) : nextSong(true); }, 600);
 }
 function start(g) { // from the top of the genre's current song
+  if (window.EN_REALM) EN_REALM.pause(); // one sound at a time: a realm's player stops when music starts
   const id = g.track_id; turn++; failed = null; peaks.fill(0); g.played = (g.played || new Set()).add(id); loadSongs(g); heardLater(g);
   if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
   if (wholeRelease(g)) return clip(g); // a free release plays whole as it is
@@ -711,7 +712,7 @@ function ytStart(g) { // look the song up on YouTube (once; it is remembered), p
 }
 function play(g, goingBack) {
   if (playing === g && !isPaused()) { pauseAll(); return; }
-  wake(); SP.wake();
+  wake(); SP.wake(); if (window.EN_REALM) EN_REALM.pause();
   if (playing !== g) {
     if (playing && !goingBack) remember();
     playing = g; misses = 0; start(g);
@@ -1921,7 +1922,7 @@ $("fClose").onclick = () => { setFilters(false); $("toggleFilters").focus(); };
 $("aboutBtn").onclick = () => $("aboutDialog").showModal(); $("abClose").onclick = () => $("aboutDialog").close();
 for (const id of ["aboutDialog", "spDialog", "favDialog", "histDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
 // ---- menus: what the map shows and the top-right menu
-const MENUS = [["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"]];
+const MENUS = [["realmBtn", "realmMenu"], ["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"]];
 const menuOpen = () => MENUS.some(([, m]) => !$(m).hidden);
 function closeMenus(focusBack) {
   for (const [b, m] of MENUS) if (!$(m).hidden) { $(m).hidden = true; $(b).setAttribute("aria-expanded", "false"); if (focusBack) $(b).focus(); }
@@ -1939,7 +1940,27 @@ for (const [b, m] of MENUS) {
   });
 }
 document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.closest(".menu, .pop")) closeMenus(); });
+// ---- realms: animals, languages, places and the other kinds of sound (realms.js and realms.css, fetched the first time one opens)
+let realmAsked = null;
+const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
+  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261205a" }));
+  const lic = el("script", { src: "data/realms/licenses.js?v=20261205a", async: false }), s = el("script", { src: "realms.js?v=20261205a", async: false }); // in this order
+  s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
+  document.head.append(lic, s);
+});
+window.EN_MUSIC = { pause: () => { if (playing && !isPaused()) pauseAll(); syncPlay(); } };
+function toRealm(k, p) {
+  if (k === "music") {
+    if (!document.body.dataset.realm) return;
+    if (window.EN_REALM) EN_REALM.close();
+    $("realmLbl").textContent = "Music"; document.querySelectorAll("#realmMenu button").forEach(b => b.setAttribute("aria-pressed", b.dataset.realm === "music"));
+    resize(); syncPlay(); saveHash(); return;
+  }
+  loadRealms().then(() => EN_REALM.open(k, p), () => SpotifyLink.toast("Couldn't load that part of the page. Try again in a moment.", true));
+}
+$("realmMenu").addEventListener("click", e => { const b = e.target.closest("button[data-realm]"); if (b) toRealm(b.dataset.realm); });
 document.addEventListener("keydown", e => {
+  if (document.body.dataset.realm) { if (e.key === "Escape" && menuOpen()) closeMenus(true); return; } // a realm has its own keys (realms.js)
   if (document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
   if (e.key === "Escape") {
@@ -2149,6 +2170,7 @@ $("vTime").onclick = () => setView("time"); $("vPlace").onclick = () => setView(
 
 // ---------- shareable URL ----------
 function saveHash() {
+  if (document.body.dataset.realm) return; // a realm keeps its own place in the address (realms.js)
   const p = new URLSearchParams();
   if (S.q.trim()) p.set("q", S.q.trim());
   if (S.qArtist) p.set("artists", 1);
@@ -2224,6 +2246,7 @@ function loadHash() {
     if (n) loadArtists().then(() => { if (!S.artist || S.artist.n !== n) return; S.artist = findArtist(n) || null; if (isExplore()) applyFilters(); }, () => {}); }
   setMode(["weird", "underground", "world"].includes(p.get("mode")) ? p.get("mode") : "explore", false); setView(view);
   select(g || null, false); if (g) centre(g);
+  if (p.get("realm")) toRealm(p.get("realm"), p); else if (document.body.dataset.realm) toRealm("music");
 }
 addEventListener("hashchange", loadHash);
 

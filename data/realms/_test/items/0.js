@@ -14,6 +14,6 @@
     ["sc:https://soundcloud.com/esa/a-singing-comet", "A Singing Comet", "European Space Agency", "embed", "https://soundcloud.com/esa/a-singing-comet", "converted", { why: "Oscillations in the comet's magnetic field, raised about 10,000 times in pitch." }]
   ],
   live: [
-    ["radio:960cf833-0601-11e8-ae97-52543be04c81", "SomaFM Groove Salad", "SomaFM, San Francisco", "embed", "https://somafm.com/groovesalad/", "recorded", { u: "https://ice4.somafm.com/groovesalad-128-mp3", where: "United States" }]
+    ["radio:a349e1e9-2844-443a-973b-09a02fa12c8e", "FIP", "Radio France, Paris", "embed", "https://www.radiofrance.fr/fip", "recorded", { u: "https://icecast.radiofrance.fr/fip-hifi.aac", where: "France" }]
   ]
 };
