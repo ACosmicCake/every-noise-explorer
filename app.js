@@ -636,7 +636,8 @@ const shard = k => shards.get(k) || shards.set(k, new Promise(ok => {
 // a row: [Spotify preview, or "a:" and the rest of an Apple preview's address, track id, artist, song, key artist?]; no id: a song still to be found
 const APPLE_AUDIO = "https://audio-ssl.itunes.apple.com/itunes-assets/";
 const row = ([preview, track_id, artist, track, key]) => { const ap = preview.startsWith("a:");
-  return { track, artist, track_id: track_id || "want:" + artist, preview: ap ? "" : preview, url: ap ? APPLE_AUDIO + preview.slice(2) : "", page: "", via: ap ? "Apple preview" : "", key: !!key, want: !track_id }; };
+  const yt = (track_id || "").startsWith("yt:") ? track_id.slice(3) : ""; // a YouTube video chosen by hand: it plays without a key
+  return { track, artist, track_id: track_id || "want:" + artist, preview: ap ? "" : preview, url: ap ? APPLE_AUDIO + preview.slice(2) : "", page: "", via: ap ? "Apple preview" : yt ? "YouTube" : "", yt, key: !!key, want: !track_id }; };
 function loadSongs(g) {
   const k = g.i % SHARDS;
   return g.songsLoading ||= shard(k).then(got => {
@@ -650,7 +651,7 @@ function loadSongs(g) {
   });
 }
 // a genre carries its current song in track, artist, track_id and preview, so everything that shows or saves a song follows along
-function setSong(g, n) { if (!g.songs || !g.songs[n]) return; g.at = n; const { key, want, ...song } = g.songs[n]; Object.assign(g, { url: "", page: "", via: "", spare: "", of: "" }, song); if (g === S.sel) showSong(g); }
+function setSong(g, n) { if (!g.songs || !g.songs[n]) return; g.at = n; const { key, want, ...song } = g.songs[n]; Object.assign(g, { url: "", page: "", via: "", spare: "", of: "", yt: "" }, song); if (g === S.sel) showSong(g); }
 
 // ---------- what makes the sound: the whole song through Spotify, else the whole song from YouTube, else a 30-second preview
 const SP = SpotifyLink.player, YTP = window.YouTubePlayer;
@@ -680,6 +681,7 @@ function missed(g, id) { // this song can't be heard: say so, and move on if som
 }
 function start(g) { // from the top of the genre's current song
   const id = g.track_id; turn++; failed = null; peaks.fill(0); g.played = (g.played || new Set()).add(id); loadSongs(g); heardLater(g);
+  if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
   if (wholeRelease(g)) return clip(g); // a free release plays whole as it is
   if (SP.on() && spId(id) && !(spShort && YTP.ready())) return spStart(g);
   if (YTP.on()) return ytStart(g);
@@ -693,6 +695,10 @@ function spStart(g) {
     if (e.message) SpotifyLink.toast(e.message, true);
     clip(g); syncPlay();
   });
+}
+function ytChosen(g) { // the video is known: no search, so no key is needed
+  const id = g.track_id, t = turn; full = true; eng = YTP; SP.pause(); audio.pause(); syncPlay();
+  YTP.start(g.yt).catch(e => { if (t !== turn || playing !== g || g.track_id !== id) return; SpotifyLink.toast(e.message || "YouTube's player didn't start.", true); missed(g, id); });
 }
 function ytStart(g) { // look the song up on YouTube (once; it is remembered), play it there, or fall back to the preview
   const id = g.track_id, t = turn; full = true; eng = YTP; SP.pause(); audio.pause(); syncPlay();
@@ -780,7 +786,7 @@ const heardBy = new Set();
 try { byOpen = localStorage.getItem("en-by") !== "0"; } catch {}
 const plain = t => Apple.norm(t.replace(/\s*(?:[([][^)\]]*remaster[^)\]]*[)\]]|-\s[^-]*remaster.*$)/i, "")) || t;
 const artistOf = g => g.of || g.artist, sameSong = (a, b) => a.track_id === b.track_id || plain(a.track) === plain(b.track);
-const byKey = artist => (SP.on() ? "s" : "a") + Apple.norm(artist), canHear = x => SP.on() && !x.url || !!(x.preview || x.url || x.spare);
+const byKey = artist => (SP.on() ? "s" : "a") + Apple.norm(artist), canHear = x => !!x.yt || SP.on() && !x.url || !!(x.preview || x.url || x.spare);
 const after = (list, at) => list.slice(at + 1).concat(list.slice(0, Math.max(0, at))).filter(canHear); // the others, from here round to here
 function artistSongs(g, artist) { // a list that keeps its order: the genre's own songs by them, then what the searches find
   const key = byKey(artist), me = Apple.norm(artist); g.by = g.by || new Map();
@@ -876,7 +882,7 @@ async function nextSong(auto) { // another song of the same genre
   if (scanning) setScan(false);
   const t = ++turn, list = await loadSongs(g);
   if (t !== turn) return;
-  const can = s => s.want || SP.on() && !s.url || s.preview || s.url || s.spare, fresh = ready => { for (let k = 1; k < list.length; k++) { const n = (g.at + k) % list.length; if (can(list[n]) && !(ready && list[n].want) && !(g.played && g.played.has(list[n].track_id))) return n; } return -1; };
+  const can = s => s.want || s.yt || SP.on() && !s.url || s.preview || s.url || s.spare, fresh = ready => { for (let k = 1; k < list.length; k++) { const n = (g.at + k) % list.length; if (can(list[n]) && !(ready && list[n].want) && !(g.played && g.played.has(list[n].track_id))) return n; } return -1; };
   let n = fresh();
   if (n < 0 && SP.on()) { // all heard: ask Spotify for other songs by the same artists
     for (const s of await SP.more(g, list)) list.push(s);
@@ -979,7 +985,7 @@ for (const E of [SP, YTP]) {
   E.onended = () => { if (full && eng === E) ended(); };
 }
 SP.onfail = () => { if (full && eng === SP && playing) { if (YTP.on()) ytStart(playing); else clip(playing); syncPlay(); } }; // Spotify can't play it here: YouTube, else the preview
-YTP.onfail = () => { if (full && eng === YTP && playing) { clip(playing); syncPlay(); } }; // the video won't play here: the preview
+YTP.onfail = () => { if (full && eng === YTP && playing) { if (playing.yt) missed(playing, playing.track_id); else clip(playing); syncPlay(); } }; // the video won't play here: the preview, or the next song
 SP.onshort = () => { // Spotify's player only gives previews in this browser: whole songs from YouTube instead, from now on
   if (!YTP.ready()) return;
   spShort = true; const g = playing;
@@ -1053,6 +1059,7 @@ function syncPlay() {
   const g = dockG(), on = isOn(g);
   showCard(full && eng === SP && SP.card() && g === playing);
   $("ytCard").hidden = !(full && eng === YTP && playing); // YouTube's player is shown whenever it is the one in use
+  $("ytToPreview").hidden = !!(playing && playing.yt); // a video picked by hand has no preview to fall back on
   setIc("dPlayIc", on ? "pause" : "play"); $("dPlay").setAttribute("aria-label", on ? "Pause" : "Play");
   $("dName").disabled = !g; $("seek").disabled = $("skip").disabled = $("byNext").disabled = $("dBy").disabled = !g; { const t = g ? `Another song by ${artistOf(g)}` : "Another song by this artist"; $("dBy").setAttribute("aria-label", t); $("dBy").title = t + " (A)"; } $("byNext").querySelector(".lbl").textContent = g ? `Another song by ${artistOf(g)}` : "Another song by this artist"; $("prev").disabled = !back.length;
   $("dGenre").textContent = g ? g.genre : "Pick a dot, any dot";
@@ -1822,7 +1829,7 @@ const similarIn = (g, pool) => { let best = null, bd = Infinity; for (const o of
 // ---------- artists: every artist in the data and the genres they are in (data/artists.js, fetched when first needed)
 let artistsAsked = null, AL = [], AM = new Map();
 const fold = s => { s = s.toLowerCase(); return /^[ -~]*$/.test(s) ? s : s.normalize("NFKD").replace(/\p{M}/gu, ""); };
-const DATA_V = "20261205b";
+const DATA_V = "20261205c";
 const loadArtists = () => artistsAsked = artistsAsked || new Promise((ok, no) => {
   const s = el("script", { src: "data/artists.js?v=" + DATA_V });
   s.onload = () => { // 118,000 lines: read a slice at a time, so the page never stops to do it

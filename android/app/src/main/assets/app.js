@@ -315,7 +315,8 @@ const shard = k => shards.get(k) || shards.set(k, new Promise(ok => {
 // a row: [Spotify preview, or "a:" and the rest of an Apple preview's address, track id, artist, song, key artist?]; no id: a song still to be found
 const APPLE_AUDIO = "https://audio-ssl.itunes.apple.com/itunes-assets/";
 const row = ([preview, track_id, artist, track, key]) => { const ap = preview.startsWith("a:");
-  return { track, artist, track_id: track_id || "want:" + artist, preview: ap ? "" : preview, url: ap ? APPLE_AUDIO + preview.slice(2) : "", page: "", via: ap ? "Apple preview" : "", key: !!key, want: !track_id }; };
+  const yt = (track_id || "").startsWith("yt:") ? track_id.slice(3) : ""; // a YouTube video chosen by hand: it plays without a key
+  return { track, artist, track_id: track_id || "want:" + artist, preview: ap ? "" : preview, url: ap ? APPLE_AUDIO + preview.slice(2) : "", page: "", via: ap ? "Apple preview" : yt ? "YouTube" : "", yt, key: !!key, want: !track_id }; };
 function loadSongs(g) {
   const k = g.i % SHARDS;
   return g.songsLoading ||= shard(k).then(got => {
@@ -331,7 +332,7 @@ function loadSongs(g) {
   });
 }
 // a genre carries its current song in track, artist, track_id, preview and url, so everything that shows or saves a song follows along
-function setSong(g, n) { if (!g.songs || !g.songs[n]) return; g.at = n; const { key, want, ...song } = g.songs[n]; Object.assign(g, { url: "", page: "", via: "", spare: "", of: "" }, song); }
+function setSong(g, n) { if (!g.songs || !g.songs[n]) return; g.at = n; const { key, want, ...song } = g.songs[n]; Object.assign(g, { url: "", page: "", via: "", spare: "", of: "", yt: "" }, song); }
 function adopt(g, s) { // puts a song (from favorites or history) into its genre's list, and returns its place
   if (!g.songs) g.songs = [{ track: g.track, artist: g.artist, track_id: g.track_id, preview: g.preview, url: "", page: "", via: "" }];
   let n = g.songs.findIndex(o => o.track_id === s.track_id || s.preview && o.preview === s.preview);
@@ -362,7 +363,7 @@ const pauseAll = () => full ? eng.pause() : NP.pause();
 const wholeRelease = g => !!g.url && g.via !== "Apple preview", spId = id => /^[0-9A-Za-z]{22}$/.test(id || "");
 const srcOf = s => s.url || (s.preview ? PREVIEW + s.preview : s.spare || "");
 const canClip = s => !!(s.preview || s.url || s.spare);
-const canHear = s => SPP.on() && spId(s.track_id) || canClip(s);
+const canHear = s => !!s.yt || SPP.on() && spId(s.track_id) || canClip(s);
 function stopNative() { if (nativeOn) { NP.stop(); nativeOn = false; } }
 function clip(g) {
   full = false; eng = null; SPP.stop(); YTP.stop();
@@ -377,6 +378,7 @@ function missed(g, id) { // this song can't be heard: say so, and move on if som
 }
 function start(g) { // from the top of the genre's current song
   const id = g.track_id; turn++; failed = null; upcoming = null; (g.played ||= new Set()).add(id); loadSongs(g); heardLater(g); store.set("en-last", { g: g.slug, s: songOf(g) });
+  if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
   if (wholeRelease(g)) return clip(g);
   if (SPP.on() && spId(id)) return spStart(g);
   if (YTP.on() && seen) return ytStart(g);
@@ -392,6 +394,10 @@ function spStart(g) {
     if (YTP.on() && seen) return ytStart(g);
     clip(g);
   });
+}
+function ytChosen(g) { // the video is known: no search, so no key is needed
+  const id = g.track_id, t = turn; full = true; eng = YTP; stopNative(); SPP.stop(); renderNow();
+  YTP.start(g.yt).catch(e => { if (t !== turn || playing !== g || g.track_id !== id) return; toast(e.message || "YouTube's player didn't start."); missed(g, id); });
 }
 function ytStart(g) { // look the song up on YouTube (once; it is remembered), play it there, or fall back to the preview
   const id = g.track_id, t = turn; full = true; eng = YTP; stopNative(); SPP.stop(); renderNow();
@@ -659,7 +665,7 @@ function visibility(on) { // YouTube's player plays only while it can be seen
 document.addEventListener("visibilitychange", () => { if (!NATIVE) visibility(!document.hidden); });
 YTP.onchange = () => { if (!full || eng !== YTP) return; if (!YTP.paused() && YTP.begun()) began(); renderNow(); };
 YTP.onended = () => { if (full && eng === YTP) ended(); };
-YTP.onfail = () => { if (full && eng === YTP && playing) { toast("That video won't play here. Playing the preview."); clip(playing); } };
+YTP.onfail = () => { if (full && eng === YTP && playing) { if (playing.yt) { toast("That video won't play here."); return missed(playing, playing.track_id); } toast("That video won't play here. Playing the preview."); clip(playing); } };
 YTP.onswitch = () => { renderSettings(); if (playing && full) { const was = !isPaused(); pauseAll(); full = false; if (was) start(playing); } renderNow(); };
 Sp.onstate = why => { if (why === "elsewhere") toast("Spotify is playing something else now."); renderNow(); };
 Sp.onended = () => { if (full && eng === SPP) ended(); };
@@ -716,7 +722,7 @@ function renderNow() {
     $("fWhere").textContent = (failed === g ? "Can't play this one · " : "") + whereText(g) + (full ? eng === SPP ? " · Spotify" : " · YouTube" : "");
     $("ytSong").textContent = `${g.track} · ${g.artist}`;
   }
-  $("fOpen").hidden = !g; $("face").hidden = yt; $("ytLine").hidden = !yt; if (yt) $("ytCard").hidden = false; $("v-now").classList.toggle("ytOn", !$("ytCard").hidden); $("sArtist").disabled = !g;
+  $("fOpen").hidden = !g; $("face").hidden = yt; $("ytLine").hidden = !yt; $("ytToPreview").hidden = !!(g && g.yt); if (yt) $("ytCard").hidden = false; $("v-now").classList.toggle("ytOn", !$("ytCard").hidden); $("sArtist").disabled = !g;
   for (const b of [$("toggle"), $("miniToggle")]) { setIc(b, on ? "pause" : "play"); b.setAttribute("aria-label", on ? "Pause" : "Play"); }
   const s = g && songOf(g), fs = !!s && isFavS(s), fg = !!g && isFavG(g.slug);
   $("likeSong").disabled = !g; $("likeSong").setAttribute("aria-pressed", fs); $("likeSong").setAttribute("aria-label", fs ? "In your songs" : "Save this song");

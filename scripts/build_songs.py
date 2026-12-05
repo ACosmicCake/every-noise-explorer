@@ -11,7 +11,8 @@ as long as Apple files that act under a style that fits the genre (two acts can 
 song already stands for them in several genres gets another of their songs in the genres that borrowed it.
 Karaoke, sped-up and other off-style versions are left out of genres that are not about them, and a live recording or a remix
 gives way to the act's studio version (from another genre's list, else Apple) in genres that are not about those.
-"Remastered" labels are taken off the titles shown.
+"Remastered" labels are taken off the titles shown. A YouTube video chosen by hand (hand_picked.json "youtube") stands for an act
+in a genre where the right piece of theirs is on neither Spotify nor Apple; the page plays it through YouTube's player.
 """
 import json
 import re
@@ -160,6 +161,7 @@ def main():
     hand = json.loads((ROOT / "scripts/hand_picked.json").read_text(encoding="utf-8"))
     picked = hand.get("song", {})  # artist, or "genre|artist" -> the song that best stands for them there
     not_same = {tuple(p) for p in hand.get("not the same act", [])}
+    on_youtube, by_video = hand.get("youtube", {}), 0
 
     def longer(rows, k):
         """The genre's own row for an act Spotify names at more length: Banda MS -> Banda MS de Sergio Lizárraga"""
@@ -244,6 +246,11 @@ def main():
                 studio_apple += bool(alt)
             if alt:
                 ids.discard(r[1]); r[0], r[1], r[3] = alt[0], alt[1], alt[3]; ids.add(r[1])
+        for r in rows:  # a YouTube video chosen by hand, where the right piece isn't on Spotify or Apple ("genre|artist": [video id, title])
+            v = on_youtube.get(f"{g['genre']}|{r[2]}")
+            if v:
+                r[0], r[1], r[3] = "", "yt:" + v[0], v[1]
+                by_video += 1
         for r in rows:
             r[3] = tidy(r[3])
         for at, r in enumerate(rows):
@@ -268,6 +275,7 @@ def main():
     print(f"{len(lines)} artists")
     print(f"{songs} songs in {covered} of {len(genres)} genres; {blank} key artists still without a song")
     print(f"from Apple: {from_apple} songs for key artists with none, {swapped} in place of a song borrowed by {REUSED}+ genres")
+    print(f"{by_video} songs are YouTube videos chosen by hand")
     print(f"live recordings and remixes swapped for the studio version: {studio_en} from Every Noise's lists, {studio_apple} from Apple")
     (WORK / "apple_unfit.tsv").write_text("genre\tartist\tApple's styles for the act by that name\n" + "\n".join(unfit) + "\n", encoding="utf-8")
     print(f"{len(unfit)} key artists whom Apple knows only under another style: {WORK / 'apple_unfit.tsv'}")
