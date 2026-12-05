@@ -354,7 +354,7 @@ const NP = NATIVE ? {
 };
 if (audio) { audio.onended = () => fromNative("ended"); audio.onerror = () => fromNative("error"); audio.onplaying = () => fromNative("playing"); audio.onpause = () => fromNative("state"); }
 const SPP = Sp.player, YTP = window.YouTubePlayer;
-let playing = null, full = false, eng = null, failed = null, misses = 0, turn = 0, back = [], seen = !document.hidden, ytHeld = false, nativeOn = false;
+let playing = null, full = false, eng = null, failed = null, misses = 0, turn = 0, back = [], fwd = [], seen = !document.hidden, ytHeld = false, nativeOn = false;
 let keep = store.get("en-keep", true), stay = false, auto = store.get("en-auto", true), autoN = store.get("en-auto-n", 3), ranIn = null, ran = 0, lastId = "";
 let ctx = null; // playing down a list of songs (My songs, History): { name, list: [stored songs], at }
 let upcoming = null; // the song handed to the player to follow by itself: { g, n } or { item, at }
@@ -411,9 +411,12 @@ function play(g, goingBack) { // the genre's current song: start it, or pause an
   else if (full) eng.resume(); else if (nativeOn) NP.toggle(); else start(g);
   renderNow();
 }
-const remember = () => { back.push([playing, playing.track_id]); if (back.length > 200) back.shift(); };
+// one queue of what you heard: Back steps back through it, Next steps forward again, and a new song goes on the end without losing any
+const remember = () => { back.push([playing, playing.track_id]); while (fwd.length) back.push(fwd.pop()); while (back.length > 200) back.shift(); };
 function playSong(g, n, goingBack) { if (playing && !goingBack) remember(); setSong(g, n); playing = g; start(g); renderNow(); }
-function goBack() { const h = back.pop(); if (!h) return toast("Nothing to go back to."); const [g, id] = h, t = turn; ctx = null; loadSongs(g).then(() => t === turn && playSong(g, Math.max(0, g.songs.findIndex(o => o.track_id === id)), true)); }
+function playFrom(h) { const [g, id] = h, t = turn; ctx = null; loadSongs(g).then(() => t === turn && playSong(g, Math.max(0, g.songs.findIndex(o => o.track_id === id)), true)); }
+function goBack() { const h = back.pop(); if (!h) return toast("Nothing to go back to."); if (playing) fwd.push([playing, playing.track_id]); playFrom(h); }
+function goForward() { const h = fwd.pop(); if (!h) return; if (playing) back.push([playing, playing.track_id]); playFrom(h); }
 function toggle() {
   if (playing) return play(playing);
   const last = store.get("en-last"), g = last && bySlug.get(last.g);
@@ -432,6 +435,7 @@ function peekNext() { // { song, up } or null when the next song needs a search,
 }
 function queueNext() {
   if (!nativeOn) return;
+  if (fwd.length) { upcoming = null; return NP.clearQueue(); } // back in the queue: the next song is one already heard, chosen when this ends
   const nx = peekNext();
   if (!nx || !canClip(nx.song) || SPP.on() && spId(nx.song.track_id) && !wholeRelease(nx.song)) { upcoming = null; return NP.clearQueue(); }
   upcoming = nx.up; NP.queue(srcOf(nx.song), nx.song, nx.up.g || bySlug.get(nx.up.item.g) || playing);
@@ -450,12 +454,13 @@ function advanced() { // the player went on to the song it was handed
 // ---- when a song ends: the next in the list, the artist's next, a step further in the mode, or the genre's next
 function ended(byMiss) {
   if (!keep) return renderNow();
+  if (fwd.length) return goForward(); // back in the queue: go on to the song you stepped back from
   if (story && storyNext()) return;
   if (ctx) return listNext(true);
   if (stay) return nextBy(true);
   if (!autoStep()) nextSong(true, byMiss);
 }
-function next() { if (ctx) return listNext(); if (stay) return nextBy(); nextSong(); }
+function next() { if (fwd.length) return goForward(); if (ctx) return listNext(); if (stay) return nextBy(); nextSong(); }
 async function nextSong(isAuto) {
   const g = playing; if (!g) return shuffle();
   const t = ++turn, list = await loadSongs(g); if (t !== turn) return;
