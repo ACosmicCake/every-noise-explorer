@@ -684,7 +684,7 @@ function missed(g, id) { // this song can't be heard: say so, and move on if som
 }
 function start(g) { // from the top of the genre's current song
   if (window.EN_REALM) EN_REALM.pause(); // one sound at a time: a realm's player stops when music starts
-  if (!g.songs) return void loadSongs(g).then(() => { if (playing === g && !(g.played && g.played.size)) { start(g); syncPlay(); } }); // its list first: a checked key artist's song may come before the example
+  if (!g.songs) { pauseAll(); full = false; return void loadSongs(g).then(() => { if (playing === g && !(g.played && g.played.size)) { start(g); syncPlay(); } }); } // its list first: a checked key artist's song may come before the example; the last song stops meanwhile
   const id = g.track_id; turn++; failed = null; peaks.fill(0); g.played = (g.played || new Set()).add(id); loadSongs(g); heardLater(g);
   if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
   if (wholeRelease(g)) return clip(g); // a free release plays whole as it is
