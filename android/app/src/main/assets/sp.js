@@ -105,7 +105,10 @@ const on = () => !!token && token.premium !== false && play && /user-modify-play
 const now = () => st.paused ? st.pos : Math.min(st.dur || Infinity, st.pos + Date.now() - st.at);
 async function findDevice() {
   const d = await api("GET", "/me/player/devices"), list = (d && d.devices) || [];
-  const phone = list.find(x => x.is_active && x.type === "Smartphone") || list.find(x => x.type === "Smartphone") || list.find(x => x.is_active) || list[0];
+  // only ever this phone: a laptop or speaker that happens to be active in Spotify is never picked
+  const N = window.Android, me = ((N && N.model ? N.model() : "") || "").toLowerCase().split(/\s+/).filter(w => w.length > 2);
+  const phones = list.filter(x => x.type === "Smartphone"), named = phones.filter(x => me.some(w => (x.name || "").toLowerCase().includes(w)));
+  const pool = named.length ? named : phones, phone = pool.find(x => x.is_active) || pool[0];
   if (!phone) throw new SpErr("Open the Spotify app once, so this phone shows up in Spotify, then press play again.", "nodevice");
   return device = phone.id;
 }
@@ -155,9 +158,9 @@ async function check() { // what the Spotify app is doing
 const player = {
   on, start, setNext,
   paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000, current: () => cur,
-  pause() { if (!cur) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; api("PUT", "/me/player/pause").catch(() => {}); tell("onstate"); poll(3000); },
-  resume() { if (!cur) return; if (!begun) return start(cur, after).catch(e => tell("onfail", e)); st = { ...st, paused: false, at: Date.now() }; api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device })).catch(e => tell("onfail", e)); tell("onstate"); poll(1500); },
-  seek(s) { if (!cur) return; st = { ...st, pos: s * 1000, at: Date.now() }; api("PUT", "/me/player/seek?" + new URLSearchParams({ position_ms: Math.round(s * 1000) })).catch(() => {}); },
+  pause() { if (!cur) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; api("PUT", "/me/player/pause" + (device ? "?device_id=" + device : "")).catch(() => {}); tell("onstate"); poll(3000); },
+  resume() { if (!cur) return; if (!begun) return start(cur, after).catch(e => tell("onfail", e)); st = { ...st, paused: false, at: Date.now() }; (async () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device || await findDevice() })))().catch(e => tell("onfail", e)); tell("onstate"); poll(1500); },
+  seek(s) { if (!cur) return; st = { ...st, pos: s * 1000, at: Date.now() }; api("PUT", "/me/player/seek?" + new URLSearchParams({ position_ms: Math.round(s * 1000), ...(device ? { device_id: device } : {}) })).catch(() => {}); },
   stop() { if (cur && !st.paused) api("PUT", "/me/player/pause").catch(() => {}); cur = ""; after = ""; begun = false; st = { paused: true, pos: 0, dur: 0, at: 0 }; stopWatch(); },
   seen(v) { hidden = !v; if (v && cur) poll(100); else stopWatch(); }, // the page can be seen again: catch up with Spotify
 };
