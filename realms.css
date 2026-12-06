@@ -89,3 +89,5 @@ body:not([data-realm]) #realmBtn[data-playing]::after { content: ""; width: 9px;
   #rNow strong { font-size: 16px; }
 }
 @media (max-width: 560px) { #rPrev, #rFav { display: none; } #rNow .kind { display: none; } }
+#rPanel .morelinks { margin: 4px 0 10px; font-size: 13px; }
+#rNow a.more, #rPanel a.more { white-space: nowrap; }
