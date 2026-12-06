@@ -359,7 +359,8 @@ let keep = store.get("en-keep", true), stay = false, auto = store.get("en-auto",
 let ctx = null; // playing down a list of songs (My songs, History): { name, list: [stored songs], at }
 let upcoming = null; // the song handed to the player to follow by itself: { g, n } or { item, at }
 const isPaused = () => full ? eng.paused() : !NP.on(), pos = () => full ? eng.pos() : NP.pos(), dur = () => (full ? eng.dur() : NP.dur()) || 0;
-const pauseAll = () => { if (full) eng.pause(); else NP.pause(); if (YTP !== eng && !YTP.paused()) YTP.stop(); }; // a video that started late goes quiet too
+let ytHold = false; // paused while a song was still being looked up on YouTube: it arrives paused
+const pauseAll = () => { ytHold = true; if (full) eng.pause(); else NP.pause(); if (YTP !== eng && !YTP.paused()) YTP.stop(); }; // a video that started late goes quiet too
 const wholeRelease = g => !!g.url && g.via !== "Apple preview", spId = id => /^[0-9A-Za-z]{22}$/.test(id || "");
 const srcOf = s => s.url || (s.preview ? PREVIEW + s.preview : s.spare || "");
 const canClip = s => !!(s.preview || s.url || s.spare);
@@ -377,7 +378,7 @@ function missed(g, id) { // this song can't be heard: say so, and move on if som
   else if (misses >= 8) { misses = 0; toast("Can't reach the songs. Check the internet connection."); }
 }
 function start(g) { // from the top of the genre's current song
-  const id = g.track_id; turn++; failed = null; upcoming = null; (g.played ||= new Set()).add(id); loadSongs(g); heardLater(g); store.set("en-last", { g: g.slug, s: songOf(g) });
+  const id = g.track_id; turn++; failed = null; upcoming = null; ytHold = false; (g.played ||= new Set()).add(id); loadSongs(g); heardLater(g); store.set("en-last", { g: g.slug, s: songOf(g) });
   if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
   if (wholeRelease(g)) return clip(g);
   if (SPP.on() && spId(id)) return spStart(g);
@@ -386,7 +387,7 @@ function start(g) { // from the top of the genre's current song
 }
 function spStart(g) {
   const id = g.track_id, t = turn; full = true; eng = SPP; stopNative(); YTP.stop(); renderNow();
-  const nx = peekNext(), after = nx && spId(nx.song.track_id) && !wholeRelease(nx.song) ? nx.song.track_id : "";
+  const nx = fwd.length ? null : peekNext(), after = nx && spId(nx.song.track_id) && !wholeRelease(nx.song) ? nx.song.track_id : ""; // back in the queue: Spotify doesn't go on by itself
   if (after) upcoming = nx.up;
   SPP.start(id, after).catch(e => {
     if (t !== turn || playing !== g || eng !== SPP) return;
@@ -402,10 +403,11 @@ function ytChosen(g) { // the video is known: no search, so no key is needed
 function ytStart(g) { // look the song up on YouTube (once; it is remembered), play it there, or fall back to the preview
   const id = g.track_id, t = turn; full = true; eng = YTP; stopNative(); SPP.stop(); renderNow();
   const back = msg => { if (t !== turn || playing !== g || g.track_id !== id) return; if (msg) toast(msg); clip(g); };
-  (g.full ? Promise.resolve(g.full) : YTP.find(g)).then(v => { if (t !== turn || playing !== g || g.track_id !== id) return; if (!v) return back(""); return YTP.start(v).catch(e => back(e.message)); }, e => back(e.message));
+  (g.full ? Promise.resolve(g.full) : YTP.find(g)).then(v => { if (t !== turn || playing !== g || g.track_id !== id) return; if (!v) return back(""); const s = YTP.start(v); if (ytHold) YTP.pause(); return s.catch(e => back(e.message)); }, e => back(e.message));
 }
 function play(g, goingBack) { // the genre's current song: start it, or pause and go on
   if (playing === g && !isPaused()) { pauseAll(); return renderNow(); }
+  ytHold = false;
   if (playing !== g) { if (playing && !goingBack) remember(); playing = g; misses = 0; ctx = null; loadSongs(g); start(g); }
   else if (failed) start(g);
   else if (full) eng.resume(); else if (nativeOn) NP.toggle(); else start(g);
@@ -414,9 +416,12 @@ function play(g, goingBack) { // the genre's current song: start it, or pause an
 // one queue of what you heard: Back steps back through it, Next steps forward again, and a new song goes on the end without losing any
 const remember = () => { back.push([playing, playing.track_id]); while (fwd.length) back.push(fwd.pop()); while (back.length > 200) back.shift(); };
 function playSong(g, n, goingBack) { if (playing && !goingBack) remember(); setSong(g, n); playing = g; start(g); renderNow(); }
-function playFrom(h) { const [g, id] = h, t = turn; ctx = null; loadSongs(g).then(() => t === turn && playSong(g, Math.max(0, g.songs.findIndex(o => o.track_id === id)), true)); }
-function goBack() { const h = back.pop(); if (!h) return toast("Nothing to go back to."); if (playing) fwd.push([playing, playing.track_id]); playFrom(h); }
-function goForward() { const h = fwd.pop(); if (!h) return; if (playing) back.push([playing, playing.track_id]); playFrom(h); }
+function playFrom(h, from, to) { // the queues change only once the song really plays, so quick taps can't lose or double one
+  const [g, id] = h, t = turn; ctx = null;
+  loadSongs(g).then(() => { if (t !== turn) return; const i = from.lastIndexOf(h); if (i < 0) return; from.splice(i, 1); if (playing) to.push([playing, playing.track_id]); playSong(g, Math.max(0, g.songs.findIndex(o => o.track_id === id)), true); });
+}
+function goBack() { const h = back[back.length - 1]; if (!h) return toast("Nothing to go back to."); playFrom(h, back, fwd); }
+function goForward() { const h = fwd[fwd.length - 1]; if (h) playFrom(h, fwd, back); }
 function toggle() {
   if (playing) return play(playing);
   const last = store.get("en-last"), g = last && bySlug.get(last.g);
@@ -507,12 +512,6 @@ async function playRelease(g, r) {
   (g.used ||= new Set()).add(r.id);
   for (const x of tr) { x.via = "free release"; if (!g.songs.some(o => o.track_id === x.track_id)) g.songs.push(x); }
   ctx = null; playSong(g, g.songs.findIndex(o => o.track_id === tr[0].track_id)); renderPage();
-}
-async function anySong() { // any song of any genre at all
-  const t = ++turn; let g, list, n = -1;
-  for (let k = 0; k < 20 && n < 0; k++) { g = G[Math.floor(Math.random() * N)]; if (g === playing) continue; list = await loadSongs(g); if (t !== turn) return; n = Math.floor(Math.random() * list.length); if (list[n].want || !canHear(list[n])) n = -1; }
-  if (n < 0) return;
-  ctx = null; playSong(g, n);
 }
 function began() { // a song is really playing
   misses = 0;
@@ -773,8 +772,8 @@ let seeking = false;
 }
 $("toggle").onclick = toggle; $("miniToggle").onclick = toggle; $("next").onclick = next; $("miniNext").onclick = next; $("prev").onclick = goBack;
 $("shuffle").onclick = shuffle; $("byNext").onclick = () => nextBy();
-// the ways to play, always on the Now screen: any song at all, Keep playing and Stay with the artist
-$("anyBtn").onclick = () => anySong(); $("keepBtn").onclick = () => setKeep(!keep); $("stayBtn").onclick = () => setStay(!stay);
+// the ways to play, always on the Now screen: Keep playing and Stay with the artist
+$("keepBtn").onclick = () => setKeep(!keep); $("stayBtn").onclick = () => setStay(!stay);
 $("likeSong").onclick = () => playing && likeSong(songOf(playing)); $("likeGenre").onclick = () => playing && starGenre(playing);
 $("gName").onclick = $("fOpen").onclick = () => playing && openPage(playing);
 $("miniOpen").onclick = () => show("now");

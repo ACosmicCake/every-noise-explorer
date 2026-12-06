@@ -37,9 +37,10 @@ main { position: absolute; inset: 0 0 calc(var(--nav) + var(--mini)) 0; }
 .now.ytOn #ytCard { flex: 0 0 200px; }
 .now.ytOn .ctl .go { width: 52px; height: 52px; border-radius: 26px; }
 .now.ytOn .ctl .sm { height: 40px; }
-#ytLine { flex: none; font-size: 12.5px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -2px; }
-#ytLine .link { min-height: 0; font-size: 12px; }
-#ytSong { color: var(--ink); font-weight: 600; }
+#ytLine { flex: none; display: flex; gap: 6px; align-items: baseline; font-size: 12.5px; color: var(--ink2); white-space: nowrap; margin-top: -2px; } /* a long song name shortens; Preview instead stays on screen */
+#ytLine:not([hidden]) { display: flex; } #ytLine[hidden] { display: none; }
+#ytLine .link { flex: none; min-height: 0; font-size: 12px; }
+#ytSong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600; }
 .seek { display: flex; align-items: center; gap: 6px; flex: none; font-size: 11px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .seek span { width: 30px; } .seek span:last-child { text-align: right; }
 #seek { height: 36px; touch-action: none; } /* a bigger target, and a drag on it never scrolls the page */

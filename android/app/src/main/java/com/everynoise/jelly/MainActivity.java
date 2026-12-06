@@ -193,6 +193,9 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         public void openUrl(String url) { main.post(() -> open(Uri.parse(url))); }
 
         @JavascriptInterface
+        public String model() { return (Build.MANUFACTURER + " " + Build.MODEL).trim(); } // to tell this phone from the other Spotify devices
+
+        @JavascriptInterface
         public String version() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; } }
 
         @JavascriptInterface
