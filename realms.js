@@ -19,8 +19,7 @@ const toast = (m, bad) => window.SpotifyLink ? SpotifyLink.toast(m, bad) : null;
 const REALMS = {
   animals: { name: "Animals", color: "#3f8f5a", what: "Birds, insects, frogs, mammals and sea life, on the tree of life.", from: "xeno-canto, iNaturalist, GBIF, NOAA, hand-picked Macaulay Library recordings" },
   languages: { name: "Languages and voices", color: "#7a4fc2", what: "A speaker of every language with a recording, the sounds of the IPA chart, and ways of using the voice.", from: "Glottolog, Lingua Libre, Wikitongues, Wikimedia Commons, Tatoeba, PHOIBLE" },
-  earth: { name: "Earth", color: "#2f8f9a", what: "Weather, water, ice, volcanoes and earthquakes, each marked recorded or converted.", from: "Wikimedia Commons, NOAA, USGS, Freesound, field recordists" },
-  space: { name: "Space", color: "#3b4bb0", what: "Sound recorded on Mars, plasma waves and quakes made audible, and data turned into sound, each marked as such.", from: "NASA, ESA, the University of Iowa" },
+  earth: { name: "Earth and space", color: "#2f8f9a", what: "Weather, water, ice, volcanoes and earthquakes, and sound from Mars, the planets and the stars, each marked recorded, converted or sonified.", from: "Wikimedia Commons, NOAA Fisheries, Internet Archive field recordists, NASA (Perseverance, InSight, Cassini, Hubble), Chandra, ESA" },
   places: { name: "Places and radio", color: "#2f6fb5", what: "Soundscapes from around the world, and live radio from every country.", from: "Radio Aporee, Radio Browser" },
   instruments: { name: "Instruments", color: "#b5862f", what: "Every instrument with a recording, in its Hornbostel–Sachs family.", from: "Wikidata, Wikimedia Commons, University of Iowa Musical Instrument Samples" },
   old: { name: "Old recordings", color: "#8a6a4a", what: "Wax cylinders and 78s from before 1926, on a timeline.", from: "Internet Archive Great 78 Project, Library of Congress National Jukebox, UCSB Cylinder Audio Archive" },
@@ -533,7 +532,7 @@ async function showNode(n, quiet) {
     const ok = canPlay(it);
     const b = el("button", { className: "ritem", title: ok ? "Play" : "Its license doesn't allow playing it here: opens it at the source" },
       el("span", { className: "pl" }, ic(ok ? "play" : "out")),
-      el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.x.fetched ? "Just fetched" : "", quality(it) && quality(it).text, it.by, where(it), licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") })),
+      el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.x.fetched ? "Just fetched" : "", quality(it) && quality(it).text, it.by, where(it), licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") }), it.x.note ? el("small", { className: "note", textContent: it.x.note }) : null),
       el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }));
     b._it = it; b.onclick = () => { if (cur === it) toggle(); else playItem(it, l); };
     const s = el("button", { className: "btn icon bare star", ariaLabel: "Keep in favorites" }, ic("star")); s.setAttribute("aria-pressed", isFav(it)); s.onclick = () => { toggleFav(it); s.setAttribute("aria-pressed", isFav(it)); };

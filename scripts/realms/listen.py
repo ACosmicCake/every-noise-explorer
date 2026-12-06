@@ -9,7 +9,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check import ROOT, load  # noqa: E402
 
 WRONG = {"animals": "the wrong animal, people talking over it, mostly noise, or not the kind it claims",
-         "languages": "another language than it says, a different word or sentence, a voice technique that isn't one, or mostly noise"}
+         "languages": "another language than it says, a different word or sentence, a voice technique that isn't one, or mostly noise",
+         "earth": "not the weather, place, body or object it names, people, animals or music louder than it, made up or a sound effect, or not the kind it says (recorded, converted from waves the ear can't hear, or data turned into notes)"}
 KIND = {"recorded": "a recording", "converted": "a recording shifted into hearing range", "sonified": "data turned into sound", "recreated": "a recreation"}
 
 
@@ -33,6 +34,7 @@ def main():
         play, title, who, license_, credit, kind, x = it
         why = f" {x['why']}" if x.get("why") else ""
         place = f", recorded in {x['cc']}" if x.get("cc") else ""
+        if x.get("note"): why += f" ({x['note']})"
         lines.append(f"{i}. **{title}** ({play}): should be {KIND.get(kind, kind)} of this, by {who or 'unknown'}{place}.{why}  ")
         lines.append(f"   {trail(nid)}  ")
         lines.append(f"   <{credit}>")
