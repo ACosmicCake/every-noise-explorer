@@ -53,7 +53,7 @@ PLAY = json.loads(open(os.path.join(ROOT, "data", "realms", "licenses.js"), enco
 
 FAKE = re.compile(r"relax|sleep|asmr|\bhours?\b|\bhrs?\b|meditat|\bmusic|remix|compilation|narrat|white noise|brown noise|pink noise|"
                   r"simulat|\bsong|\bband\b|orchestra|podcast|speech|interview|episode|pronunciation|^LL-|audiobook|librivox|poem|"
-                  r"chapter|\bsfx\b|sound ?effect|foley|synth|artificial|generated|\bgame\b|\bmix\b|\bdj\b|\balbum|\bep\b|lecture|"
+                  r"chapter|sfx|sound ?effect|foley|synth|artificial|generated|\bgame\b|\bmix\b|\bdj\b|\balbum|\bep\b|lecture|"
                   r"\bnews\b|report|documentar|\bfilm|trailer|wind ?chime|turbine|windmill|wind farm|instrument|livestream|"
                   r"brainstorm|hail mary|radio show|\bshow\b|theme|loop|ambience for|study|yoga|healing|spa\b|lullab|binaural beat|"
                   r"brain ?waves|alpha waves|delta waves|theta waves|radio waves|microwave|shock ?waves?|soundtrack|\bost\b|"
@@ -64,7 +64,7 @@ NOT_ABOUT = re.compile(r"\bpeople\b|children|kids|voices?|talk|chat|crowd|traffi
                        r"\bbirds?\b|birdsong|frogs?|toads?|insects?|cicadas?|crickets?|\bdogs?\b|cows?|sheep|roosters?|chickens?|\baves\b|v[öo]gel|"
                        r"foghorn|gospel|prayer|mosque|azan|adhan|sinos|glocken|cloches|campanas|\bno rain\b|\bfire\b|\bpipes?\b|geophone|walking|"
                        r"\bman\b|woman|el pobre|ambience and|\bsink\b|\btap\b|faucet|bathroom|shower|toilet|blood|foot ?steps|\bsteps\b|"
-                       r"whales?|dolphins?|orcas?|seals?\b|\bboats?\b|motorboat|\bships?\b|ferry|kayak|canoe|swimm|\bpool\b|aquarium", re.I)
+                       r"whales?|dolphins?|orcas?|seals?\b|\bboats?\b|motorboat|\bships?\b|ferry|kayak|canoe|swimm|\bpool\b|aquarium|explosion|tunnel|\bmall\b|fountain", re.I)
 NOT_ABOUT_FIRE = re.compile(NOT_ABOUT.pattern.replace(r"|\bfire\b", ""), re.I)
 CONVERTED = re.compile(r"sonif|seismo|seismic|sped[ -]up|speeded|accelerat|time[ -]?compress|\bvlf\b|\belf\b|whistler|sferic|"
                        r"natural radio|auroral chorus|chorus|earthquake records|magnetosphere|infrasound|bloop|converted|audified|audification", re.I)
@@ -72,7 +72,8 @@ MUSIC_SPEECH = re.compile(r"isrc|\.mid\b|midi|symphon|sonata|[ée]tude|\bop\. ?\
                           r"\bmarch\b|anthem|waltz|polka|\bintro\b|president|remarks|\baddress|emergency|warning|broadcast|ultrasound|"
                           r"essential tremor|parkinson|without sound|\bsine\b|magnetic|jupiter|saturn|solar|planet|plasma|cassini|voyager|"
                           r"\bnasa\b|sonic art|\bart\b|installation|\bremix|\bcover\b|\blive at\b|\bfeat\b|reading of|wikipedia|wikinews|"
-                          r"spoken|north wind and the sun|\bbbc\b|\bradio \d|\bspace\b|conservatory", re.I)
+                          r"spoken|north wind and the sun|\bbbc\b|\bradio \d|\bspace\b|conservatory|"
+                          r"\(1[89]\d\d, |\(19[0-4]\d, |\(1[89]\d\d recording\)|\(19[0-4]\d recording\)|\barr\.|antti luode|beecham", re.I)  # old 78s ("(1923, Hall)"), arrangements, a composer's tracks
 BINOMIAL = re.compile(r"^[A-Z][a-z]+ [a-z]{3,}( [a-z]{3,})? ?[-–(]")  # "Pachycephala pectoralis - ...": an animal recording
 SOUNDY = re.compile(r"sound|audio|noise|recording|hear|listen|field|ambien|hydrophone", re.I)
 

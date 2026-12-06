@@ -186,7 +186,7 @@ Build: `python scripts/realms/build_languages.py`. Hand drops (off-topic voice c
 
 ### Earth
 
-A world map of where the sounds of the Earth were recorded: **1,295 recordings from 1,093 places in 103 countries** (1,262 recorded, 33 converted), built 2026-12-06. Every dot is a place, and each recording says what it is, where and in what conditions, as far as the recording itself says:
+A world map of where the sounds of the Earth were recorded: **1,293 recordings from 1,091 places in 103 countries** (1,260 recorded, 33 converted), built 2026-12-06. Every dot is a place, and each recording says what it is, where and in what conditions, as far as the recording itself says:
 - how strong: light (drizzle, gentle) or heavy (a downpour, a cloudburst, a monsoon);
 - on what: a metal or plastic roof, a tent, an umbrella, a window, leaves, puddles, a gutter, under a bridge;
 - the setting: rainforest, forest, desert, grassland, mountains, coast, a town, a garden, fields, a lake, a cave, an island, a wetland, ice; and the tropics or the Arctic, from where it is;
