@@ -641,11 +641,14 @@ const row = ([preview, track_id, artist, track, key, full]) => { const ap = prev
 function loadSongs(g) {
   const k = g.i % SHARDS;
   return g.songsLoading ||= shard(k).then(got => {
+    const fresh = !g.songs && !(g.played && g.played.size); // nothing of this genre played yet: it starts from the top of its list
     const first = g.songs ? g.songs[0] : { track: g.track, artist: g.artist, track_id: g.track_id, preview: g.preview, url: "", page: "", via: "" };
     const rows = ((window.EN_SONGS || {})[k] || {})[g.slug] || [];
-    g.songs = [first, ...rows.filter(r => r[1] !== first.track_id).map(row)];
+    const lead = g.songs ? [] : rows.filter(r => r[4] === 2); // key artists' songs as sure as Every Noise's own (build_songs.py marks them 2) come before its example
+    g.songs = [...lead.map(row), ...(lead.some(r => r[1] === first.track_id) ? [] : [first]), ...rows.filter(r => r[1] !== first.track_id && !lead.includes(r)).map(row)];
     g.keys = rows.filter(r => r[4]).map(r => r[2]); { const had = new Set(g.keys.map(Apple.norm)); g.others = rows.filter(r => !r[4] && !had.has(Apple.norm(r[2])) && had.add(Apple.norm(r[2]))).map(r => r[2]); }
     g.at = Math.max(0, g.songs.findIndex(o => o.track_id === g.track_id));
+    if (fresh && lead.length && g.at) setSong(g, 0);
     if (!got) g.songsLoading = null; // only its own song for now: try the file again when next asked
     return g.songs;
   });
@@ -682,6 +685,7 @@ function missed(g, id) { // this song can't be heard: say so, and move on if som
 }
 function start(g) { // from the top of the genre's current song
   if (window.EN_REALM) EN_REALM.pause(); // one sound at a time: a realm's player stops when music starts
+  if (!g.songs) { pauseAll(); full = false; return void loadSongs(g).then(() => { if (playing === g && !(g.played && g.played.size)) { start(g); syncPlay(); } }); } // its list first: a checked key artist's song may come before the example; the last song stops meanwhile
   const id = g.track_id; turn++; failed = null; ytHold = false; peaks.fill(0); g.played = (g.played || new Set()).add(id); loadSongs(g); heardLater(g);
   if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
   if (wholeRelease(g)) return clip(g); // a free release plays whole as it is
@@ -1823,7 +1827,7 @@ const similarIn = (g, pool) => { let best = null, bd = Infinity; for (const o of
 // ---------- artists: every artist in the data and the genres they are in (data/artists.js, fetched when first needed)
 let artistsAsked = null, AL = [], AM = new Map();
 const fold = s => { s = s.toLowerCase(); return /^[ -~]*$/.test(s) ? s : s.normalize("NFKD").replace(/\p{M}/gu, ""); };
-const DATA_V = "20261205h";
+const DATA_V = "20261206a";
 const loadArtists = () => artistsAsked = artistsAsked || new Promise((ok, no) => {
   const s = el("script", { src: "data/artists.js?v=" + DATA_V });
   s.onload = () => { // 118,000 lines: read a slice at a time, so the page never stops to do it

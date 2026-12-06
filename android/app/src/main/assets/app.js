@@ -320,13 +320,16 @@ const row = ([preview, track_id, artist, track, key, full]) => { const ap = prev
 function loadSongs(g) {
   const k = g.i % SHARDS;
   return g.songsLoading ||= shard(k).then(got => {
+    const fresh = !g.songs && !(g.played && g.played.size); // nothing of this genre played yet: it starts from the top of its list
     const first = g.songs ? g.songs[0] : { track: g.track, artist: g.artist, track_id: g.track_id, preview: g.preview, url: "", page: "", via: "" };
     const rows = ((window.EN_SONGS || {})[k] || {})[g.slug] || [], had = g.songs || [];
-    g.songs = [first, ...rows.filter(r => r[1] !== first.track_id).map(row)];
+    const lead = g.songs ? [] : rows.filter(r => r[4] === 2); // key artists' songs as sure as Every Noise's own (build_songs.py marks them 2) come before its example
+    g.songs = [...lead.map(row), ...(lead.some(r => r[1] === first.track_id) ? [] : [first]), ...rows.filter(r => r[1] !== first.track_id && !lead.includes(r)).map(row)];
     for (const s of had.slice(1)) if (!g.songs.some(o => o.track_id === s.track_id)) g.songs.push(s); // songs put in before the file came
     g.keys = rows.filter(r => r[4]).map(r => r[2]);
     { const seen = new Set(g.keys.map(Apple.norm)); g.others = rows.filter(r => !r[4] && !seen.has(Apple.norm(r[2])) && seen.add(Apple.norm(r[2]))).map(r => r[2]); }
     g.at = Math.max(0, g.songs.findIndex(o => o.track_id === g.track_id));
+    if (fresh && lead.length && g.at) setSong(g, 0);
     if (!got) g.songsLoading = null;
     return g.songs;
   });
@@ -378,7 +381,8 @@ function missed(g, id) { // this song can't be heard: say so, and move on if som
   else if (misses >= 8) { misses = 0; toast("Can't reach the songs. Check the internet connection."); }
 }
 function start(g) { // from the top of the genre's current song
-  const id = g.track_id; turn++; failed = null; upcoming = null; ytHold = false; (g.played ||= new Set()).add(id); loadSongs(g); heardLater(g); store.set("en-last", { g: g.slug, s: songOf(g) });
+  if (!g.songs) { pauseAll(); return void loadSongs(g).then(() => { if (playing === g && !(g.played && g.played.size)) start(g); }); } // its list first: a checked key artist's song may come before the example; the last song stops meanwhile
+  const id = g.track_id; turn++; failed = null; ytHold = false; upcoming = null; (g.played ||= new Set()).add(id); loadSongs(g); heardLater(g); store.set("en-last", { g: g.slug, s: songOf(g) });
   if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
   if (wholeRelease(g)) return clip(g);
   if (SPP.on() && spId(id)) return spStart(g);
@@ -633,7 +637,7 @@ function shuffle() {
   if (!fresh.length) fresh = pool.length > 1 ? pool.filter(g => g !== playing) : pool;
   const g = fresh[Math.floor(Math.random() * fresh.length)];
   if (!g) return;
-  const t = turn; ctx = null; story = null; loadSongs(g).then(list => { if (t !== turn) return; const ok = list.map((s, n) => n).filter(n => !list[n].want && canHear(list[n])); const n = ok.length ? ok[Math.floor(Math.random() * ok.length)] : 0; if (playing) remember(); playing = g; misses = 0; setSong(g, n); start(g); renderNow(); });
+  const t = turn; ctx = null; story = null; loadSongs(g).then(list => { if (t !== turn) return; const n = Math.max(0, list.findIndex(s => !s.want && canHear(s))); /* from the top of its list: a checked key artist's song first */ if (playing) remember(); playing = g; misses = 0; setSong(g, n); start(g); renderNow(); });
 }
 function setFrom(v) { from = v; store.set("en-from", v); renderNow(); }
 const songOf = g => ({ t: g.track, a: g.artist, p: g.preview || "", u: g.url || "", i: g.track_id || "", g: g.slug, v: g.via || "" });
