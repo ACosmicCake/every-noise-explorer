@@ -282,3 +282,11 @@ Music must look and behave exactly as now; verify in the browser pane. Test in t
 - one HTTPS radio stream.
 
 Decision 4 is settled (BY-NC-ND plays). Step 2 (Animals) can start.
+
+## Animals, built 2026-12-06
+
+- 15,268 species, 39,688 recordings (up to 3 a species): birds 10,096, insects 2,574, amphibians 1,518, mammals 822, reptiles 134, ray-finned fish 41, others 83.
+- Against the targets: birds and insects and frogs met; mammals 822 of the hoped-for 900; reptiles 134 (≥ 100); marine: 32 NOAA mammal clips and 8 fish and invertebrate clips, plus iNaturalist.
+- Left out: iNaturalist sounds filed under plants, fungi, lichens and flatworms (they record the place). GBIF's backbone now gives ray-finned fish no class and reptiles no order; the build files the first under Actinopterygii and uses the class as the order for the second.
+- Size: nodes.js 1.4 MB, items 8 MB in 44 chunks, loaded only when the realm opens. The phone app does not build Animals in; it would load from the website.
+- Checks: `python scripts/realms/check.py animals` (sample of 300) and `work/review/animals_listen.md` (30 random items to listen to).

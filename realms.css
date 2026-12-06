@@ -9,6 +9,9 @@ body:not([data-realm]) :is(#rStage, #rPanel, #rDock, #rSearch, #rFavs) { display
 #rMap:focus-visible { outline: none; }
 #rTip { position: fixed; pointer-events: none; max-width: 270px; background: var(--ink); color: var(--base); border-radius: 12px; padding: 9px 13px; font-size: 13px; line-height: 1.35; z-index: 3; }
 #rTip strong { display: block; font-size: 15px; font-weight: 600; }
+#rTip em { display: block; opacity: .8; }
+#rHits em { color: var(--ink2); font-size: 13px; }
+#rPanel .face .alt { font-style: italic; margin: -6px 0 8px; opacity: .85; }
 #rEmpty { position: fixed; inset: 0; display: grid; place-items: center; padding: 120px var(--gap) calc(var(--dock) + 40px); pointer-events: none; }
 #rEmpty .card { max-width: 460px; padding: 24px 28px; pointer-events: auto; }
 #rEmpty h2 { font-size: 30px; font-weight: 700; font-stretch: 80%; margin-bottom: 8px; }

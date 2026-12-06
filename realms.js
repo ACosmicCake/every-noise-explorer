@@ -2,7 +2,9 @@
 /* Realms: every kind of sound other than music. app.js loads this file the first time a realm is opened, so the
    music map's first load stays as it was. Each realm has a map of nodes (data/realms/<realm>/nodes.js, read when the
    realm opens) and items to play (data/realms/<realm>/items/<n>.js, read when a node needs them).
-   node: [id, name, parent, x, y, colour, items, chunk, note]   item: [play, title, by, license, credit url, kind, extra]
+   node: [id, name, parent, x, y, colour, items, chunk, note, other name, circle radius]   item: [play, title, by, license, credit url, kind, extra]
+   A realm with thousands of nodes (Animals) is drawn as nested circles ("pack" in its nodes file): each group a circle
+   holding its members, labelled as there is room.
    Sound always streams from its source. The license list is data/realms/licenses.js, the one place to switch one on or off. */
 (() => {
 const $ = id => document.getElementById(id);
@@ -10,7 +12,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const ic = n => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", "ic"); s.setAttribute("aria-hidden", "true"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + n); s.append(u); return s; };
 const store = { get: (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const fold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
-const V = "20261205a";
+const V = "20261205b";
 const toast = (m, bad) => window.SpotifyLink ? SpotifyLink.toast(m, bad) : null;
 
 // ---------- the realms
@@ -51,12 +53,13 @@ async function realmData(k) {
   if (R[k]) return R[k];
   try { await script(`data/realms/${k}/nodes.js`); } catch { return R[k] = { nodes: [], byId: new Map(), kids: new Map(), none: true }; }
   const d = (window.EN_REALM_DATA || {})[k] || { nodes: [] };
-  const nodes = d.nodes.map(([id, name, parent, x, y, color, items, chunk, note]) => ({ id, name, parent, x, y, color, items, chunk, note, realm: k, text: fold(name) }));
+  const nodes = d.nodes.map(([id, name, parent, x, y, color, items, chunk, note, alt, r]) => ({ id, name, parent, x, y, color, items, chunk, note, alt: alt || "", r: r || 0, realm: k, text: fold(name + " " + (alt || "")) }));
   const byId = new Map(nodes.map(n => [n.id, n])), kids = new Map();
   for (const n of nodes) if (n.parent) (kids.get(n.parent) || kids.set(n.parent, []).get(n.parent)).push(n);
+  for (const n of nodes) { const p = byId.get(n.parent); n.depth = p ? p.depth + 1 : 0; n.up = p || null; if (d.pack && !n.r) n.r = d.pack.leaf; if (!n.color && p) n.color = p.color; } // parents come before their children
   for (const n of nodes) n.total = n.items; // items in the node and everything under it, for sizing dots
   for (const n of [...nodes].reverse()) if (n.parent && byId.has(n.parent)) byId.get(n.parent).total += n.total;
-  return R[k] = { nodes, byId, kids, title: d.title };
+  return R[k] = { nodes, byId, kids, title: d.title, pack: d.pack || null };
 }
 async function itemsOf(node) {
   if (node.list) return node.list;
@@ -94,6 +97,12 @@ const canPlay = it => playable(it.license) && !!how(it);
 // download: only the source's own file, for files whose license allows it; never embeds (YouTube, Bandcamp, SoundCloud, Macaulay) or live radio
 const DL = { xc: (id) => `https://xeno-canto.org/${id}/download`, inat: (id, h) => h.audio, wm: (f, h) => h.audio, ia: (p, h) => h.audio, url: (u, h) => h.audio };
 function dlUrl(it) { const h = how(it); if (!h || h.live || !DL[h.kind] || !canPlay(it) || licCode(it.license) === "embed") return ""; return DL[h.kind](it.play.slice(it.play.indexOf(":") + 1), h); }
+let regions = null;
+function where(it) { // the place a recording was made: the build's words, or the country code's English name
+  if (it.x.where) return it.x.where;
+  if (!it.x.cc) return "";
+  try { regions = regions || new Intl.DisplayNames(["en"], { type: "region" }); return regions.of(it.x.cc) || ""; } catch { return it.x.cc; }
+}
 function creditLine(it) { // the credit as the source asks for it
   const h = how(it) || {};
   if (it.x.credit) return it.x.credit;
@@ -162,7 +171,8 @@ async function next(auto) { // the next item in the node, then a node not heard 
 }
 async function otherNode() {
   const d = R[cur ? cur.node.realm : realm]; if (!d) return null;
-  const cand = d.nodes.filter(n => n.items && (!cur || n !== cur.node)).sort(() => Math.random() - .5);
+  const at = cur && cur.node, near = n => !at ? 0 : n.parent === at.parent ? 2 : at.up && n.up && n.up.parent === at.up.parent ? 1 : 0; // the same family first, then its order
+  const cand = d.nodes.filter(n => n.items && n !== at).map(n => [near(n) + Math.random(), n]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
   for (const n of cand.slice(0, 12)) { const l = await itemsOf(n); const f = l.filter(x => canPlay(x) && !heard.has(x.key)); if (f.length) return f[Math.floor(Math.random() * f.length)]; }
   return null;
 }
@@ -249,18 +259,23 @@ const toScreen = n => [(n.x - cam.x) * cam.k + W / 2, (n.y - cam.y) * cam.k + H 
 function resize() { const r = devicePixelRatio || 1; W = innerWidth; H = innerHeight; cv.width = W * r; cv.height = H * r; cv.style.width = W + "px"; cv.style.height = H + "px"; cx.setTransform(r, 0, 0, r, 0, 0); draw(); }
 function fit() {
   const d = R[realm]; if (!d || !d.nodes.length) return;
-  const xs = d.nodes.map(n => n.x), ys = d.nodes.map(n => n.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const top0 = d.pack && d.nodes[0], xs = top0 ? [top0.x - top0.r, top0.x + top0.r] : d.nodes.map(n => n.x), ys = top0 ? [top0.y - top0.r, top0.y + top0.r] : d.nodes.map(n => n.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const top = 110, bottom = (document.getElementById("rDock").offsetHeight || 90) + 70, room = Math.max(120, H - top - bottom); // clear of the bar at the top and the player
-  cam.k = Math.min(4, Math.min((W - 180) / Math.max(1, x1 - x0), room / Math.max(1, y1 - y0)));
+  cam.k = Math.min(4, Math.min((W - (d.pack ? 40 : 180)) / Math.max(1, x1 - x0), room / Math.max(1, y1 - y0)));
   cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2 + (bottom - top) / 2 / cam.k;
   draw();
 }
-function centre(n) { cam.x = n.x; cam.y = n.y; draw(); }
+function centre(n) {
+  const d = R[n.realm];
+  if (d && d.pack) { const g = n.items && n.up ? n.up : n, room = Math.min(W, H - 200) * .42; cam.k = Math.min(400, Math.max(cam.k, room / Math.max(g.r, d.pack.leaf * 4))); } // a species is shown with its family round it
+  cam.x = n.x; cam.y = n.y; draw();
+}
 function draw() {
   if (!cv || !realm) return;
   const d = R[realm], c = css();
   cx.clearRect(0, 0, W, H);
   if (!d || !d.nodes.length) return;
+  if (d.pack) return drawPack(d, c);
   cx.lineWidth = 1; cx.strokeStyle = c.line;
   for (const n of d.nodes) { const p = d.byId.get(n.parent); if (!p) continue; const [a, b] = toScreen(n), [e, f] = toScreen(p); cx.beginPath(); cx.moveTo(a, b); cx.lineTo(e, f); cx.stroke(); }
   const playingNode = cur && !isPaused() ? cur.node : null;
@@ -272,7 +287,50 @@ function draw() {
   cx.font = "600 13px system-ui, sans-serif"; cx.textAlign = "center"; cx.textBaseline = "top"; cx.fillStyle = c.ink;
   for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n); if (r < 9 && d.nodes.length > 60 && n !== sel && n !== hover) continue; cx.fillText(n.name, a, b + r + 5, 220); }
 }
-function nodeAt(x, y) { const d = R[realm]; if (!d) return null; let best = null, bd = 1e9; for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n) + 6, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
+// nested circles: groups are tinted circles, species are dots; labels go where they fit, the bigger groups first
+const onScreen = (a, b, r) => a + r > 0 && b + r > 0 && a - r < W && b - r < H;
+function drawPack(d, c) {
+  const k = cam.k, playingNode = cur && !isPaused() ? cur.node : null, labels = [];
+  for (const n of d.nodes) {
+    const [a, b] = toScreen(n), r = n.r * k;
+    if (n.up && n.up.r * k < 3) continue; // its group is too small on screen to show what is inside
+    if (!onScreen(a, b, r + 2)) continue;
+    if (!n.items) { // a group
+      if (!n.depth) continue;
+      cx.globalAlpha = n.depth === 1 ? .10 : .13; cx.fillStyle = n.color; cx.beginPath(); cx.arc(a, b, r, 0, 7); cx.fill();
+      cx.globalAlpha = .5; cx.strokeStyle = n.color; cx.lineWidth = 1; cx.stroke(); cx.globalAlpha = 1;
+      if (r > 26 && r < Math.max(W, H) * .9) labels.push([n, a, n.depth === 1 && r > 120 ? b - r + 22 : b, r]);
+    } else {
+      const s = Math.max(1.3, r);
+      cx.fillStyle = n.color; cx.beginPath(); cx.arc(a, b, s, 0, 7); cx.fill();
+      if (s >= 5) labels.push([n, a, b + s + 3, s]);
+    }
+    if (n === sel || n === hover || n === playingNode) { cx.lineWidth = 2.5; cx.strokeStyle = c.ink; cx.beginPath(); cx.arc(a, b, Math.max(4, r) + 3, 0, 7); cx.stroke(); }
+  }
+  // labels: the selected and hovered ones first, then big groups, then species; none on top of another
+  const prio = ([n, , , r]) => (n === sel || n === hover ? 1e9 : 0) + (n.items ? 0 : 1e6 / n.depth) + r;
+  labels.sort((p, q) => prio(q) - prio(p));
+  const boxes = []; cx.textAlign = "center"; cx.textBaseline = "middle";
+  for (const [n, a, b] of labels.slice(0, 600)) {
+    const size = n.items ? 12 : n.depth === 1 ? 18 : n.depth === 2 ? 15 : 13;
+    cx.font = `${n.items ? 500 : 650} ${size}px system-ui, sans-serif`;
+    const w = Math.min(220, cx.measureText(n.name).width), y = n.items ? b + size / 2 : b, box = [a - w / 2 - 3, y - size / 2 - 2, a + w / 2 + 3, y + size / 2 + 2];
+    if (boxes.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
+    boxes.push(box);
+    cx.lineWidth = 3; cx.strokeStyle = c.base; cx.strokeText(n.name, a, y, 220); cx.fillStyle = c.ink; cx.fillText(n.name, a, y, 220);
+  }
+}
+function nodeAtPack(d, x, y) { // the species under the pointer, else the smallest group round it
+  let best = null, bd = 1e18, grp = null;
+  for (const n of d.nodes) {
+    if (n.up && n.up.r * cam.k < 3) continue;
+    const [a, b] = toScreen(n), q = (a - x) ** 2 + (b - y) ** 2;
+    if (n.items) { const r = Math.max(1.3, n.r * cam.k) + 5; if (q < r * r && q < bd) { bd = q; best = n; } }
+    else if (n.depth && q < (n.r * cam.k) ** 2 && (!grp || n.depth > grp.depth)) grp = n;
+  }
+  return best || grp;
+}
+function nodeAt(x, y) { const d = R[realm]; if (!d) return null; if (d.pack) return nodeAtPack(d, x, y); let best = null, bd = 1e9; for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n) + 6, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
 function bindMap() {
   let drag = null, moved = false;
   cv.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; moved = false; cv.setPointerCapture(e.pointerId); });
@@ -280,7 +338,7 @@ function bindMap() {
     if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) moved = true; if (moved) { cam.x = drag.cx - dx / cam.k; cam.y = drag.cy - dy / cam.k; draw(); } return; }
     const n = nodeAt(e.clientX, e.clientY); if (n !== hover) { hover = n; draw(); }
     const t = $("rTip"); if (!n) { t.hidden = true; cv.style.cursor = ""; return; }
-    cv.style.cursor = "pointer"; t.hidden = false; t.replaceChildren(el("strong", { textContent: n.name }), el("div", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` : n.note || "Nothing to play yet" }));
+    cv.style.cursor = "pointer"; t.hidden = false; t.replaceChildren(el("strong", { textContent: n.name }), n.alt ? el("em", { textContent: n.alt }) : null, el("div", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` : n.note || "Nothing to play yet" }));
     t.style.left = Math.min(W - 280, e.clientX + 14) + "px"; t.style.top = e.clientY + 14 + "px";
   });
   cv.addEventListener("pointerup", e => { if (drag && !moved) { const n = nodeAt(e.clientX, e.clientY); select(n); } drag = null; });
@@ -302,7 +360,7 @@ async function showNode(n, quiet) {
   const close = el("button", { className: "btn icon bare close", ariaLabel: "Close" }, ic("x")); close.onclick = () => select(null);
   const star = el("button", { className: "btn icon bare fav", ariaLabel: "Keep in favorites", title: "Keep in favorites" }, ic("star")); star.setAttribute("aria-pressed", isFavN(n)); star.onclick = () => toggleFavN(n);
   const crumbs = el("p", { className: "trail" }, ...trail.flatMap((q, i) => { const b = el("button", { className: "link", textContent: q.name }); b.onclick = () => { select(q); centre(q); }; return i ? [" › ", b] : [b]; }));
-  const face = el("div", { className: "face" }, crumbs, el("h2", { textContent: n.name }), el("p", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` + (n.items && n.items !== n.total ? `, ${n.items.toLocaleString("en")} here` : "") : "" }), star, close);
+  const face = el("div", { className: "face" }, crumbs, el("h2", { textContent: n.name }), n.alt ? el("p", { className: "alt", textContent: n.alt }) : null, el("p", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` + (n.items && n.items !== n.total ? `, ${n.items.toLocaleString("en")} here` : "") : "" }), star, close);
   const body = el("div", { className: "in" });
   const kids = (d.kids.get(n.id) || []).slice().sort((a, b) => b.total - a.total);
   if (kids.length) body.append(el("h3", { textContent: "In it" }), el("div", { className: "kids" }, ...kids.map(k => { const b = el("button", { className: "chip" }, el("i", { style: "background:" + k.color }), k.name, el("b", { textContent: k.total ? k.total.toLocaleString("en") : "–" })); b.onclick = () => { select(k); centre(k); }; return b; })));
@@ -315,7 +373,7 @@ async function showNode(n, quiet) {
     const ok = canPlay(it);
     const b = el("button", { className: "ritem", title: ok ? "Play" : "Its license doesn't allow playing it here: opens it at the source" },
       el("span", { className: "pl" }, ic(ok ? "play" : "out")),
-      el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.by, licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") })),
+      el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.by, where(it), licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") })),
       el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }));
     b._it = it; b.onclick = () => { if (cur === it) toggle(); else playItem(it, l); };
     const s = el("button", { className: "btn icon bare star", ariaLabel: "Keep in favorites" }, ic("star")); s.setAttribute("aria-pressed", isFav(it)); s.onclick = () => { toggleFav(it); s.setAttribute("aria-pressed", isFav(it)); };
@@ -331,7 +389,7 @@ function search(q) {
   const box = $("rHits"), t = fold(q.trim()), d = R[realm];
   if (!t || !d) { box.hidden = true; return; }
   const hits = d.nodes.filter(n => n.text.includes(t)).sort((a, b) => (b.text.startsWith(t) - a.text.startsWith(t)) || b.total - a.total).slice(0, 12);
-  box.replaceChildren(...(hits.length ? hits.map(n => { const b = el("button", {}, el("span", { className: "badge", textContent: REALMS[realm].name }), el("span", { textContent: n.name }), el("b", { textContent: n.total ? n.total.toLocaleString("en") : "" })); b.onclick = () => { box.hidden = true; select(n); centre(n); }; return b; }) : [el("p", { className: "quiet", textContent: "Nothing by that name in " + REALMS[realm].name + "." })]));
+  box.replaceChildren(...(hits.length ? hits.map(n => { const b = el("button", {}, el("span", { className: "badge", textContent: REALMS[realm].name }), el("span", {}, n.name, n.alt ? el("em", { textContent: " " + n.alt }) : null), el("b", { textContent: n.total ? n.total.toLocaleString("en") : "" })); b.onclick = () => { box.hidden = true; select(n); centre(n); }; return b; }) : [el("p", { className: "quiet", textContent: "Nothing by that name in " + REALMS[realm].name + "." })]));
   box.hidden = false;
 }
 
