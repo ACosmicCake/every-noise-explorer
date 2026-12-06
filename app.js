@@ -1980,7 +1980,7 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 // ---- realms: animals, languages, places and the other kinds of sound (realms.js and realms.css, fetched the first time one opens)
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
-  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261206h" }));
+  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261206i" }));
   const lic = el("script", { src: "data/realms/licenses.js?v=20261205a", async: false }), s = el("script", { src: "realms.js?v=20261206p", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
