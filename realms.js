@@ -8,6 +8,7 @@
    Sound always streams from its source. The license list is data/realms/licenses.js, the one place to switch one on or off. */
 (() => {
 const $ = id => document.getElementById(id);
+const hideImg = function () { this.style.visibility = "hidden"; }; // a map tile with nothing on it (or a photo that will not load) shows nothing, not a broken-image icon
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
 const ic = n => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", "ic"); s.setAttribute("aria-hidden", "true"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + n); s.append(u); return s; };
 const store = { get: (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
@@ -633,15 +634,15 @@ async function aboutData(n) {
 function about(n) {
   const box = el("div", { className: "about" }), key = n.id.slice(1);
   const map = el("div", { className: "rmini", title: "Where it has been recorded: GBIF's map of its occurrences" },
-    ...[0, 1].map(i => el("img", { src: `https://tile.gbif.org/4326/omt/0/${i}/0@1x.png?style=gbif-middle`, alt: "", loading: "lazy" })),
-    ...[0, 1].map(i => el("img", { src: `https://api.gbif.org/v2/map/occurrence/density/0/${i}/0@1x.png?srs=EPSG:4326&taxonKey=${enc(key)}&style=orange.marker&bin=hex&hexPerTile=60`, alt: "", loading: "lazy", className: "dens" })),
+    ...[0, 1].map(i => el("img", { src: `https://tile.gbif.org/4326/omt/0/${i}/0@1x.png?style=gbif-middle`, alt: "", loading: "lazy", onerror: hideImg })),
+    ...[0, 1].map(i => el("img", { src: `https://api.gbif.org/v2/map/occurrence/density/0/${i}/0@1x.png?srs=EPSG:4326&taxonKey=${enc(key)}&style=orange.marker&bin=hex&hexPerTile=60`, alt: "", loading: "lazy", className: "dens", onerror: hideImg })),
     el("span", { className: "pin", hidden: true }));
   const where_ = el("p", { className: "mapcap" });
   box.append(el("h3", { textContent: "Where in the world" }), map, where_);
   const fill = a => {
     if (panelFor !== n || !a) return;
     const parts = [];
-    if (a.photo) parts.push(el("figure", { className: "photo" }, el("img", { src: a.photo.url, alt: n.name, loading: "lazy" }), el("figcaption", {}, a.photo.by + " · ", el("a", { href: `https://www.inaturalist.org/taxa/${a.id}`, target: "_blank", rel: "noopener", textContent: "iNaturalist ↗" }))));
+    if (a.photo) parts.push(el("figure", { className: "photo" }, el("img", { src: a.photo.url, alt: n.name, loading: "lazy", onerror() { this.closest("figure").hidden = true; } }), el("figcaption", {}, a.photo.by + " · ", el("a", { href: `https://www.inaturalist.org/taxa/${a.id}`, target: "_blank", rel: "noopener", textContent: "iNaturalist ↗" }))));
     if (a.text) parts.push(el("p", { className: "summary" }, a.text.length > 280 ? a.text.slice(0, 280).replace(/\s+\S*$/, "") + "… " : a.text + " ", a.wiki ? el("a", { href: a.wiki, target: "_blank", rel: "noopener", textContent: "Wikipedia ↗" }) : null));
     box.prepend(...parts);
   };
