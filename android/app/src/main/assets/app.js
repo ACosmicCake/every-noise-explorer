@@ -508,12 +508,6 @@ async function playRelease(g, r) {
   for (const x of tr) { x.via = "free release"; if (!g.songs.some(o => o.track_id === x.track_id)) g.songs.push(x); }
   ctx = null; playSong(g, g.songs.findIndex(o => o.track_id === tr[0].track_id)); renderPage();
 }
-async function anySong() { // any song of any genre at all
-  const t = ++turn; let g, list, n = -1;
-  for (let k = 0; k < 20 && n < 0; k++) { g = G[Math.floor(Math.random() * N)]; if (g === playing) continue; list = await loadSongs(g); if (t !== turn) return; n = Math.floor(Math.random() * list.length); if (list[n].want || !canHear(list[n])) n = -1; }
-  if (n < 0) return;
-  ctx = null; playSong(g, n);
-}
 function began() { // a song is really playing
   misses = 0;
   if (playing !== ranIn) { ranIn = playing; ran = 0; lastId = ""; }
@@ -774,7 +768,7 @@ let seeking = false;
 $("toggle").onclick = toggle; $("miniToggle").onclick = toggle; $("next").onclick = next; $("miniNext").onclick = next; $("prev").onclick = goBack;
 $("shuffle").onclick = shuffle; $("byNext").onclick = () => nextBy();
 // the ways to play, always on the Now screen: any song at all, Keep playing and Stay with the artist
-$("anyBtn").onclick = () => anySong(); $("keepBtn").onclick = () => setKeep(!keep); $("stayBtn").onclick = () => setStay(!stay);
+$("keepBtn").onclick = () => setKeep(!keep); $("stayBtn").onclick = () => setStay(!stay);
 $("likeSong").onclick = () => playing && likeSong(songOf(playing)); $("likeGenre").onclick = () => playing && starGenre(playing);
 $("gName").onclick = $("fOpen").onclick = () => playing && openPage(playing);
 $("miniOpen").onclick = () => show("now");
