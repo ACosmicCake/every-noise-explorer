@@ -179,6 +179,41 @@ def main():
         dropped = {k for k, v in json.loads(yt_check.read_text(encoding="utf-8")).items() if v[0] == "drop"}
         yt_auto = {k: v for k, v in yt_auto.items() if k not in dropped}
 
+    how = {}  # id(key row) -> where its song came from: own, else, apple, hand, auto, blank
+    audit = json.loads(full_seen.read_text(encoding="utf-8")) if full_seen.exists() else {}
+    checks = json.loads(yt_check.read_text(encoding="utf-8")) if yt_check.exists() else {}
+    acts_file, wd_file = WORK / "mb_acts.json", WORK / "wd_shared_names.json"
+    sq = lambda x: re.sub(r"[\W_]+", "", (x or "").casefold())
+    shared = {sq(a) for a, c in (json.loads(wd_file.read_text(encoding="utf-8")) if wd_file.exists() else {}).items() if c > 1}
+    shared |= {sq(a) for a, v in (json.loads(acts_file.read_text(encoding="utf-8")) if acts_file.exists() else {}).items() if len(v) > 1}
+    words = lambda x: re.findall(r"\w+", (x or "").casefold())
+    STANDIN = re.compile(r"\blive\b|en vivo|ao vivo|cover|karaoke|remix|tribute", re.I)
+    first_checked, first_by = [], {}
+
+    def whole_ok(g, r):
+        """An Apple song counts as sure as a Spotify id when its whole song passed every check: the artist's own or
+        Topic channel, every title word, no stand-in words, and for a name more than one act carries, kept by the
+        MusicBrainz check for this genre."""
+        v = full.get(r[1]); a = audit.get(v) if v else None
+        if not a: return False
+        channel, title = a
+        if not (sq(channel) == sq(r[2]) or channel.casefold() == (r[2] + " - Topic").casefold()): return False
+        want = [w for w in words(re.sub(r"\s*[(\[].*?[)\]]", "", r[3])) if len(w) > 1] or words(r[3])
+        if not all(w in words(title) for w in want): return False
+        if STANDIN.search(title) and not STANDIN.search(r[3]): return False
+        if sq(r[2]) in shared and (checks.get(f"{g['genre']}|{r[2]}") or ["?"])[0] != "keep": return False
+        return True
+
+    def checked(g, r):
+        o = how.get(id(r))
+        return o in ("own", "hand") or (o == "apple" and whole_ok(g, r))
+
+    def why(g, r):
+        o = how.get(id(r))
+        if o == "own": return "Every Noise's own song for this key artist in this genre"
+        if o == "hand": return "chosen by hand"
+        v = full.get(r[1]); return f"Apple song; whole song from {audit[v][0]!r}, title and length match"
+
     def longer(rows, k):
         """The genre's own row for an act Spotify names at more length: Banda MS -> Banda MS de Sergio Lizárraga"""
         if len(k) < 5:
@@ -210,8 +245,10 @@ def main():
                 k = norm(name)
                 offbeat = bool(OFFBEAT.search(g["genre"]))
                 row = mine.get(k) or longer(rows, k)
+                src = "own"  # the genre's own Every Noise song by this act
                 if not row or offbeat and plain(row[3]) in standards:
                     row = elsewhere(g, name, related, offbeat)
+                    src = "else"  # borrowed by name from another genre's list
                     found = apple.get(name)
                     if found is not None and (not row or uses.get(row[1], 0) >= REUSED):
                         songs_, fits = apple_songs(name, found, row[3] if row else "", kind(g), g["genre"])
@@ -223,8 +260,8 @@ def main():
                             if pick:
                                 swapped += bool(row)
                                 from_apple += not row
-                                row = apple_row(pick)
-                    row = row or ["", "", name, ""]
+                                row = apple_row(pick); src = "apple"
+                    if not row: row, src = ["", "", name, ""], "blank"
                 want = picked.get(f"{g['genre']}|{name}") or picked.get(name)
                 if want:  # the song chosen by hand: from the Every Noise data if it is there, else on Apple, else a title for the page to look for
                     hit = chosen(name, want, rows)
@@ -232,11 +269,11 @@ def main():
                         songs_, fits = apple_songs(name, apple[name], want, kind(g), g["genre"])
                         x = next((x for x in songs_ if plain(x["trackName"]) == plain(want)), None) or next((x for x in songs_ if plain(x["trackName"]).startswith(plain(want))), None)
                         hit = apple_row(x) if x else None
-                    row = hit or ["", "", name, want]
+                    row = hit or ["", "", name, want]; src = "hand"
                 if row[3]:
                     heard.setdefault(k, set()).add(plain(row[3]))
                 if not row[1] or row[1] not in {r[1] for r in first}:
-                    first.append([*row, 1])
+                    first.append([*row, 1]); how[id(first[-1])] = src
                     blank += not row[1]
             used = {r[1] for r in first}
             rows = first + [r for r in rows if r[1] not in used]
@@ -262,17 +299,26 @@ def main():
                 studio_apple += bool(alt)
             if alt:
                 ids.discard(r[1]); r[0], r[1], r[3] = alt[0], alt[1], alt[3]; ids.add(r[1])
+                if id(r) in how: how[id(r)] = "apple" if alt[1].startswith("am:") else "else"
         for r in rows:  # a YouTube video chosen by hand, where the right piece isn't on Spotify or Apple ("genre|artist": [video id, title])
             v = on_youtube.get(f"{g['genre']}|{r[2]}")
             if v:
                 r[0], r[1], r[3] = "", "yt:" + v[0], v[1]
-                by_video += 1
+                by_video += 1; how[id(r)] = "hand"
             elif len(r) > 4 and not r[1] and not r[3] and yt_auto.get(f"{g['genre']}|{r[2]}") and anorm(r[2]) != anorm(g.get("artist") or ""):  # the genre's own example song is theirs already
                 v = yt_auto[f"{g['genre']}|{r[2]}"]
                 r[0], r[1], r[3] = "", "yt:" + v[0], v[1]
-                by_auto += 1
+                by_auto += 1; how[id(r)] = "auto"
         for r in rows:
             r[3] = tidy(r[3])
+        if any(len(r) > 4 for r in rows):  # a key artist's song goes ahead of Every Noise's own only when it is as sure as they are
+            ok = [r for r in rows if len(r) > 4 and checked(g, r)]
+            for r in ok: r[4] = 2  # the page plays these before the genre's example song
+            later = [r for r in rows if len(r) > 4 and not checked(g, r)]
+            rows = ok + [r for r in rows if len(r) <= 4] + later
+            if ok and ok[0] is rows[0]:
+                first_checked.append((g["genre"], rows[0][2], rows[0][3], why(g, rows[0])))
+            first_by[g["slug"]] = (rows[0][2], rows[0][3]) if rows else None
         for at, r in enumerate(rows):
             name = re.sub(r"\s+", " ", r[2]).strip()
             entry = index.setdefault(name.lower(), [name, [], []])
@@ -304,6 +350,12 @@ def main():
     print(f"live recordings and remixes swapped for the studio version: {studio_en} from Every Noise's lists, {studio_apple} from Apple")
     (WORK / "apple_unfit.tsv").write_text("genre\tartist\tApple's styles for the act by that name\n" + "\n".join(unfit) + "\n", encoding="utf-8")
     print(f"{len(unfit)} key artists whom Apple knows only under another style: {WORK / 'apple_unfit.tsv'}")
+    print(f"{len(first_checked)} genres start with a checked key-artist song; the rest start with Every Noise's own")
+    import random
+    lines = ["genre\tartist\tsong\twhy it goes first"] + ["\t".join(x) for x in first_checked]
+    (WORK / "review" / "key_first.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    json.dump(first_by, open(WORK / "review" / "first_song.json", "w", encoding="utf-8"), ensure_ascii=False)
+    for x in random.Random(6).sample(first_checked, min(10, len(first_checked))): print("  e.g.", " | ".join(x))
 
 
 if __name__ == "__main__":
