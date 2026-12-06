@@ -2,7 +2,7 @@
 
 Running status for the plan in `docs/sound-explorer-plan.md`. Any later session starts here.
 
-**Last update:** 2026-12-06. Groundwork and Animals are merged into main. Languages and voices is built on branch `claude/languages-realm` (see "Languages and voices" below).
+**Last update:** 2026-12-06. Groundwork, Animals and Languages and voices are merged into main. Earth and space (one realm, as the user asked) is built on branch `claude/earth-space` (see "Earth and space, built 2026-12-06" at the end).
 
 **How this was measured:** small sample queries and counts only, User-Agent `site-check/1.0`, about 1 request a second (Wikimedia much slower, see below). Counts are as of 2026-12-05.
 
@@ -12,7 +12,7 @@ Running status for the plan in `docs/sound-explorer-plan.md`. Any later session 
 |---|---|
 | 0. Survey | **done** (this file) |
 | 1. Groundwork (realm switcher, player adapters, now-playing card) | **done**, see "Step 1" below |
-| 2–5. Realms | **Animals done** (15,268 species, merged). **Languages and voices done** (682 languages, branch `claude/languages-realm`). Earth and Human-made not started |
+| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (682 languages). **Earth and space done** (40 kinds, 179 recordings, branch `claude/earth-space`). Human-made not started |
 | 6. Links between realms | not started |
 | 7. Music gaps | `scripts/fetch_apple.py` and `scripts/fetch_youtube.py` may still be running from the last session; not touched |
 | 8. Audit and publish | not started |
@@ -300,3 +300,13 @@ Decision 4 is settled (BY-NC-ND plays). Step 2 (Animals) can start.
 - Left out: iNaturalist sounds filed under plants, fungi, lichens and flatworms (they record the place). GBIF's backbone now gives ray-finned fish no class and reptiles no order; the build files the first under Actinopterygii and uses the class as the order for the second.
 - Size: nodes.js 1.4 MB, items 8 MB in 44 chunks, loaded only when the realm opens. The phone app does not build Animals in; it would load from the website.
 - Checks: `python scripts/realms/check.py animals` (sample of 300) and `work/review/animals_listen.md` (30 random items to listen to).
+
+## Earth and space, built 2026-12-06
+
+- One realm (the user asked for Earth and Space together): data in `data/realms/earth/`, map in two halves.
+- Earth: 23 kinds of sound, 115 recordings (106 recorded, 9 converted). Sources: Commons (sound categories and title search), NOAA Fisheries (6 under-water clips), the Internet Archive's field recordings only (radio aporee, Yellowstone's sound library, Stephen McGreevy's natural radio).
+- Empty: tornadoes, landslides and rockfalls, wildfires (nothing real passed the filters). Thin: avalanches 1, the aurora 2, lava 2, icebergs 3, earthquakes 3, snowstorms 3.
+- **No Freesound** (no key in work/keys.json): it is the source that would fill the gaps.
+- Space: 17 bodies and kinds of object, 64 recordings (8 recorded on Mars, 10 converted, 46 sonified), hand-picked in `scripts/realms/space_picks.json`. Not found by script: the Sun, pulsars, Voyager's plasma waves.
+- Filters and hand drops: `build_earth.py` (fakes, music, speech, animals, people, lengths 4 s to 20 min); 19 hand drops under "earth" in `hand_picked.json`.
+- Checks: `python scripts/realms/check.py earth --all`; `work/review/earth_listen.md` (30 random items to listen to).
