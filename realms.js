@@ -633,8 +633,8 @@ async function aboutData(n) {
 function about(n) {
   const box = el("div", { className: "about" }), key = n.id.slice(1);
   const map = el("div", { className: "rmini", title: "Where it has been recorded: GBIF's map of its occurrences" },
-    ...[0, 1].map(i => el("img", { src: `https://tile.gbif.org/4326/omt/0/${i}/0@1x.png?style=gbif-middle`, alt: "", loading: "lazy" })),
-    ...[0, 1].map(i => el("img", { src: `https://api.gbif.org/v2/map/occurrence/density/0/${i}/0@1x.png?srs=EPSG:4326&taxonKey=${enc(key)}&style=orange.marker&bin=hex&hexPerTile=60`, alt: "", loading: "lazy", className: "dens" })),
+    ...[0, 1].map(i => el("img", { src: `https://tile.gbif.org/4326/omt/0/${i}/0@1x.png?style=gbif-middle`, alt: "", loading: "lazy", onerror: e => { e.target.style.visibility = "hidden"; } })),
+    ...[0, 1].map(i => el("img", { src: `https://api.gbif.org/v2/map/occurrence/density/0/${i}/0@1x.png?srs=EPSG:4326&taxonKey=${enc(key)}&style=orange.marker&bin=hex&hexPerTile=60`, alt: "", loading: "lazy", className: "dens", onerror: e => { e.target.style.visibility = "hidden"; } })), /* half the world with no records sends no picture: no broken-image icon */
     el("span", { className: "pin", hidden: true }));
   const where_ = el("p", { className: "mapcap" });
   box.append(el("h3", { textContent: "Where in the world" }), map, where_);
