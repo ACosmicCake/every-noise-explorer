@@ -28,7 +28,7 @@ const REALMS = {
   _test: { name: "Player test", color: "#8a7f99", what: "One real item from each kind of source, for testing the player.", from: "xeno-canto, iNaturalist, Wikimedia Commons, Internet Archive, NOAA, YouTube, Macaulay Library, SoundCloud, Radio Browser", hidden: true },
 };
 const KINDS = { recorded: "Recorded", converted: "Converted", sonified: "Sonified", recreated: "Recreated" };
-const KIND_TIP = { recorded: "A microphone in air or water", converted: "Vibrations or waves shifted into the range people can hear", sonified: "Numbers turned into tones", recreated: "Synthesised or acted out" };
+const KIND_TIP = { recorded: "Recorded with a microphone", converted: "Vibrations or waves shifted into the range people can hear", sonified: "Numbers turned into tones", recreated: "Synthesised or acted out" };
 
 // ---------- licenses (data/realms/licenses.js)
 const LIC = () => window.EN_LICENSES || { play: {}, names: {} };
@@ -59,7 +59,7 @@ async function realmData(k) {
   for (const n of nodes) { const p = byId.get(n.parent); n.depth = p ? p.depth + 1 : 0; n.up = p || null; if (d.pack && !n.r) n.r = d.pack.leaf; if (!n.color && p) n.color = p.color; } // parents come before their children
   for (const n of nodes) n.total = n.items; // items in the node and everything under it, for sizing dots
   for (const n of [...nodes].reverse()) if (n.parent && byId.has(n.parent)) byId.get(n.parent).total += n.total;
-  return R[k] = { nodes, byId, kids, title: d.title, pack: d.pack || null };
+  return R[k] = { nodes, byId, kids, title: d.title, pack: d.pack || null, geo: d.geo || null };
 }
 async function itemsOf(node) {
   if (node.list) return node.list;
@@ -110,6 +110,111 @@ function creditLine(it) { // the credit as the source asks for it
   return it.by || "";
 }
 
+// ---------- "More like this": where to find more sounds of the same species, language or kind. Built only from the
+// data's own fields (the species' GBIF key and names, a language's ISO code, a Lingua Libre file's code, an IPA sound's
+// name), never guessed from titles. Each pattern was checked against real pages on 2026-12-06.
+const LL_NONE = new Set(["aar", "hnj", "maw", "tdd", "yka", "wuu"]); // codes Lingua Libre's Commons categories don't have
+const WIKI_AS = { "Bilabial ejective plosive": "Bilabial ejective", "Alveolar ejective plosive": "Alveolar ejective", "Velar ejective plosive": "Velar ejective" };
+const VOICE_CAT = { vthroatsinging: "Throat singing", vyodelling: "Yodeling", vkulning: "Kulning", vwhistledspeech: "Whistled languages", vbeatboxing: "Beatboxing", vlullabies: "Lullabies", vululation: "Ululation", vcantuatenore: "Cantu a tenore", vspeechsynthesis: "Speech synthesis" };
+const wikiPath = s => enc(s.replace(/ /g, "_"));
+function moreLinks(it) {
+  const n = it.node, out = [], add = (site, url) => { if (url && !out.some(o => o.url === url)) out.push({ site, url }); };
+  const kind = it.play.slice(0, it.play.indexOf(":")), l = n.list || [], first = (l[0] && l[0].x) || {};
+  if (it.x.more) add(it.x.more[0], it.x.more[1]); // a build's own link (Earth, Space)
+  if (n.realm === "animals" && n.id[0] === "s") {
+    const key = n.id.slice(1), sci = n.alt || n.name; // species nodes are "s" + the GBIF species key; alt is the scientific name when the name is English
+    const xq = first.xq || (n.alt && l.some(x => x.play.startsWith("xc:")) ? n.name : ""); // xeno-canto's own English name
+    const xc = () => { if (xq) add("xeno-canto", "https://xeno-canto.org/explore?query=" + enc(`en:"=${xq}"`)); else if (first.xg || kind === "xc") add(first.xg ? "xeno-canto, via GBIF" : "GBIF", `https://www.gbif.org/occurrence/search?taxon_key=${key}&media_type=Sound` + (first.xg ? "&dataset_key=" + first.xg : "")); };
+    if (kind === "xc") xc(); // the source this sound came from first
+    else if (kind === "inat") add("iNaturalist", "https://www.inaturalist.org/observations?sounds=true&taxon_name=" + enc(sci));
+    else add("GBIF", "https://www.gbif.org/species/" + key); // NOAA's whales, seals and fish: few free recordings exist anywhere, so the species' own page
+    xc(); // and xeno-canto too, when it has the species
+  } else if (n.realm === "languages") {
+    const ll = kind === "wm" && /^LL-Q\d+ \(([a-z-]+)\)/.exec(it.play.slice(3)), src = host(it.credit);
+    if (n.id[0] === "i" && n.alt) add("Wikipedia", "https://en.wikipedia.org/wiki/" + wikiPath(WIKI_AS[n.alt] || n.alt)); // an IPA sound
+    else if (VOICE_CAT[n.id]) add("Wikimedia Commons", "https://commons.wikimedia.org/wiki/Category:" + wikiPath(VOICE_CAT[n.id]));
+    else if (ll && !LL_NONE.has(ll[1])) add("Lingua Libre", "https://commons.wikimedia.org/wiki/Category:Lingua_Libre_pronunciation-" + ll[1]);
+    else if (src === "wikitongues.org" && n.alt) add("Wikitongues", `https://wikitongues.org/languages/${enc(n.alt)}/`);
+    else if (src === "tatoeba.org" && n.alt) add("Tatoeba", "https://tatoeba.org/en/audio/index/" + enc(n.alt));
+  }
+  return out;
+}
+const moreEl = links => links.flatMap((m, i) => [i ? " · " : "", el("a", { href: m.url, target: "_blank", rel: "noopener", className: "more", textContent: m.site + " ↗" })]);
+
+// ---------- "Fetch more sounds": a few more recordings of the same species, language or way of using the voice, fetched
+// from an open API while you stay here. Animals: GBIF's index of recordings (xeno-canto, iNaturalist and others) for the
+// species' GBIF key. Languages: the language's Lingua Libre category on Commons; voices: their Commons category. Only
+// licenses that play here are kept; nothing is stored, a reload forgets them.
+const FETCH_N = 5;
+async function getJSON(u) { const r = await fetch(u, { credentials: "omit" }); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }
+const ccFromUrl = u => { u = String(u || "").toLowerCase(); if (/publicdomain\/zero/.test(u)) return "cc0"; if (/publicdomain\/mark/.test(u)) return "pdm"; const m = /licenses\/(by(?:-(?:nc|sa|nd))*)\/([\d.]+)/.exec(u); return m ? `cc-${m[1]}@${m[2]}` : ""; };
+const ccFromName = s => { const low = String(s || "").trim().toLowerCase(); if (low.startsWith("cc0")) return "cc0"; if (low.startsWith("public domain") || low === "pd" || low.startsWith("pd-")) return "pd"; const m = /^cc[ -]?(by(?:[ -](?:nc|sa|nd))*)[ -]?([\d.]+)?/.exec(low); return m ? "cc-" + m[1].replace(/ /g, "-") + (m[2] ? "@" + m[2] : "") : ""; };
+const plain = html => new DOMParser().parseFromString(String(html || ""), "text/html").body.textContent.replace(/\s+/g, " ").trim();
+const mp3Of = f => f.replace(/\.(wav|flac|aiff?|m4a|ogg)$/i, ".mp3"); // xeno-canto keeps an mp3 beside every upload; it streams far lighter
+function fetcherFor(n) {
+  if (n.realm === "animals" && n.id[0] === "s") return { site: "GBIF (xeno-canto, iNaturalist and others)", run: gbifMore };
+  if (n.realm === "languages") {
+    const ll = (n.list || []).map(it => /^wm:LL-Q\d+ \(([a-z-]+)\)/.exec(it.play)).find(Boolean), code = ll ? ll[1] : "";
+    if (VOICE_CAT[n.id]) return { site: "Wikimedia Commons", run: (n, s) => commonsMore(n, s, "Category:" + VOICE_CAT[n.id], false) };
+    if (n.id[0] === "L" && code && !LL_NONE.has(code)) return { site: "Lingua Libre", run: (n, s) => commonsMore(n, s, "Category:Lingua Libre pronunciation-" + code, true) };
+  }
+  return null;
+}
+const XC_SETS = ["b1047888-ae52-4179-9dd5-5448ea342a24", "ecce3417-d4fd-4fab-9009-09ad3f3f62b3", "bcf8d1fc-6bf0-4f57-9076-7d9ae2828ec2", "6bd8ad26-218d-4657-8549-c30d69356664", "80f94317-a61f-477f-af06-037632ad6e3b"]; // xeno-canto's datasets on GBIF (scripts/realms/fetch_animals.py)
+async function gbifMore(n, s) {
+  if (!s.qs) { // xeno-canto first when this species' sounds come from there, then every source
+    const all = `https://api.gbif.org/v1/occurrence/search?taxon_key=${enc(n.id.slice(1))}&media_type=Sound&limit=50`;
+    s.qs = (n.list || []).some(it => it.play.startsWith("xc:")) ? [all + XC_SETS.map(k => "&dataset_key=" + k).join(""), all] : [all]; s.offset = 0;
+  }
+  const d = await getJSON(s.qs[0] + "&offset=" + s.offset);
+  s.offset += 50;
+  if (d.endOfRecords) { s.qs.shift(); s.offset = 0; } s.done = !s.qs.length;
+  const out = [];
+  for (const o of d.results || []) for (const m of (o.media || []).filter(m => m.type === "Sound").slice(0, 1)) { // one per observation, for variety
+    if (!/^https:\/\//.test(m.identifier || "")) continue;
+    const lic = ccFromUrl(m.license || o.license); if (!playable(lic)) continue;
+    const xc = /^https:\/\/xeno-canto\.org\/sounds\/uploaded\/(.+)$/.exec(m.identifier), inat = /^https:\/\/static\.inaturalist\.org\/sounds\/(\d+)\.\w+/.exec(m.identifier);
+    let play, x = { fetched: 1 }, credit = m.references || o.references || "https://www.gbif.org/occurrence/" + o.key;
+    if (xc && /\d/.test(o.catalogNumber || "")) { const id = String(o.catalogNumber).replace(/\D/g, ""); play = "xc:" + id; x.f = mp3Of(decodeURIComponent(xc[1])); credit = "https://xeno-canto.org/" + id; }
+    else if (inat) { play = "inat:" + inat[1]; x.f = m.identifier.split("/sounds/")[1]; }
+    else if (/\.(mp3|m4a|ogg|oga|opus|wav|flac)(\?|$)/i.test(m.identifier)) play = "url:" + m.identifier;
+    else continue;
+    if (o.countryCode) x.cc = o.countryCode;
+    out.push([play, n.name + (o.behavior ? ": " + String(o.behavior).toLowerCase() : ""), m.creator || m.rightsHolder || o.recordedBy || "", lic, credit, "recorded", x]);
+  }
+  return out;
+}
+// Lingua Libre records dictionary words, slurs and swearing included; fetched words skip the common English ones
+const UNKIND = /\b(fag+(ot)?s?|nigg(er|a)s?|retard(ed|s)?|cunts?|sluts?|whores?|rap(e|ist|ed)|porn\w*|sex\w*|fuck\w*|shit\w*|dicks?|cocks?|puss(y|ies)|bitch\w*|kikes?|spics?|chinks?|trann(y|ies)|dykes?|wank\w*|twats?|bastards?|nazis?|penis\w*|vagina\w*|anus|anal|orgasm\w*|masturbat\w*|erotic\w*|nude\w*|naked)\b/i;
+async function commonsMore(n, s, cat, ll) {
+  const p = { action: "query", format: "json", formatversion: "2", origin: "*", generator: "categorymembers", gcmtitle: cat, gcmtype: "file", gcmlimit: "50", gcmsort: "timestamp", gcmdir: "desc", prop: "imageinfo", iiprop: "extmetadata|mime", iiextmetadatafilter: "Artist|LicenseShortName", ...(s.cont || {}) };
+  const d = await getJSON("https://commons.wikimedia.org/w/api.php?" + new URLSearchParams(p));
+  s.cont = d.continue || null; s.done = !d.continue;
+  const out = [];
+  for (const pg of (d.query || {}).pages || []) {
+    const ii = (pg.imageinfo || [])[0] || {}, md = ii.extmetadata || {};
+    if (!/^(audio\/|application\/ogg|video\/(webm|ogg))/.test(ii.mime || "")) continue;
+    const lic = ccFromName((md.LicenseShortName || {}).value); if (!playable(lic)) continue;
+    const f = pg.title.replace(/^File:/, ""), bare = f.replace(/\.\w+$/, ""), m = /^LL-Q\d+ \([^)]*\)-([^-]+)-(.+)$/.exec(bare); // Lingua Libre: "LL-Q1860 (eng)-Speaker-word"
+    const word = ll && m ? m[2] : bare.replace(/_/g, " ");
+    if (ll && !m || UNKIND.test(word) || !ll && /^[A-Za-z]{2,3}-[^ ]+$/.test(word)) continue; // a voice category's "De-jodeln": a word's pronunciation, not the voice
+    out.push(["wm:" + f, ll ? "“" + word + "”" : word, ll ? m[1] : plain((md.Artist || {}).value).slice(0, 80), lic, "https://commons.wikimedia.org/wiki/File:" + enc(f.replace(/ /g, "_")), "recorded", { fetched: 1 }]);
+  }
+  return out;
+}
+async function fetchMore(n, btn) {
+  const f = fetcherFor(n); if (!f) return;
+  const s = n.fetchState = n.fetchState || {}, l = n.list || [], have = new Set(l.map(it => it.play)), add = [];
+  btn.disabled = true; btn.textContent = "Fetching…";
+  try {
+    for (let tries = 0; add.length < FETCH_N && !s.done && tries < 4; tries++)
+      for (const r of await f.run(n, s)) if (!have.has(r[0]) && add.length < FETCH_N) { have.add(r[0]); add.push(r); }
+  } catch (e) { toast(`Couldn't reach ${f.site} (${e.message}).`, true); }
+  for (const r of add) l.push(item(r, n, l.length));
+  if (add.length) toast(`${add.length} more from ${f.site}.`); else if (s.done) toast("No more to fetch for this one.");
+  if (panelFor === n) showNode(n);
+}
+
 // ---------- the player
 const audio = new Audio(); audio.preload = "none";
 let cur = null, list = [], at = -1, frame = null, ytp = null, failed = false, back = [], held = false; // held: paused while a YouTube player was still loading
@@ -131,7 +236,9 @@ async function playItem(it, from, goingBack) {
     frame.style.height = h.h + "px"; frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
     $("rEmbed").replaceChildren(frame); $("rEmbed").hidden = false; document.body.setAttribute("data-rembed", "");
   }
-  sync(); showNode(it.node, true);
+  sync();
+  if (sel && sel !== it.node && !$("rPanel").hidden) { select(it.node); centre(it.node); } // Keep playing moved on to another node: the panel and the map follow it
+  else showNode(it.node, true);
 }
 let misses = 0;
 function fail(it, why) { failed = true; sync(); toast(`${it.title} can't be played here${why ? " (" + why + ")" : ""}${keep ? ". On to the next." : "."}`, true); if (keep && ++misses < 6) setTimeout(() => { if (cur === it) next(true); }, 800); }
@@ -211,7 +318,8 @@ function sync() {
       el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }),
       el("span", { className: "txt" },
         el("strong", { textContent: it.title, title: it.title }),
-        el("span", { className: "by" }, status ? el("b", { textContent: status + " · " }) : null, creditLine(it), " · ", licEl, " · ", el("a", { href: h.src, target: "_blank", rel: "noopener", textContent: (h.ref ? h.ref + " at " : "") + h.site + " ↗" }))));
+        el("span", { className: "by" }, status ? el("b", { textContent: status + " · " }) : null, creditLine(it), " · ", licEl, " · ", el("a", { href: h.src, target: "_blank", rel: "noopener", textContent: (h.ref ? h.ref + " at " : "") + h.site + " ↗" })),
+        (m => m.length ? el("span", { className: "by morel" }, "More like this at ", ...moreEl(m)) : null)(moreLinks(it))));
   }
   $("rFav").disabled = !it; $("rFav").setAttribute("aria-pressed", !!it && isFav(it));
   const dl = it ? dlUrl(it) : "", a = $("rDl"); a.hidden = !dl;
@@ -261,12 +369,13 @@ function fit() {
   const d = R[realm]; if (!d || !d.nodes.length) return;
   const top0 = d.pack && d.nodes[0], xs = top0 ? [top0.x - top0.r, top0.x + top0.r] : d.nodes.map(n => n.x), ys = top0 ? [top0.y - top0.r, top0.y + top0.r] : d.nodes.map(n => n.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const top = 110, bottom = (document.getElementById("rDock").offsetHeight || 90) + 70, room = Math.max(120, H - top - bottom); // clear of the bar at the top and the player
-  cam.k = Math.min(4, Math.min((W - (d.pack ? 40 : 180)) / Math.max(1, x1 - x0), room / Math.max(1, y1 - y0)));
+  cam.k = Math.min(4, Math.min((W - (d.pack || d.geo ? 40 : 180)) / Math.max(1, x1 - x0), room / Math.max(1, y1 - y0)));
   cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2 + (bottom - top) / 2 / cam.k;
   draw();
 }
 function centre(n) {
   const d = R[n.realm];
+  if (d && d.geo && n.items) cam.k = Math.max(cam.k, Math.min(W, H) / 160); // a language is shown with its neighbours round it
   if (d && d.pack) { const g = n.items && n.up ? n.up : n, room = Math.min(W, H - 200) * .42; cam.k = Math.min(400, Math.max(cam.k, room / Math.max(g.r, d.pack.leaf * 4))); } // a species is shown with its family round it
   cam.x = n.x; cam.y = n.y; draw();
 }
@@ -276,6 +385,7 @@ function draw() {
   cx.clearRect(0, 0, W, H);
   if (!d || !d.nodes.length) return;
   if (d.pack) return drawPack(d, c);
+  if (d.geo) return drawGeo(d, c);
   cx.lineWidth = 1; cx.strokeStyle = c.line;
   for (const n of d.nodes) { const p = d.byId.get(n.parent); if (!p) continue; const [a, b] = toScreen(n), [e, f] = toScreen(p); cx.beginPath(); cx.moveTo(a, b); cx.lineTo(e, f); cx.stroke(); }
   const playingNode = cur && !isPaused() ? cur.node : null;
@@ -330,7 +440,42 @@ function nodeAtPack(d, x, y) { // the species under the pointer, else the smalle
   }
   return best || grp;
 }
-function nodeAt(x, y) { const d = R[realm]; if (!d) return null; if (d.pack) return nodeAtPack(d, x, y); let best = null, bd = 1e9; for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n) + 6, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
+// a map: the realm's places as dots (every other known place a faint dot behind them), groups that aren't places as
+// headings over their own dots, labels where they fit, the most spoken first. A dot's r is its label weight (a place's
+// is 1 or more); r .5 marks a symbol drawn in its dot (the IPA chart), r .7 a dot that always has its label.
+const geoDot = n => n.r === .5 ? Math.max(7, 6 * cam.k) : n.r === .7 ? Math.max(4, 3.5 * cam.k) : Math.max(2.4, 1.9 * cam.k);
+function drawGeo(d, c) {
+  const k = cam.k, bg = d.geo.bg || [], playingNode = cur && !isPaused() ? cur.node : null;
+  const fam = sel && (sel.items ? sel.up : sel.depth === 1 ? sel : null); // a family picked: the rest fades
+  cx.fillStyle = c.ink2; cx.globalAlpha = .28; const s = Math.max(1, 1.1 * k);
+  for (let i = 0; i < bg.length; i += 2) { const a = (bg[i] - cam.x) * k + W / 2, b = (bg[i + 1] - cam.y) * k + H / 2; if (a > -2 && b > -2 && a < W + 2 && b < H + 2) cx.fillRect(a - s / 2, b - s / 2, s, s); }
+  cx.globalAlpha = 1;
+  const labels = [];
+  for (const n of d.nodes) {
+    const [a, b] = toScreen(n);
+    if (!n.items) { if (n.depth && !n.alt && onScreen(a, b, 200)) labels.push([n, a, b - (n.depth === 1 ? 18 : 10), 1e7 / n.depth]); continue; } // headings for groups that aren't families
+    const r = geoDot(n); if (!onScreen(a, b, r + 2)) continue;
+    cx.globalAlpha = fam && n.up !== fam ? .22 : 1; cx.fillStyle = n.color;
+    cx.beginPath(); cx.arc(a, b, r, 0, 7); cx.fill(); cx.globalAlpha = 1;
+    if (n.r === .5) { cx.fillStyle = c.base; cx.font = `600 ${Math.round(r * 1.15)}px system-ui, sans-serif`; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(n.name, a, b + 1); } // an IPA symbol in its dot
+    else labels.push([n, a, b + r + 8, (fam && n.up === fam ? 1e5 : 0) + (n.r === .7 ? 1e6 : n.r)]);
+    if (n === sel || n === hover || n === playingNode) { cx.lineWidth = 2.5; cx.strokeStyle = c.ink; cx.beginPath(); cx.arc(a, b, r + 3, 0, 7); cx.stroke(); }
+  }
+  if (fam) { const [a, b] = toScreen(fam); labels.push([fam, a, b, 1e8]); }
+  const prio = ([n, , , w]) => (n === sel || n === hover ? 1e9 : 0) + w;
+  labels.sort((p, q) => prio(q) - prio(p));
+  const boxes = []; cx.textAlign = "center"; cx.textBaseline = "middle";
+  for (const [n, a, b] of labels.slice(0, 700)) {
+    const head = !n.items, size = head ? (n.depth === 1 ? 17 : 14) : 12;
+    cx.font = `${head ? 650 : 500} ${size}px system-ui, sans-serif`;
+    const w = Math.min(220, cx.measureText(n.name).width), box = [a - w / 2 - 3, b - size / 2 - 2, a + w / 2 + 3, b + size / 2 + 2];
+    if (boxes.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
+    boxes.push(box);
+    cx.lineWidth = 3; cx.strokeStyle = c.base; cx.strokeText(n.name, a, b, 220); cx.fillStyle = head && n.depth === 1 && n.alt ? n.color : c.ink; cx.fillText(n.name, a, b, 220);
+  }
+}
+function nodeAtGeo(d, x, y) { let best = null, bd = 1e18; for (const n of d.nodes) { if (!n.items) continue; const [a, b] = toScreen(n), r = geoDot(n) + 5, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
+function nodeAt(x, y) { const d = R[realm]; if (!d) return null; if (d.pack) return nodeAtPack(d, x, y); if (d.geo) return nodeAtGeo(d, x, y); let best = null, bd = 1e9; for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n) + 6, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
 function bindMap() {
   let drag = null, moved = false;
   cv.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; moved = false; cv.setPointerCapture(e.pointerId); });
@@ -341,13 +486,14 @@ function bindMap() {
     cv.style.cursor = "pointer"; t.hidden = false; t.replaceChildren(el("strong", { textContent: n.name }), n.alt ? el("em", { textContent: n.alt }) : null, el("div", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` : n.note || "Nothing to play yet" }));
     t.style.left = Math.min(W - 280, e.clientX + 14) + "px"; t.style.top = e.clientY + 14 + "px";
   });
-  cv.addEventListener("pointerup", e => { if (drag && !moved) { const n = nodeAt(e.clientX, e.clientY); select(n); } drag = null; });
+  cv.addEventListener("pointerup", e => { if (drag && !moved) { const n = nodeAt(e.clientX, e.clientY); select(n); if (n && n.items) playFirst(n); } drag = null; }); // a dot with sounds starts its first one
   cv.addEventListener("pointerleave", () => { hover = null; $("rTip").hidden = true; draw(); });
   cv.addEventListener("wheel", e => { e.preventDefault(); const f = Math.exp(-e.deltaY * .0015), x = (e.clientX - W / 2) / cam.k + cam.x, y = (e.clientY - H / 2) / cam.k + cam.y; cam.k = Math.min((R[realm] || {}).pack ? 400 : 40, Math.max(.05, cam.k * f)); /* the same limit centre() uses */ cam.x = x - (e.clientX - W / 2) / cam.k; cam.y = y - (e.clientY - H / 2) / cam.k; draw(); }, { passive: false });
   addEventListener("resize", () => { if (realm) resize(); });
 }
 
 // ---------- the panel: a node, where it sits, what is under it and what it holds
+async function playFirst(n) { const l = await itemsOf(n), it = l.find(canPlay); if (it && sel === n) playItem(it, l); }
 function select(n) {
   sel = n; draw(); saveHash();
   if (!n) { panelFor = ""; $("rPanel").hidden = true; document.body.removeAttribute("data-rpanel"); return; }
@@ -369,16 +515,20 @@ async function showNode(n, quiet) {
   const wait = el("p", { className: "quiet", textContent: "Loading…" }); body.append(wait);
   const l = await itemsOf(n); if (panelFor !== n) return;
   wait.remove();
+  const more = [...new Map(l.flatMap(moreLinks).map(m => [m.url, m])).values()];
+  if (more.length) body.append(el("p", { className: "morelinks" }, "More like this at ", ...moreEl(more)));
   body.append(el("h3", { textContent: "Listen" }), ...l.map(it => {
     const ok = canPlay(it);
     const b = el("button", { className: "ritem", title: ok ? "Play" : "Its license doesn't allow playing it here: opens it at the source" },
       el("span", { className: "pl" }, ic(ok ? "play" : "out")),
-      el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.by, where(it), licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") })),
+      el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.x.fetched ? "Just fetched" : "", it.by, where(it), licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") })),
       el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }));
     b._it = it; b.onclick = () => { if (cur === it) toggle(); else playItem(it, l); };
     const s = el("button", { className: "btn icon bare star", ariaLabel: "Keep in favorites" }, ic("star")); s.setAttribute("aria-pressed", isFav(it)); s.onclick = () => { toggleFav(it); s.setAttribute("aria-pressed", isFav(it)); };
     return el("div", { className: "rrow" }, b, s);
   }));
+  const fm = fetcherFor(n);
+  if (fm && !(n.fetchState && n.fetchState.done)) { const b = el("button", { className: "btn fetchmore", textContent: "Fetch more sounds", title: `Fetch a few more from ${fm.site}, without leaving` }); b.onclick = () => fetchMore(n, b); body.append(b); }
   if (l.some(x => !canPlay(x))) body.append(el("p", { className: "note", textContent: "Rows marked with an arrow can't be played here, because of their license or their source. They open where they came from." }));
   if (l.some(x => x.x.why)) for (const x of l.filter(x => x.x.why)) body.append(el("p", { className: "note", textContent: `${x.title}: ${x.x.why}` }));
   markRows();

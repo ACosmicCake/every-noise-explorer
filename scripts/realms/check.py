@@ -22,7 +22,7 @@ import json, os, random, re, sys, time, urllib.error, urllib.parse, urllib.reque
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 UA = "site-check/1.0"
 JUNK = re.compile(r"relax|sleep|asmr|\b\d+\s*(hours?|hrs?)\b|meditat|compilation|reaction|remix|\bcover\b|white noise|lullaby|study music|calming", re.I)
-AUDIO_TYPES = ("audio/", "application/octet-stream", "video/mp4", "application/ogg")
+AUDIO_TYPES = ("audio/", "application/octet-stream", "video/mp4", "video/webm", "video/ogg", "application/ogg")  # a video file plays its sound in <audio>
 
 
 def loose_json(s):
@@ -64,17 +64,25 @@ def test_url(play, x):  # (how, url) the same way realms.js builds them
     return "unknown", ""
 
 
-_last = [0.0]
+_last, GAP = [0.0], [1.0]  # GAP: seconds between requests, widened when a server says too many (429)
 def request(url, rng=None, timeout=20):
     gap = time.time() - _last[0]
-    if gap < 1.0: time.sleep(1.0 - gap)
+    if gap < GAP[0]: time.sleep(GAP[0] - gap)
     _last[0] = time.time()
     h = {"User-Agent": UA}
     if rng: h["Range"] = rng
     return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout)
 
 
-def check_one(how, url):
+def check_one(how, url):  # a 429 or 503 is the server asking to slow down, not a dead item: wait, widen the gap, ask again
+    for wait in (10, 30, 90):
+        got = _check_one(how, url)
+        if got not in ("HTTP 429", "HTTP 503"): return got
+        GAP[0] = min(8.0, GAP[0] * 2); time.sleep(wait)
+    return got
+
+
+def _check_one(how, url):
     try:
         if how == "file":
             with request(url, "bytes=0-1023") as r:

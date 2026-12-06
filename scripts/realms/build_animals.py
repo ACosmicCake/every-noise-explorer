@@ -13,6 +13,8 @@ from collections import Counter, defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RAW = os.path.join(ROOT, "work", "realms", "animals")
+# xeno-canto's GBIF datasets, name -> key (the same list as fetch_animals.py's XC_SETS)
+XC_KEY = {v: k for k, v in re.findall(r'"([0-9a-f-]{36})": "([^"]+)"', open(os.path.join(ROOT, "scripts", "realms", "fetch_animals.py"), encoding="utf-8").read().split("XC_SETS = {", 1)[1].split("}", 1)[0])}
 OUT = os.path.join(ROOT, "data", "realms", "animals")
 PER_SPECIES = 3
 CHUNK = 350  # species per items file
@@ -118,7 +120,12 @@ def main():
         return species[k]
 
     # xeno-canto first: graded, typed, and with the recordist's own English name
+    xc_ds = {}  # species key -> the GBIF dataset of its xeno-canto recordings, when only lower-graded ones exist
+    xc_en = {}  # species key -> xeno-canto's English name, for the "more like this" link even when none of its recordings is used
     for r in jsonl("xc.jsonl"):
+        en_all = Counter(x["en"] for x in r["rows"] if x.get("en")).most_common(1)
+        if en_all: xc_en[str(r["k"])] = en_all[0][0]
+        elif r.get("n"): xc_ds[str(r["k"])] = XC_KEY.get(r["ds"], "")  # on xeno-canto, but no recording good enough to keep
         pick = pick_xc(r["rows"])
         if not pick: continue
         en = Counter(x["en"] for x in r["rows"] if x.get("en")).most_common(1)
@@ -249,6 +256,11 @@ def main():
                     for it in items:
                         x = {kk: v for kk, v in it[6].items() if v not in (None, "") and kk != "t"}
                         rows.append(it[:6] + [x])
+                    # xeno-canto's name for the species, on the first item, when the page can't take it from the node: the species
+                    # is on xeno-canto but none of these is from there, or xeno-canto calls it something else
+                    xq = xc_en.get(k)
+                    if xq and (not any(r[0].startswith("xc:") for r in rows) or xq != name): rows[0][6]["xq"] = xq
+                    elif not xq and xc_ds.get(k): rows[0][6]["xg"] = xc_ds[k]
                     chunks[chunk_i][sid] = rows; in_chunk += 1
                     nodes.append([sid, name, fid, q(FX + px), q(FY + py), "", len(rows), chunk_i, "", alt])  # "": its family's colour
                     total_items += len(rows); total_species += 1

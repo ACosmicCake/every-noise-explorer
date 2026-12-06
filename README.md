@@ -128,6 +128,10 @@ For other songs, finding the video needs a YouTube Data API key, which is free:
 
 The globe button at the top left switches from music to other kinds of sound. Each realm has its own map, search, favorites and player. Sound always streams from its source: nothing is copied here. Every recording shows who made it, its license and a link to where it came from. Only recordings under the licenses in `data/realms/licenses.js` play in the page (public domain, CC0, CC BY, BY-SA, BY-NC, BY-NC-SA, BY-ND, BY-NC-ND and official embeds); the rest open at their source. Where the license allows it, **Download** on the player fetches the source's own file; keep the credit and license with it. There is no download for embeds (YouTube, Bandcamp, SoundCloud, Macaulay) or radio.
 
+**More like this at …** (on the player and at the top of a node's panel) links to where there are more recordings of the same thing, built only from the data's own fields, never from titles: for an animal, the source the sound came from (xeno-canto searched by its own English name, or iNaturalist's observations with sounds for the scientific name), plus xeno-canto whenever it has the species (through GBIF's copy of xeno-canto when xeno-canto gives no name); NOAA's whales, seals and fish link to their GBIF species page, since few free recordings of them exist anywhere. For a language: its Wikitongues page, its Lingua Libre category on Commons (from the code in the file's name) or its Tatoeba audio page, matching the recording's source; an IPA sound links to its Wikipedia article and a way of using the voice to its Commons category. Every pattern was checked against real pages; iNaturalist and GBIF sit behind a bot check for scripts, so theirs were checked through their public APIs (the same search fields).
+
+**Fetch more sounds** (at the bottom of a species', language's or voice's panel) adds a few more recordings without leaving the page, five at a time: for an animal from GBIF's index of recordings for its species key (xeno-canto first when its sounds come from there, then iNaturalist and the rest), for a language from its Lingua Libre category on Commons, for a way of using the voice from its Commons category. Only licenses that play here are kept, they show as "Just fetched", and nothing is stored: a reload forgets them. Fetched Lingua Libre words skip common English slurs and swearing, since Lingua Libre records whole dictionaries. For this the page may call two more open APIs (`api.gbif.org` and `commons.wikimedia.org`, added to the page's `connect-src`).
+
 The realm code (`realms.js`, `realms.css`) and data (`data/realms/<realm>/`) load only when a realm is opened, so the music map's first load is unchanged. Each realm has a fetch script into `work/realms/<realm>/` (resumable, it never fetches anything twice), a build into `data/realms/<realm>/`, and hand fixes in `scripts/realms/hand_picked.json`. Before publishing, `python scripts/realms/check.py <realm>` tests that items still play and reports dead items, bad licenses, junk titles and empty nodes (`--all` tests every item). Progress and counts: `docs/sound-explorer-status.md`.
 
 ### Animals
@@ -144,6 +148,33 @@ Built 2026-12-06: **15,268 species and 39,688 recordings**: 10,096 birds, 2,574 
 | GBIF backbone taxonomy | Class, order, family and species, and English names where the recordists give none (the name most of GBIF's checklists use) | CC BY 4.0 |
 
 Fetch: `python scripts/realms/fetch_animals.py` (several hours at one request a second; run it again to carry on). Build: `python scripts/realms/build_animals.py`.
+
+### Languages and voices
+
+A world map of the languages that have a recording, placed by Glottolog's coordinates and coloured by family. Every other known language is a faint dot behind them, so the map also shows where nothing has been found yet. Below the map are the sounds of speech (the IPA chart: consonants, vowels and clicks) and a row of voice techniques. Each language has up to 4 recordings: one or two people speaking it, a sentence read aloud, then single words.
+
+Built 2026-12-06: **682 languages in 58 families, 1,366 recordings**:
+- 524 languages with a person speaking or a sentence;
+- 100 IPA sounds;
+- 43 recordings of 9 voice techniques: throat singing, yodelling, kulning, whistled speech, beatboxing, lullabies, ululation, cantu a tenore and speech synthesis.
+
+224 of the 314 languages with a million speakers or more have a recording; the rest are listed in `work/review/languages_missing.md`. The map is 123 KB and its recordings 280 KB in 7 parts, loaded only when the realm is opened.
+
+| Source | What | License |
+|---|---|---|
+| [Wikitongues](https://wikitongues.org/) | A person speaking their language, from Wikitongues' own list of videos. Most play from Wikimedia Commons. Videos Wikitongues keeps under its own copyright (about a fifth) play in YouTube's player, and only if YouTube allows them to be embedded. | Each video's own license (mostly CC BY-SA 4.0 or BY-NC 4.0); YouTube embeds for the rest |
+| [Tatoeba](https://tatoeba.org/) | A sentence read aloud, with its text. Tatoeba has audio in only about 40 languages. | Each recording's own license (BY-NC, BY, BY-NC-ND and others) |
+| [Lingua Libre](https://lingualibre.org/) | Single words read aloud, on Wikimedia Commons. The language comes from Lingua Libre's own category code, never from a title. | CC0, CC BY-SA 4.0 or CC BY 4.0, as each speaker chose |
+| Wikimedia Commons | Three kinds of recording:<br>- "&lt;Language&gt; pronunciation" words, for big languages the sources above miss;<br>- the IPA chart recordings;<br>- the voice techniques, from their Commons categories.<br><br>Where a file's page names no author, the credit goes to whoever first uploaded it. | Each file's own license |
+| [Glottolog](https://glottolog.org/) 5.4 | Languages, families, ISO codes and coordinates | CC BY 4.0 |
+| Wikidata (through QLever) | Number of speakers and English names, to pick which languages to look up | CC0 |
+
+Fetch: `python scripts/realms/fetch_languages.py`.
+- Phases: glottolog, speakers, wikitongues, lingualibre, tatoeba, ipa, voices, pron. Name some to run only those.
+- Run it again to carry on where it stopped.
+- Commons answers an unidentified client slowly, so a full fetch takes a few hours.
+
+Build: `python scripts/realms/build_languages.py`. Hand drops (off-topic voice clips, videos that can't be embedded) are under `"languages"` in `scripts/realms/hand_picked.json`.
 
 ## Data
 
