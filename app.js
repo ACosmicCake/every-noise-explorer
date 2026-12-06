@@ -1941,7 +1941,7 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
   document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261205b" }));
-  const lic = el("script", { src: "data/realms/licenses.js?v=20261205a", async: false }), s = el("script", { src: "realms.js?v=20261206a", async: false }); // in this order
+  const lic = el("script", { src: "data/realms/licenses.js?v=20261205a", async: false }), s = el("script", { src: "realms.js?v=20261206c", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
 });
