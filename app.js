@@ -609,7 +609,7 @@ cv.addEventListener("keydown", e => {
 
 // ---------- audio ----------
 const audio = new Audio(); audio.preload = "none"; audio.crossOrigin = "anonymous";
-let playing = null, failed = null, back = [], actx = null, an = null, freq = null, wav = null;
+let playing = null, failed = null, back = [], fwd = [], actx = null, an = null, freq = null, wav = null;
 const BARS = 84, peaks = new Float32Array(BARS);
 try { const v = localStorage.getItem("en-vol"); audio.volume = v === null ? .8 : Math.min(1, Math.max(0, +v || 0)); } catch { audio.volume = .8; }
 $("vol").value = audio.volume * 100;
@@ -720,7 +720,8 @@ function play(g, goingBack) {
   else if (full) eng.resume(); else playClip(g);
   syncPlay();
 }
-const remember = () => { back.push([playing, playing.track_id]); if (back.length > 200) back.shift(); };
+// one queue of what you heard: Previous steps back through it, Next steps forward again, and a new song goes on the end without losing any
+const remember = () => { back.push([playing, playing.track_id]); while (fwd.length) back.push(fwd.pop()); while (back.length > 200) back.shift(); };
 // ---------- songs by a given artist: Spotify when it plays here, else Apple's previews
 // Apple's genre names that fit each family, to tell apart two acts with the same name (Eternal: the R&B group, not the metal band)
 const APPLE_KIND = { "Pop": "pop", "Rock": "rock|alternative|metal|blues", "Indie & Alternative": "alternative|indie|rock|pop|electronic", "Metal": "metal|rock", "Punk & Hardcore": "punk|rock|alternative|metal",
@@ -879,7 +880,8 @@ function fillBy(g, artist, body, list, stayRow) {
   }), el("div", { className: "foot" }, ...(left > 0 ? [more] : []), ...(some.length > first ? [fewer] : []), hide), stayRow);
   markSongs();
 }
-async function nextSong(auto) { // another song of the same genre
+async function nextSong(auto) { // another song of the same genre, or the one you stepped back from
+  if (fwd.length) return goForward();
   const g = dockG(); if (!g) return surprise();
   const t = ++turn, list = await loadSongs(g);
   if (t !== turn) return;
@@ -1062,7 +1064,7 @@ function syncPlay() {
   $("ytCard").hidden = !(full && eng === YTP && playing); // YouTube's player is shown whenever it is the one in use
   $("ytToPreview").hidden = !!(playing && playing.yt); // a video picked by hand has no preview to fall back on
   setIc("dPlayIc", on ? "pause" : "play"); $("dPlay").setAttribute("aria-label", on ? "Pause" : "Play");
-  $("dName").disabled = !g; $("seek").disabled = $("skip").disabled = $("dBy").disabled = !g; { const t = g ? `Another song by ${artistOf(g)}` : "Another song by this artist"; $("dBy").setAttribute("aria-label", t); $("dBy").title = t + " (A)"; } $("prev").disabled = !back.length;
+  $("dName").disabled = !g; $("seek").disabled = $("skip").disabled = $("dBy").disabled = !g; { const t = g ? `Another song by ${artistOf(g)}` : "Another song by this artist"; $("dBy").setAttribute("aria-label", t); $("dBy").title = t + " (A)"; } $("prev").disabled = !back.length; { const t = fwd.length ? "Next: the song you stepped back from" : "Next song in this genre"; $("skip").setAttribute("aria-label", t); $("skip").title = t + " (J)"; if (fwd.length) $("skip").disabled = false; }
   $("dGenre").textContent = g ? g.genre : "Pick a dot, any dot";
   $("dTrack").textContent = g ? failed === g ? "This song can't be played" : failed === "blocked" && g === playing ? "Press play to start" : `${g.track}, ${g.artist}` : "or press play for a surprise";
   petals($("dPetal"), g ? SOUND.map(d => g[d]) : [70, 45, 85, 55, 65], g ? css3(readable(g.color)) : "var(--rest)");
@@ -1214,7 +1216,9 @@ function surprise() {
   const pool = results.length > 1 ? results.filter(o => o !== dockG()) : results, g = pool[Math.floor(Math.random() * pool.length)];
   if (g) { select(g, true); centre(g); }
 }
-function goBack() { const h = back.pop(); if (!h) return; const [g, id] = h; if (g !== S.sel) select(g, false); playSong(g, Math.max(0, (g.songs || []).findIndex(o => o.track_id === id)), true); centre(g); }
+function playFrom(h) { const [g, id] = h; if (g !== S.sel) select(g, false); playSong(g, Math.max(0, (g.songs || []).findIndex(o => o.track_id === id)), true); centre(g); }
+function goBack() { const h = back.pop(); if (!h) return; if (playing) fwd.push([playing, playing.track_id]); playFrom(h); }
+function goForward() { const h = fwd.pop(); if (!h) return; if (playing) back.push([playing, playing.track_id]); playFrom(h); }
 function toggle() { const g = dockG(); if (!g) return surprise(); play(g); }
 $("random").onclick = surprise; $("prev").onclick = goBack; $("dPlay").onclick = toggle;
 $("dName").onclick = () => { const g = dockG(); if (g) { select(g, false); centre(g); } };
