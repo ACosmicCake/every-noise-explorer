@@ -1,12 +1,15 @@
 """Fetch the Earth realm's raw lists into work/realms/earth/ (build_earth.py turns them into data/realms/earth/):
 
-    python scripts/realms/fetch_earth.py [phase ...]      phases: commons, noaa, ia, field (all when none is named)
+    python scripts/realms/fetch_earth.py [phase ...]      phases: commons, noaa, ia, field, places, coords (all when none is named)
 
 Each phenomenon (rain, thunder, glaciers, volcanoes...) is looked up by its words in three places:
   commons  Wikimedia Commons: audio files with the word in their title, plus the categories that hold such sounds
   noaa     NOAA Fisheries' environmental clips, recorded under water (public domain)
   ia       the Internet Archive: audio items with the word in their title and a Creative Commons or public-domain license
   field    the Internet Archive again, only radio aporee's sound map and the National Park Service's sound libraries
+  places   radio aporee again, wide: every recording of the phenomenon its map has (in many languages' words), with the
+           place and time each was made; up to PLACES_PER of them, spread over as many countries as there are
+  coords   where on Earth each Commons file was made, when its page says (its coordinates)
 Nothing is judged here beyond what a source says about itself; build_earth.py filters (fakes, music, speech, animals)
 and labels each recording recorded or converted. Resumable: a phase skips what it already has.
 User-Agent "site-check/1.0", about one request a second (Commons slower, widening the gap when it says too many).
@@ -208,7 +211,84 @@ def ia_files(got):  # files of the items: the first mp3 (or ogg), its length
     save("ia_files.json", files); log("ia: done")
 
 
-PHASES = {"commons": phase_commons, "noaa": phase_noaa, "ia": phase_ia, "field": phase_field}
+# ---------- radio aporee, wide. Its titles are in the recordist's language, so each phenomenon is looked up in several.
+LOCAL = {
+    "Rain": ["lluvia", "chuva", "pluie", "regen", "pioggia", "deszcz", "dešť", "yağmur", "hujan", "regn", "sade", "дождь", "esső", "monsoon"],
+    "Hail": ["hagel", "granizo", "grêle", "grandine", "grad"],
+    "Waterfalls": ["wasserfall", "cascada", "cachoeira", "cascata", "wodospad", "foss", "chute d'eau"],
+    "Rivers and streams": ["bach", "fluss", "río", "rivière", "ruisseau", "rzeka", "potok", "torrent", "arroyo", "riacho"],
+    "Ocean waves": ["wellen", "olas", "ondas", "vagues", "brandung", "onde", "surf", "waves"],
+    "Wind": ["viento", "vent", "vento", "wiatr", "ветер", "windy"],
+    "Thunder": ["donner", "trueno", "tonnerre", "trovão", "tuono", "grzmot"],
+    "Thunderstorms": ["gewitter", "tormenta eléctrica", "orage", "temporale", "burza", "trovoada"],
+    "Storms": ["sturm", "tempête", "tormenta", "tempesta", "bouřka", "orkan"],
+    "Glaciers": ["gletscher", "glaciar", "ghiacciaio", "jökull", "glacier"],
+    "Snowstorms": ["schneefall", "schneesturm", "nevada", "neige", "snowing", "snow falling"],
+    "Volcanoes": ["vulkan", "volcán", "vulcão", "vulcano", "crater"],
+    "Geysers and hot springs": ["geysir", "fumarole", "mud pot", "hot spring", "thermal spring", "solfatara"],
+    "Singing ice": ["eis", "hielo", "frozen lake", "lake ice", "ice cracking", "thin ice"],
+}
+PLACES_PER = 90  # recordings of one phenomenon to look up files for, spread over countries
+
+
+def coverage(s):  # "datum=WGS84; latitude=46.7; longitude=15.7; elevation=285; name=Trate 7, Slovenia; date=2015-06-20 15:29:00 Europe/Ljubljana;"
+    d = dict(re.findall(r"(\w+)=([^;]*)", s or ""))
+    try: lat, lon = float(d["latitude"]), float(d["longitude"])
+    except (KeyError, ValueError): return None
+    return {"lat": round(lat, 4), "lon": round(lon, 4), "name": d.get("name", "").strip(), "date": d.get("date", "").strip(), "elev": d.get("elevation", "").strip()}
+
+
+def phase_places():
+    got = load("places.json", {})
+    for el, name, spec in phenomena():
+        if name in got: continue
+        words = list(dict.fromkeys(spec["words"] + LOCAL.get(name, [])))
+        q = " OR ".join('title:("%s")' % w for w in words)
+        docs = []
+        for page in range(1, 5):
+            d = get("https://archive.org/advancedsearch.php?" + urllib.parse.urlencode(
+                {"q": "(%s) AND identifier:aporee_* AND licenseurl:*" % q, "fl[]": ["identifier", "title", "creator", "licenseurl", "description", "coverage", "date"],
+                 "rows": 500, "page": page, "output": "json"}, doseq=True))
+            got_docs = (d or {}).get("response", {}).get("docs", [])
+            docs += got_docs
+            if len(got_docs) < 500: break
+        out = []
+        for doc in docs:
+            if not re.search(r"creativecommons\.org|publicdomain", doc.get("licenseurl") or ""): continue
+            c = coverage(doc.get("coverage") if isinstance(doc.get("coverage"), str) else " ".join(doc.get("coverage") or []))
+            if not c: continue
+            if spec.get("not") and re.search(spec["not"], doc.get("title", ""), re.I): continue
+            out.append({"identifier": doc["identifier"], "title": doc.get("title", ""), "creator": doc.get("creator"), "licenseurl": doc.get("licenseurl"),
+                        "description": strip(str(doc.get("description") or ""))[:400]} | c)
+        got[name] = out; save("places.json", got)
+        log("places:", name, len(docs), "found,", len(out), "with a place")
+    # the files of a spread of them: round-robin over countries, the most recorded country first
+    pick = []
+    for name, rows in got.items():
+        by = {}
+        for r in rows: by.setdefault(r["name"].rsplit(",", 1)[-1].strip() or "?", []).append(r)
+        lanes = sorted(by.values(), key=len, reverse=True); n = 0
+        while n < PLACES_PER and any(lanes):
+            for lane in lanes:
+                if lane and n < PLACES_PER: pick.append(lane.pop(0)["identifier"]); n += 1
+    ia_files({"places": [{"identifier": i} for i in dict.fromkeys(pick)]})
+
+
+# ---------- where each Commons file was made, when its page has coordinates
+def phase_coords():
+    got = load("commons.json", {}); have_ = load("coords.json", {})
+    titles = sorted({r["t"] for rows in got.values() for r in rows} - set(have_))
+    log("coords:", len(titles), "files to look up")
+    for i in range(0, len(titles), 50):
+        d = commons(action="query", prop="coordinates", colimit="max", titles="|".join(titles[i:i + 50])) or {}
+        for p in d.get("query", {}).get("pages", []):
+            c = (p.get("coordinates") or [None])[0]
+            have_[p["title"]] = {"lat": round(c["lat"], 4), "lon": round(c["lon"], 4)} if c else None
+        if i % 500 == 0: save("coords.json", have_); log("coords:", i, "/", len(titles))
+    save("coords.json", have_); log("coords: done,", sum(1 for v in have_.values() if v), "with coordinates")
+
+
+PHASES = {"commons": phase_commons, "noaa": phase_noaa, "ia": phase_ia, "field": phase_field, "places": phase_places, "coords": phase_coords}
 
 if __name__ == "__main__":
     for p in sys.argv[1:] or list(PHASES):

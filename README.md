@@ -140,6 +140,10 @@ The realm code (`realms.js`, `realms.css`) and data (`data/realms/<realm>/`) loa
 
 The tree of life (class, order, family, species), drawn as nested circles. Up to 3 recordings per species, a song and a call first where there are both.
 
+A species' panel shows what it looks like and where it lives, beside its sounds:
+- a photo from [iNaturalist](https://www.inaturalist.org/) (only photos under a Creative Commons license or CC0, credited as iNaturalist gives it) and the first lines of its Wikipedia article, both from iNaturalist's open API (`api.inaturalist.org`, added to the page's `connect-src`);
+- a world map from [GBIF](https://www.gbif.org/): every place the species has been recorded or seen, in orange, with a pin where the recording playing was made (each recording keeps its place to a tenth of a degree, about 10 km).
+
 Built 2026-12-06: **15,268 species and 39,688 recordings**: 10,096 birds, 2,574 insects, 1,518 amphibians, 822 mammals, 134 reptiles, 41 ray-finned fish and 83 others (spiders, crabs, snails, squid, sharks, jellyfish). The map is 1.4 MB and its sounds 8 MB in 44 parts, loaded only when Animals is opened, and the parts only as they are needed. Sounds filed on iNaturalist under a plant, fungus or lichen are left out: they record the place, not the thing.
 
 | Source | What | License |
@@ -153,68 +157,64 @@ Fetch: `python scripts/realms/fetch_animals.py` (several hours at one request a 
 
 ### Languages and voices
 
-A world map of the languages that have a recording, placed by Glottolog's coordinates and coloured by family. Every other known language is a faint dot behind them, so the map also shows where nothing has been found yet. Below the map are the sounds of speech (the IPA chart: consonants, vowels and clicks) and a row of voice techniques. Each language has up to 4 recordings: one or two people speaking it, a sentence read aloud, then single words.
+A world map of the spoken languages that have a recording, placed by Glottolog's coordinates and coloured by family, over the land (`data/realms/land.js`, Natural Earth). Every other known language is a faint dot behind them, so the map also shows where nothing has been found yet. Sign languages are left out: this realm is the sound of speech. Below the map is a row of voice techniques. The sounds of speech (the IPA chart: consonants, vowels and clicks) are off the map, under their own **Sounds of speech (IPA)** button, so the dice only picks languages. Each language has up to 4 recordings: one or two people speaking it (Wikitongues, Sounds of Language), a story or conversation from the UCLA archive, a sentence or two read aloud, and single words only for a language with no sentence at all.
 
-Built 2026-12-06: **682 languages in 58 families, 1,366 recordings**:
-- 524 languages with a person speaking or a sentence;
+Built 2026-12-06: **833 languages in 74 families, 1,523 recordings**:
+- 608 languages with a person speaking, a story or a sentence, and 225 with only single words or a word list;
 - 100 IPA sounds;
 - 43 recordings of 9 voice techniques: throat singing, yodelling, kulning, whistled speech, beatboxing, lullabies, ululation, cantu a tenore and speech synthesis.
 
-224 of the 314 languages with a million speakers or more have a recording; the rest are listed in `work/review/languages_missing.md`. The map is 123 KB and its recordings 280 KB in 7 parts, loaded only when the realm is opened.
+234 of the 313 languages with a million speakers or more have a recording; the rest are listed in `work/review/languages_missing.md`. The map is 132 KB and its recordings 355 KB in 8 parts, loaded only when the realm is opened.
 
 | Source | What | License |
 |---|---|---|
 | [Wikitongues](https://wikitongues.org/) | A person speaking their language, from Wikitongues' own list of videos. Most play from Wikimedia Commons. Videos Wikitongues keeps under its own copyright (about a fifth) play in YouTube's player, and only if YouTube allows them to be embedded. | Each video's own license (mostly CC BY-SA 4.0 or BY-NC 4.0); YouTube embeds for the rest |
+| [Sounds of Language](https://www.youtube.com/@soundsoflanguage8453) | A speaker reading a short text in their language, one video each, from the channel's public uploads list (86 videos on 85 languages; phase `sol`). The language comes from the video's title, matched to its ISO 639-3 code by hand in `fetch_languages.py`. | YouTube embeds, in YouTube's own player; nothing is downloaded |
+| [UCLA Phonetics Lab Archive](https://archive.phonetics.ucla.edu/) | Field recordings of over 300 languages (phase `ucla`, from its language index and each language's page): stories and conversations first, a word list only for a language with nothing longer. The site's own audio links return Git LFS pointers, so the files play from the site's GitHub repository (`media.githubusercontent.com`). It is where most Sounds of Language videos come from; the channel's others are from the Rosetta Project (Alan Lomax's recordings on the Internet Archive, which carry no license, so only the channel's videos of them are here) and ELAR (which needs an account to listen). | CC BY-NC 2.0 |
 | [Tatoeba](https://tatoeba.org/) | A sentence read aloud, with its text. Tatoeba has audio in only about 40 languages. | Each recording's own license (BY-NC, BY, BY-NC-ND and others) |
-| [Lingua Libre](https://lingualibre.org/) | Single words read aloud, on Wikimedia Commons. The language comes from Lingua Libre's own category code, never from a title. | CC0, CC BY-SA 4.0 or CC BY 4.0, as each speaker chose |
+| [Lingua Libre](https://lingualibre.org/) | Sentences and phrases (three words or more) read aloud, and single words where a language has nothing longer, on Wikimedia Commons. The language comes from Lingua Libre's own category code, never from a title. | CC0, CC BY-SA 4.0 or CC BY 4.0, as each speaker chose |
 | Wikimedia Commons | Three kinds of recording:<br>- "&lt;Language&gt; pronunciation" words, for big languages the sources above miss;<br>- the IPA chart recordings;<br>- the voice techniques, from their Commons categories.<br><br>Where a file's page names no author, the credit goes to whoever first uploaded it. | Each file's own license |
 | [Glottolog](https://glottolog.org/) 5.4 | Languages, families, ISO codes and coordinates | CC BY 4.0 |
 | Wikidata (through QLever) | Number of speakers and English names, to pick which languages to look up | CC0 |
 
 Fetch: `python scripts/realms/fetch_languages.py`.
-- Phases: glottolog, speakers, wikitongues, lingualibre, tatoeba, ipa, voices, pron. Name some to run only those.
+- Phases: glottolog, speakers, wikitongues, lingualibre, tatoeba, ipa, voices, pron, phrases, sol, ucla. Name some to run only those.
 - Run it again to carry on where it stopped.
 - Commons answers an unidentified client slowly, so a full fetch takes a few hours.
 
 Build: `python scripts/realms/build_languages.py`. Hand drops (off-topic voice clips, videos that can't be embedded) are under `"languages"` in `scripts/realms/hand_picked.json`.
 
-### Earth and space
+### Earth
 
-One realm, two halves on its map: Earth and Space (40 kinds of sound, 179 recordings). Every recording says what kind of sound it is.
+A world map of where the sounds of the Earth were recorded: **848 recordings from 752 places in 91 countries** (821 recorded, 27 converted), built 2026-12-06. Every dot is a place, and each recording says what it is, where and in what conditions, as far as the recording itself says:
+- how strong: light (drizzle, gentle) or heavy (a downpour, a cloudburst, a monsoon);
+- on what: a metal or plastic roof, a tent, an umbrella, a window, leaves, puddles, a gutter, under a bridge;
+- the setting: rainforest, forest, desert, grassland, mountains, coast, a town, a garden, fields, a lake, a cave, an island, a wetland, ice; and the tropics or the Arctic, from where it is;
+- when: the time of day, the month and year, and the season (outside the tropics, by hemisphere);
+- the height above the sea, from 800 m up.
 
-#### Earth
+These come from the recording's own title and notes (in English and the main languages of the map), its place and its date; nothing is guessed. Each phenomenon (rain, hail, waterfalls, rivers, waves, wind, thunder, storms, glaciers, singing ice, volcanoes, geysers, the deep ocean, natural radio...) is a family on the map: **All kinds of sound** lists them; pick one and the rest fade, and its panel lists all its recordings, one country after another. Recordings whose source doesn't say where they were made are under **Place not given**, off the map.
 
-Weather, water, ice, fire and rock, under water and the sky: 23 kinds of sound, 115 recordings (106 recorded, 9 converted). Each phenomenon (rain, thunder, glaciers, singing ice, volcanoes, geysers, whistlers...) holds up to 6 recordings, at most 2 from one recordist, and every one is marked:
-
+Each phenomenon has up to 70 recordings on the map, spread over as many countries as there are, at most 4 from one recordist and 3 in one dot. Every one is marked:
 - **Recorded**: a microphone or hydrophone where it happened.
-- **Converted**: waves the ear can't hear, made audible. Lightning's and the aurora's radio waves (VLF) heard through a receiver, and seismograph records sped up.
+- **Converted**: waves the ear can't hear, made audible: lightning's and the aurora's radio waves (VLF) heard through a receiver, and seismograph records sped up.
 
 Where from:
-- Wikimedia Commons: its sound categories (rain, waterfalls, rivers, thunder), and audio files with the phenomenon in their title.
-- NOAA Fisheries: 6 public-domain clips recorded under water (rain, a thunderstorm, an earthquake, ice calving, singing ice, the quiet ocean).
-- The Internet Archive, field recordings only: radio aporee's sound map, Yellowstone's sound library from the National Park Service, and Stephen McGreevy's natural radio recordings (public domain).
-- **No Freesound**: there is no Freesound key yet, so none of its recordings are here. With one, the empty and thin ones (tornadoes, landslides, wildfires, avalanches, the aurora) could be filled.
+- [radio aporee](https://aporee.org/maps/) (through the Internet Archive): field recordings pinned to the map where they were made, with the place and time. Looked up by each phenomenon's word in many languages (rain, lluvia, chuva, pluie, Regen, deszcz, hujan...).
+- Wikimedia Commons: its sound categories (rain, waterfalls, rivers, thunder) and audio files with the phenomenon in their title; placed where the file's page gives coordinates.
+- NOAA Fisheries: public-domain clips recorded under water (rain, a thunderstorm, an earthquake, ice calving, singing ice, the quiet ocean); NOAA doesn't say where.
+- Yellowstone's sound library from the National Park Service, and Stephen McGreevy's natural radio recordings.
+- **No Freesound**: there is no Freesound key yet, so none of its recordings are here. With one, the empty and thin ones (tornadoes, landslides, wildfires, avalanches, lava) could be filled.
 
 Strict about fakes, in `build_earth.py`:
-- Out: relaxation and sleep tracks, hours-long loops, "white noise", music (and MIDI), speech and readings, news, sound effects and simulations.
-- Out: anything mostly about animals or people, and anything whose title only names the place.
-- Videos stay only when they are in a sound category or say they are about the sound.
-- Lengths from 4 seconds to 20 minutes.
+- Out: relaxation and sleep tracks, hours-long loops, "white noise", music (and MIDI), speech and readings, news, performances, sound effects and simulations.
+- Out: anything mostly about traffic, people or animals, and anything whose phenomenon word is only in the place name.
+- Lengths from 4 seconds to 25 minutes.
 - Hand drops are under `"earth"` in `scripts/realms/hand_picked.json`.
 
-Fetch: `python scripts/realms/fetch_earth.py` (phases: commons, noaa, ia, field; resumable). Build: `python scripts/realms/build_earth.py`, which builds both halves into `data/realms/earth/`. Check: `python scripts/realms/check.py earth`; listening list: `work/review/earth_listen.md`.
+Space (Mars, the planets, sonified stars) was taken out on 2026-12-06; it is in the git history before that.
 
-#### Space
-
-Sound from space, hand-picked from mission pages: 17 bodies and kinds of object, 64 recordings (8 recorded, 10 converted, 46 sonified). Groups: the Solar System, the Milky Way, other galaxies and the wider universe. Each body or kind of object holds its sounds, real sound first:
-
-- **Recorded**: the microphones on Mars (Perseverance's, SuperCam's, and Ingenuity flying).
-- **Converted**: radio, plasma and seismic waves shifted into hearing range. Examples: InSight's marsquake and meteoroid impact, Saturn's radio emissions and lightning, Jupiter's magnetic waves, Earth's chorus, Comet 67P's "song" (ESA).
-- **Sonified**: images and data turned into notes. Hubble's 27 sonifications and Chandra's, and Planck's cosmic microwave background.
-
-Every item has a line saying what it is. Its "More like this" link goes to the page that keeps more: NASA's Sounds of Mars, Hubble's sonifications, or Chandra's "A Universe of Sound".
-
-The list is `scripts/realms/space_picks.json` (body, kind, file, credit and note for each). Built with Earth (`build_space.py` makes the Space half). Not yet included: the Sun, pulsars, Voyager's plasma waves (no direct audio file found by script).
+Fetch: `python scripts/realms/fetch_earth.py` (phases: commons, noaa, ia, field, places, coords; resumable). Build: `python scripts/realms/build_earth.py`; the land under the map: `python scripts/realms/build_land.py`. Check: `python scripts/realms/check.py earth`; listening list: `work/review/earth_listen.md`.
 
 ## Data
 

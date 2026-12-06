@@ -18,8 +18,8 @@ const toast = (m, bad) => window.SpotifyLink ? SpotifyLink.toast(m, bad) : null;
 // ---------- the realms
 const REALMS = {
   animals: { name: "Animals", color: "#3f8f5a", what: "Birds, insects, frogs, mammals and sea life, on the tree of life.", from: "xeno-canto, iNaturalist, GBIF, NOAA, hand-picked Macaulay Library recordings" },
-  languages: { name: "Languages and voices", color: "#7a4fc2", what: "A speaker of every language with a recording, the sounds of the IPA chart, and ways of using the voice.", from: "Glottolog, Lingua Libre, Wikitongues, Wikimedia Commons, Tatoeba, PHOIBLE" },
-  earth: { name: "Earth and space", color: "#2f8f9a", what: "Weather, water, ice, volcanoes and earthquakes, and sound from Mars, the planets and the stars, each marked recorded, converted or sonified.", from: "Wikimedia Commons, NOAA Fisheries, Internet Archive field recordists, NASA (Perseverance, InSight, Cassini, Hubble), Chandra, ESA" },
+  languages: { name: "Languages and voices", color: "#7a4fc2", browse: "All language families", what: "A speaker of every language with a recording, the sounds of the IPA chart, and ways of using the voice.", from: "Glottolog, Lingua Libre, Wikitongues, Sounds of Language, the UCLA Phonetics Lab Archive, Wikimedia Commons, Tatoeba, PHOIBLE" },
+  earth: { name: "Earth", color: "#2f8f9a", lists: true, browse: "All kinds of sound", what: "Rain, thunder, wind, waves, rivers, ice, volcanoes and natural radio, on a world map of where each was recorded, with the conditions it was recorded in.", from: "radio aporee (Internet Archive), Wikimedia Commons, NOAA Fisheries, Yellowstone's sound library, Stephen McGreevy's natural radio" },
   places: { name: "Places and radio", color: "#2f6fb5", what: "Soundscapes from around the world, and live radio from every country.", from: "Radio Aporee, Radio Browser" },
   instruments: { name: "Instruments", color: "#b5862f", what: "Every instrument with a recording, in its Hornbostel–Sachs family.", from: "Wikidata, Wikimedia Commons, University of Iowa Musical Instrument Samples" },
   old: { name: "Old recordings", color: "#8a6a4a", what: "Wax cylinders and 78s from before 1926, on a timeline.", from: "Internet Archive Great 78 Project, Library of Congress National Jukebox, UCSB Cylinder Audio Archive" },
@@ -47,10 +47,11 @@ const loaded = new Map();
 const script = src => loaded.get(src) || loaded.set(src, new Promise((ok, no) => {
   const s = el("script", { src: src + "?v=" + V }); s.onload = () => ok(); s.onerror = () => { s.remove(); loaded.delete(src); no(new Error(src)); }; document.head.append(s);
 })).get(src);
+const DATA_V = "20261206l"; // bump when data/realms changes, so browsers fetch the new files
 const R = {}; // realm key: { nodes, byId, kids, chunks }
 async function realmData(k) {
   if (R[k]) return R[k];
-  try { await script(`data/realms/${k}/nodes.js`); } catch { return R[k] = { nodes: [], byId: new Map(), kids: new Map(), none: true }; }
+  try { await script(`data/realms/${k}/nodes.js?v=${DATA_V}`); } catch { return R[k] = { nodes: [], byId: new Map(), kids: new Map(), none: true }; }
   const d = (window.EN_REALM_DATA || {})[k] || { nodes: [] };
   const nodes = d.nodes.map(([id, name, parent, x, y, color, items, chunk, note, alt, r]) => ({ id, name, parent, x, y, color, items, chunk, note, alt: alt || "", r: r || 0, realm: k, text: fold(name + " " + (alt || "")) }));
   const byId = new Map(nodes.map(n => [n.id, n])), kids = new Map();
@@ -64,7 +65,7 @@ async function itemsOf(node) {
   if (node.list) return node.list;
   if (!node.items || node.chunk < 0) return node.list = [];
   const key = `${node.realm}/${node.chunk}`;
-  try { await script(`data/realms/${node.realm}/items/${node.chunk}.js`); } catch { return []; }
+  try { await script(`data/realms/${node.realm}/items/${node.chunk}.js?v=${DATA_V}`); } catch { return []; }
   const rows = ((window.EN_REALM_ITEMS || {})[key] || {})[node.id] || [];
   return node.list = rows.map((r, i) => item(r, node, i));
 }
@@ -90,6 +91,7 @@ function how(it) {
   if (!a) return null;
   const o = a(rest, it.x); o.kind = kind; o.src = it.credit || o.src || o.audio || o.frame;
   if (kind === "radio" && it.credit) o.site = host(it.credit); // the station's own page; Radio Browser only lists it
+  if (kind === "url" && it.credit) o.site = host(it.credit); // the link goes to the page the file is credited to, not the file
   return o;
 }
 const canPlay = it => playable(it.license) && !!how(it);
@@ -248,8 +250,9 @@ async function playItem(it, from, goingBack) {
     $("rEmbed").replaceChildren(frame); $("rEmbed").hidden = false; document.body.setAttribute("data-rembed", "");
   }
   sync();
-  if (sel && sel !== it.node && !$("rPanel").hidden) { select(it.node); centre(it.node); } // Keep playing moved on to another node: the panel and the map follow it
-  else showNode(it.node, true);
+  const group = (off(it.node) || REALMS[it.node.realm].lists) && it.node.up; // an IPA sound, an Earth recording: its panel may be the list of its group
+  if (sel && sel !== it.node && sel !== group && !$("rPanel").hidden) { select(group || it.node); if (!group) centre(it.node); } // Keep playing moved on to another node: the panel and the map follow it
+  else showNode(sel === group && group ? group : it.node, true);
 }
 let misses = 0;
 function fail(it, why) { failed = true; sync(); toast(`${it.title} can't be played here${why ? " (" + why + ")" : ""}${keep ? ". On to the next." : "."}`, true); if (keep && ++misses < 6) setTimeout(() => { if (cur === it) next(true); }, 800); }
@@ -290,13 +293,13 @@ async function next(auto) { // the next item in the node, then a node not heard 
 async function otherNode() {
   const d = R[cur ? cur.node.realm : realm]; if (!d) return null;
   const at = cur && cur.node, near = n => !at ? 0 : n.parent === at.parent ? 2 : at.up && n.up && n.up.parent === at.up.parent ? 1 : 0; // the same family first, then its order
-  const cand = d.nodes.filter(n => n.items && n !== at).map(n => [near(n) + Math.random(), n]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
+  const cand = d.nodes.filter(n => n.items && n !== at && (!off(n) || (at && off(at)))).map(n => [near(n) + Math.random(), n]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
   for (const n of cand.slice(0, 12)) { const l = await itemsOf(n); const f = l.filter(x => canPlay(x) && !heard.has(x.key)); if (f.length) return f[Math.floor(Math.random() * f.length)]; }
   return null;
 }
 async function surprise() {
   const d = R[realm]; if (!d) return;
-  const cand = d.nodes.filter(n => n.items).sort(() => Math.random() - .5);
+  const cand = d.nodes.filter(n => n.items && !off(n)).sort(() => Math.random() - .5);
   for (const n of cand.slice(0, 12)) { const l = (await itemsOf(n)).filter(canPlay); if (l.length) { select(n); return playItem(l[Math.floor(Math.random() * l.length)], l); } }
   toast("Nothing in this realm plays yet.");
 }
@@ -329,7 +332,7 @@ function sync() {
       el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }),
       el("span", { className: "txt" },
         el("strong", { textContent: it.title, title: it.title }),
-        el("span", { className: "by" }, status ? el("b", { textContent: status + " · " }) : null, creditLine(it), ...(q => q ? [" · ", el("span", { textContent: q.text, title: q.tip })] : [])(quality(it)), " · ", licEl, " · ", el("a", { href: h.src, target: "_blank", rel: "noopener", textContent: (h.ref ? h.ref + " at " : "") + h.site + " ↗" })),
+        el("span", { className: "by" }, status ? el("b", { textContent: status + " · " }) : null, ...[where(it) && el("span", { className: "where", textContent: where(it) }), creditLine(it), (q => q && el("span", { textContent: q.text, title: q.tip }))(quality(it)), licName(it.license) && licEl, el("a", { href: h.src, target: "_blank", rel: "noopener", textContent: (h.ref ? h.ref + " at " : "") + h.site + " ↗" })].filter(x => x && (typeof x !== "object" || x.textContent || x.childNodes.length)).flatMap((x, i) => i ? [" · ", x] : [x])),
         (m => m.length ? el("span", { className: "by morel" }, "More like this at ", ...moreEl(m)) : null)(moreLinks(it))));
   }
   $("rFav").disabled = !it; $("rFav").setAttribute("aria-pressed", !!it && isFav(it));
@@ -339,7 +342,7 @@ function sync() {
   if (it && on) { rb.dataset.playing = ""; rb.title = `Playing: ${it.title} (${REALMS[it.node.realm].name})`; } else { delete rb.dataset.playing; rb.title = "Which kind of sound"; }
   time(); markRows();
 }
-function markRows() { document.querySelectorAll("#rPanel .ritem").forEach(b => { const o = b._it === cur && !isPaused(); b.classList.toggle("on", b._it === cur); const u = b.querySelector(".pl use"); if (u) u.setAttribute("href", o ? "#i-pause" : canPlay(b._it) ? "#i-play" : "#i-out"); }); }
+function markRows() { pinNow(); document.querySelectorAll("#rPanel .ritem").forEach(b => { const o = b._it === cur && !isPaused(); b.classList.toggle("on", b._it === cur); const u = b.querySelector(".pl use"); if (u) u.setAttribute("href", o ? "#i-pause" : canPlay(b._it) ? "#i-play" : "#i-out"); }); }
 function setKeep(v) { keep = v; store.set("en-rkeep", v); $("rKeep").setAttribute("aria-pressed", v); $("rKeep").title = v ? "Keep playing is on: more will follow (R)" : "Keep playing is off: stops after this one (R)"; }
 
 // ---------- favorites: nodes and items from any realm, kept in this browser only
@@ -379,7 +382,7 @@ const toScreen = n => [(n.x - cam.x) * cam.k + W / 2, (n.y - cam.y) * cam.k + H 
 function resize() { const r = devicePixelRatio || 1; W = innerWidth; H = innerHeight; cv.width = W * r; cv.height = H * r; cv.style.width = W + "px"; cv.style.height = H + "px"; cx.setTransform(r, 0, 0, r, 0, 0); draw(); }
 function fit() {
   const d = R[realm]; if (!d || !d.nodes.length) return;
-  const top0 = d.pack && d.nodes[0], xs = top0 ? [top0.x - top0.r, top0.x + top0.r] : d.nodes.map(n => n.x), ys = top0 ? [top0.y - top0.r, top0.y + top0.r] : d.nodes.map(n => n.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const on = d.geo ? d.nodes.filter(n => n.items && !off(n)) : d.nodes, top0 = d.pack && d.nodes[0], xs = top0 ? [top0.x - top0.r, top0.x + top0.r] : on.map(n => n.x), ys = top0 ? [top0.y - top0.r, top0.y + top0.r] : on.map(n => n.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const top = 110, bottom = (document.getElementById("rDock").offsetHeight || 90) + 70, room = Math.max(120, H - top - bottom); // clear of the bar at the top and the player
   cam.k = Math.min(4, Math.min((W - (d.pack || d.geo ? 40 : 180)) / Math.max(1, x1 - x0), room / Math.max(1, y1 - y0)));
   cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2 + (bottom - top) / 2 / cam.k;
@@ -387,6 +390,7 @@ function fit() {
 }
 function centre(n) {
   const d = R[n.realm];
+  if (off(n)) return;
   if (d && d.geo && n.items) cam.k = Math.max(cam.k, Math.min(W, H) / 160); // a language is shown with its neighbours round it
   if (d && d.pack) { const g = n.items && n.up ? n.up : n, room = Math.min(W, H - 200) * .42; cam.k = Math.min(400, Math.max(cam.k, room / Math.max(g.r, d.pack.leaf * 4))); } // a species is shown with its family round it
   cam.x = n.x; cam.y = n.y; draw();
@@ -455,15 +459,19 @@ function nodeAtPack(d, x, y) { // the species under the pointer, else the smalle
 // a map: the realm's places as dots (every other known place a faint dot behind them), groups that aren't places as
 // headings over their own dots, labels where they fit, the most spoken first. A dot's r is its label weight (a place's
 // is 1 or more); r .5 marks a symbol drawn in its dot (the IPA chart), r .7 a dot that always has its label.
+const off = n => n.r < 0; // a node kept off the map (the IPA chart): reached from its button under the search, not drawn, not picked at random
+let land = null; // the land under a world map (data/realms/land.js), drawn faintly so the dots have a world round them
 const geoDot = n => n.r === .5 ? Math.max(7, 6 * cam.k) : n.r === .7 ? Math.max(4, 3.5 * cam.k) : Math.max(2.4, 1.9 * cam.k);
 function drawGeo(d, c) {
   const k = cam.k, bg = d.geo.bg || [], playingNode = cur && !isPaused() ? cur.node : null;
   const fam = sel && (sel.items ? sel.up : sel.depth === 1 ? sel : null); // a family picked: the rest fades
+  if (land) { cx.save(); cx.translate(W / 2 - cam.x * k, H / 2 - cam.y * k); cx.scale(k * d.geo.w / land.w, k * d.geo.h / land.h); cx.fillStyle = c.ink; cx.globalAlpha = .075; cx.fill(land.path); cx.globalAlpha = .22; cx.strokeStyle = c.ink2; cx.lineWidth = 1 / k; cx.stroke(land.path); cx.restore(); cx.globalAlpha = 1; }
   cx.fillStyle = c.ink2; cx.globalAlpha = .28; const s = Math.max(1, 1.1 * k);
   for (let i = 0; i < bg.length; i += 2) { const a = (bg[i] - cam.x) * k + W / 2, b = (bg[i + 1] - cam.y) * k + H / 2; if (a > -2 && b > -2 && a < W + 2 && b < H + 2) cx.fillRect(a - s / 2, b - s / 2, s, s); }
   cx.globalAlpha = 1;
   const labels = [];
   for (const n of d.nodes) {
+    if (off(n)) continue;
     const [a, b] = toScreen(n);
     if (!n.items) { if (n.depth && !n.alt && onScreen(a, b, 200)) labels.push([n, a, b - (n.depth === 1 ? 18 : 10), 1e7 / n.depth]); continue; } // headings for groups that aren't families
     const r = geoDot(n); if (!onScreen(a, b, r + 2)) continue;
@@ -486,7 +494,7 @@ function drawGeo(d, c) {
     cx.lineWidth = 3; cx.strokeStyle = c.base; cx.strokeText(n.name, a, b, 220); cx.fillStyle = head && n.depth === 1 && n.alt ? n.color : c.ink; cx.fillText(n.name, a, b, 220);
   }
 }
-function nodeAtGeo(d, x, y) { let best = null, bd = 1e18; for (const n of d.nodes) { if (!n.items) continue; const [a, b] = toScreen(n), r = geoDot(n) + 5, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
+function nodeAtGeo(d, x, y) { let best = null, bd = 1e18; for (const n of d.nodes) { if (!n.items || off(n)) continue; const [a, b] = toScreen(n), r = geoDot(n) + 5, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
 function nodeAt(x, y) { const d = R[realm]; if (!d) return null; if (d.pack) return nodeAtPack(d, x, y); if (d.geo) return nodeAtGeo(d, x, y); let best = null, bd = 1e9; for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n) + 6, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
 function bindMap() {
   let drag = null, moved = false;
@@ -518,32 +526,77 @@ async function showNode(n, quiet) {
   const close = el("button", { className: "btn icon bare close", ariaLabel: "Close" }, ic("x")); close.onclick = () => select(null);
   const star = el("button", { className: "btn icon bare fav", ariaLabel: "Keep in favorites", title: "Keep in favorites" }, ic("star")); star.setAttribute("aria-pressed", isFavN(n)); star.onclick = () => toggleFavN(n);
   const crumbs = el("p", { className: "trail" }, ...trail.flatMap((q, i) => { const b = el("button", { className: "link", textContent: q.name }); b.onclick = () => { select(q); centre(q); }; return i ? [" › ", b] : [b]; }));
-  const face = el("div", { className: "face" }, crumbs, el("h2", { textContent: n.name }), n.alt ? el("p", { className: "alt", textContent: n.alt }) : null, el("p", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` + (n.items && n.items !== n.total ? `, ${n.items.toLocaleString("en")} here` : "") : "" }), star, close);
+  const face = el("div", { className: "face" }, crumbs, el("h2", { textContent: n.name }), n.alt && !/^(family|isolates)$/.test(n.alt) ? el("p", { className: "alt", textContent: n.alt }) : null, el("p", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` + (n.items && n.items !== n.total ? `, ${n.items.toLocaleString("en")} here` : "") : "" }), star, close);
   const body = el("div", { className: "in" });
-  const kids = (d.kids.get(n.id) || []).slice().sort((a, b) => b.total - a.total);
-  if (kids.length) body.append(el("h3", { textContent: "In it" }), el("div", { className: "kids" }, ...kids.map(k => { const b = el("button", { className: "chip" }, el("i", { style: "background:" + k.color }), k.name, el("b", { textContent: k.total ? k.total.toLocaleString("en") : "–" })); b.onclick = () => { select(k); centre(k); }; return b; })));
+  const kids = (d.kids.get(n.id) || []).slice().sort((a, b) => b.total - a.total), flat = kids.length && kids.every(k => k.items && (off(k) || REALMS[n.realm].lists));
+  if (kids.length && !flat) body.append(el("h3", { textContent: "In it" }), el("div", { className: "kids" }, ...kids.map(k => { const b = el("button", { className: "chip" }, el("i", { style: "background:" + k.color }), k.name, el("b", { textContent: k.total ? k.total.toLocaleString("en") : "–" })); b.onclick = () => { select(k); centre(k); }; return b; })));
   p.replaceChildren(face, body);
+  if (n.realm === "animals" && n.id[0] === "s") body.append(about(n));
+  if (flat) { const ls = await Promise.all((d.kids.get(n.id) || []).map(itemsOf)); /* in the build's order: one country after another */ if (panelFor !== n) return; const l = ls.flat(); if (n.note) body.append(el("p", { className: "quiet", textContent: n.note })); body.append(el("h3", { textContent: "Listen" }), ...l.map(it => row(it, l))); return markRows(); }
   if (!n.items) { if (!kids.length || n.note) body.append(el("p", { className: "quiet", textContent: n.note || "Nothing to play here yet." })); return; }
   const wait = el("p", { className: "quiet", textContent: "Loading…" }); body.append(wait);
   const l = await itemsOf(n); if (panelFor !== n) return;
   wait.remove();
   const more = [...new Map(l.flatMap(moreLinks).map(m => [m.url, m])).values()];
   if (more.length) body.append(el("p", { className: "morelinks" }, "More like this at ", ...moreEl(more)));
-  body.append(el("h3", { textContent: "Listen" }), ...l.map(it => {
-    const ok = canPlay(it);
-    const b = el("button", { className: "ritem", title: ok ? "Play" : "Its license doesn't allow playing it here: opens it at the source" },
-      el("span", { className: "pl" }, ic(ok ? "play" : "out")),
-      el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.x.fetched ? "Just fetched" : "", quality(it) && quality(it).text, it.by, where(it), licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") }), it.x.note ? el("small", { className: "note", textContent: it.x.note }) : null),
-      el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }));
-    b._it = it; b.onclick = () => { if (cur === it) toggle(); else playItem(it, l); };
-    const s = el("button", { className: "btn icon bare star", ariaLabel: "Keep in favorites" }, ic("star")); s.setAttribute("aria-pressed", isFav(it)); s.onclick = () => { toggleFav(it); s.setAttribute("aria-pressed", isFav(it)); };
-    return el("div", { className: "rrow" }, b, s);
-  }));
+  body.append(el("h3", { textContent: "Listen" }), ...l.map(it => row(it, l)));
   const fm = fetcherFor(n);
   if (fm && !(n.fetchState && n.fetchState.done)) { const b = el("button", { className: "btn fetchmore", textContent: "Fetch more sounds", title: `Fetch a few more from ${fm.site}, without leaving` }); b.onclick = () => fetchMore(n, b); body.append(b); }
   if (l.some(x => !canPlay(x))) body.append(el("p", { className: "note", textContent: "Rows marked with an arrow can't be played here, because of their license or their source. They open where they came from." }));
   if (l.some(x => x.x.why)) for (const x of l.filter(x => x.x.why)) body.append(el("p", { className: "note", textContent: `${x.title}: ${x.x.why}` }));
   markRows();
+}
+function row(it, l) {
+    const ok = canPlay(it);
+    const b = el("button", { className: "ritem", title: ok ? "Play" : "Its license doesn't allow playing it here: opens it at the source" },
+      el("span", { className: "pl" }, ic(ok ? "play" : "out")),
+      el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.x.fetched ? "Just fetched" : "", quality(it) && quality(it).text, ...(REALMS[it.node.realm].lists ? [where(it), it.by] : [it.by, where(it)]), licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") }), it.x.note ? el("small", { className: "note", textContent: it.x.note }) : null),
+      el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }));
+    b._it = it; b.onclick = () => { if (cur === it) toggle(); else playItem(it, l); };
+    const s = el("button", { className: "btn icon bare star", ariaLabel: "Keep in favorites" }, ic("star")); s.setAttribute("aria-pressed", isFav(it)); s.onclick = () => { toggleFav(it); s.setAttribute("aria-pressed", isFav(it)); };
+    return el("div", { className: "rrow" }, b, s);
+}
+
+// ---------- an animal: what it looks like and where in the world it lives, beside its sounds. The photo and the short
+// description are iNaturalist's (only photos with a Creative Commons license or CC0, credited as iNaturalist asks); the map
+// is GBIF's: every place the species has been recorded, with a pin where the sound playing was made.
+const ABOUT = new Map();
+async function aboutData(n) {
+  const sci = n.alt || n.name;
+  const s = await getJSON("https://api.inaturalist.org/v1/taxa?" + new URLSearchParams({ q: sci, rank: "species,subspecies", per_page: "5" }));
+  const t = (s.results || []).find(r => fold(r.name) === fold(sci)) || (s.results || [])[0];
+  if (!t) return {};
+  const full = ((await getJSON("https://api.inaturalist.org/v1/taxa/" + t.id)).results || [])[0] || t;
+  const photos = [full.default_photo, ...(full.taxon_photos || []).map(x => x.photo)].filter(p => p && p.license_code && p.medium_url);
+  const ph = photos[0];
+  return { id: t.id, photo: ph ? { url: ph.medium_url, by: ph.attribution, lic: ph.license_code } : null, text: plain(full.wikipedia_summary).replace(/\s*\(\s*\)/g, ""), wiki: full.wikipedia_url || "" };
+}
+function about(n) {
+  const box = el("div", { className: "about" }), key = n.id.slice(1);
+  const map = el("div", { className: "rmini", title: "Where it has been recorded: GBIF's map of its occurrences" },
+    ...[0, 1].map(i => el("img", { src: `https://tile.gbif.org/4326/omt/0/${i}/0@1x.png?style=gbif-middle`, alt: "", loading: "lazy" })),
+    ...[0, 1].map(i => el("img", { src: `https://api.gbif.org/v2/map/occurrence/density/0/${i}/0@1x.png?srs=EPSG:4326&taxonKey=${enc(key)}&style=orange.marker&bin=hex&hexPerTile=60`, alt: "", loading: "lazy", className: "dens" })),
+    el("span", { className: "pin", hidden: true }));
+  const where_ = el("p", { className: "mapcap" });
+  box.append(el("h3", { textContent: "Where in the world" }), map, where_);
+  const fill = a => {
+    if (panelFor !== n || !a) return;
+    const parts = [];
+    if (a.photo) parts.push(el("figure", { className: "photo" }, el("img", { src: a.photo.url, alt: n.name, loading: "lazy" }), el("figcaption", {}, a.photo.by + " · ", el("a", { href: `https://www.inaturalist.org/taxa/${a.id}`, target: "_blank", rel: "noopener", textContent: "iNaturalist ↗" }))));
+    if (a.text) parts.push(el("p", { className: "summary" }, a.text.length > 280 ? a.text.slice(0, 280).replace(/\s+\S*$/, "") + "… " : a.text + " ", a.wiki ? el("a", { href: a.wiki, target: "_blank", rel: "noopener", textContent: "Wikipedia ↗" }) : null));
+    box.prepend(...parts);
+  };
+  if (ABOUT.has(n.id)) ABOUT.get(n.id).then(fill);
+  else { const pr = aboutData(n).catch(() => null); ABOUT.set(n.id, pr); pr.then(fill); }
+  requestAnimationFrame(pinNow);
+  return box;
+}
+function pinNow() { // the pin on an animal's map: where the recording playing was made
+  const m = document.querySelector("#rPanel .rmini"); if (!m) return;
+  const pin = m.querySelector(".pin"), cap = document.querySelector("#rPanel .mapcap"), it = cur && cur.node === panelFor ? cur : null, ll = it && it.x.ll;
+  pin.hidden = !ll;
+  if (ll) { pin.style.left = (ll[1] + 180) / 360 * 100 + "%"; pin.style.top = (90 - ll[0]) / 180 * 100 + "%"; }
+  cap.textContent = (it ? (where(it) ? `This recording: ${where(it)}${ll ? ` (${Math.abs(ll[0]).toFixed(1)}° ${ll[0] < 0 ? "S" : "N"}, ${Math.abs(ll[1]).toFixed(1)}° ${ll[1] < 0 ? "W" : "E"})` : ""}, the pin. ` : "") : "") + "Orange: everywhere it has been recorded or seen (GBIF).";
 }
 
 // ---------- search: the nodes of this realm, with a realm badge on each
@@ -561,7 +614,7 @@ function build() {
   if (built) return; built = true;
   cv = el("canvas", { id: "rMap", tabIndex: 0, ariaLabel: "Map of the realm" }); cx = cv.getContext("2d");
   document.body.append(
-    el("main", { id: "rStage" }, cv, el("div", { id: "rTip", hidden: true }), el("div", { id: "rEmpty", hidden: true })),
+    el("main", { id: "rStage" }, cv, el("div", { id: "rTip", hidden: true }), el("div", { id: "rEmpty", hidden: true }), el("nav", { id: "rOff", hidden: true, ariaLabel: "Not on the map" })),
     el("aside", { id: "rPanel", className: "panel", hidden: true, ariaLabel: "Selected node" }),
     el("section", { id: "rDock", ariaLabel: "Player" },
       el("div", { id: "rEmbed", hidden: true }),
@@ -621,6 +674,10 @@ async function open(k, p) {
   resize(); sync();
   const d = await realmData(k); if (realm !== k) return;
   if (!d.nodes.length) { emptyCard(k); draw(); saveHash(); return; }
+  if (d.geo && !land) script("data/realms/land.js?v=20261206a").then(() => { const L = window.EN_REALM_LAND; if (L) { land = { path: new Path2D(L.d), w: L.w, h: L.h }; draw(); } }).catch(() => {});
+  const offs = d.nodes.filter(n => off(n) && !n.items && n.depth === 1), root = d.nodes[0];
+  $("rOff").replaceChildren(...(d.geo ? [root, ...offs] : []).map(n => { const b = el("button", { className: "chip", textContent: n === root ? (REALMS[k].browse || "Everything here") : n.name }); b.onclick = () => panelFor === n ? select(null) : select(n); return b; }));
+  $("rOff").hidden = !d.geo;
   fit();
   const want = p && p.get && p.get("node"), n = want && d.byId.get(want);
   if (n) { select(n); centre(n); } else saveHash();

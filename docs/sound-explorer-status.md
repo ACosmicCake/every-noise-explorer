@@ -2,7 +2,7 @@
 
 Running status for the plan in `docs/sound-explorer-plan.md`. Any later session starts here.
 
-**Last update:** 2026-12-06. Groundwork, Animals and Languages and voices are merged into main. Earth and space (one realm, as the user asked) is built on branch `claude/earth-space` (see "Earth and space, built 2026-12-06" at the end).
+**Last update:** 2026-12-06. Groundwork, Animals, Languages and voices, and Earth are in main. Round 3 (branch `claude/realms-round-3`): animal photos and range maps, Languages without sign languages and with sentences first, the IPA chart off the map, and Earth as a world map of places with Space taken out (see "Round 3, 2026-12-06" at the end).
 
 **How this was measured:** small sample queries and counts only, User-Agent `site-check/1.0`, about 1 request a second (Wikimedia much slower, see below). Counts are as of 2026-12-05.
 
@@ -12,7 +12,7 @@ Running status for the plan in `docs/sound-explorer-plan.md`. Any later session 
 |---|---|
 | 0. Survey | **done** (this file) |
 | 1. Groundwork (realm switcher, player adapters, now-playing card) | **done**, see "Step 1" below |
-| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (682 languages). **Earth and space done** (40 kinds, 179 recordings, branch `claude/earth-space`). Human-made not started |
+| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (659 spoken languages). **Earth done** (848 recordings in 91 countries; Space taken out). Human-made not started |
 | 6. Links between realms | not started |
 | 7. Music gaps | `scripts/fetch_apple.py` and `scripts/fetch_youtube.py` may still be running from the last session; not touched |
 | 8. Audit and publish | not started |
@@ -310,3 +310,18 @@ Decision 4 is settled (BY-NC-ND plays). Step 2 (Animals) can start.
 - Space: 17 bodies and kinds of object, 64 recordings (8 recorded on Mars, 10 converted, 46 sonified), hand-picked in `scripts/realms/space_picks.json`. Not found by script: the Sun, pulsars, Voyager's plasma waves.
 - Filters and hand drops: `build_earth.py` (fakes, music, speech, animals, people, lengths 4 s to 20 min); 19 hand drops under "earth" in `hand_picked.json`.
 - Checks: `python scripts/realms/check.py earth --all`; `work/review/earth_listen.md` (30 random items to listen to).
+
+## Round 3, 2026-12-06
+
+What the user asked for, and what was done:
+- **Animals**: a species' panel shows an iNaturalist photo (CC or CC0 only, credited), a few lines of its Wikipedia article (both through `api.inaturalist.org`), and GBIF's map of where it has been recorded, with a pin where the playing recording was made. Every xeno-canto and iNaturalist item now keeps `ll` (latitude, longitude to 0.1°).
+- **Languages**:
+  - Sign languages are left out (Glottolog's sign language family, and names with "Sign Language").
+  - The IPA chart is off the map (label weight -1): reached from its **Sounds of speech (IPA)** button, not drawn, never picked by the dice.
+  - The land is drawn under the map (`data/realms/land.js`, Natural Earth 1:110m, `build_land.py`), so the map can be seen against the dark background.
+  - Sentences first: a language with a person speaking or a sentence gets no single words. New phase `phrases` fetches Lingua Libre's phrases and sentences (three words or more) for every language code.
+  - The Sounds of Language YouTube channel (@soundsoflanguage8453): its 86 videos, each a speaker reading a short text, on 85 languages (Serbian and Croatian are one Glottolog language). Phase `sol` reads the channel's public uploads page (no key); the title's language is matched to ISO 639-3 by hand. They play as YouTube embeds, counted as speech, right after Wikitongues.
+  - The UCLA Phonetics Lab Archive (CC BY-NC 2.0), where most of those videos come from: phase `ucla` reads its 310 language pages. Stories and conversations count as speech; a word list only where a language has nothing longer. Its own MP3 links are Git LFS pointers (131 bytes), so the audio plays from `media.githubusercontent.com/media/ucla-humanities/uclaphoneticsarchive.github.io/main/...`. The channel's other sources: the Rosetta Project's Lomax recordings on the Internet Archive (no license given, left out) and ELAR (account needed, left out).
+- Realm data files now carry a version (`DATA_V` in `realms.js`), so a rebuilt realm isn't served stale from the browser's cache.
+- **Earth**: Space is taken out (`build_space.py`, `space_picks.json` and `realm_pack.py` removed). Earth is a world map where every dot is a place. Each recording says where it was made, and its conditions from its own words, place and date (how strong, on what, the setting, the tropics or Arctic, time of day, month and season, height). New phases `places` (radio aporee, each phenomenon in many languages, with coverage coordinates; up to 90 per phenomenon looked up, spread over countries) and `coords` (Commons files' coordinates).
+- Earth numbers: 752 places in 91 countries, 848 recordings (821 recorded, 27 converted). Rain in 49 countries, wind in 42, waves in 41. Still empty or thin (no Freesound): tornadoes, landslides, wildfires, aurora on the map, lava, earthquakes, icebergs.
