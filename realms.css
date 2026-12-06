@@ -2,7 +2,7 @@
    music map, its filters, panel and player, and shows the realm's own, built from the same parts. */
 body[data-realm] { --accent: var(--realm); }
 body[data-realm] :is(#stage, #strip, #filters, #rail, #detail, #dock, #modeWrap, #toggleFilters, #topbar > .search:not(#rSearch), #topbar > .seg) { display: none !important; }
-body:not([data-realm]) :is(#rStage, #rPanel, #rDock, #rSearch, #rFavs) { display: none !important; }
+body:not([data-realm]) :is(#rStage, #rPanel, #rFilters, #rDock, #rSearch, #rFavs) { display: none !important; }
 
 #rStage { position: fixed; inset: 0; }
 #rMap { display: block; touch-action: none; }
@@ -11,7 +11,7 @@ body:not([data-realm]) :is(#rStage, #rPanel, #rDock, #rSearch, #rFavs) { display
 #rTip strong { display: block; font-size: 15px; font-weight: 600; }
 #rTip em { display: block; opacity: .8; }
 #rHits em { color: var(--ink2); font-size: 13px; }
-#rPanel .face .alt { font-style: italic; margin: -6px 0 8px; opacity: .85; }
+:is(#rPanel, #rFilters) .face .alt { font-style: italic; margin: -6px 0 8px; opacity: .85; }
 #rEmpty { position: fixed; inset: 0; display: grid; place-items: center; padding: 120px var(--gap) calc(var(--dock) + 40px); pointer-events: none; }
 #rEmpty .card { max-width: 460px; padding: 24px 28px; pointer-events: auto; }
 #rEmpty h2 { font-size: 30px; font-weight: 700; font-stretch: 80%; margin-bottom: 8px; }
@@ -27,20 +27,23 @@ body:not([data-realm]) :is(#rStage, #rPanel, #rDock, #rSearch, #rFavs) { display
 
 #rPanel { position: fixed; z-index: 6; right: var(--gap); top: calc(44px + var(--gap) * 2); bottom: calc(var(--dock) + var(--gap) * 2); width: 380px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
 body[data-realm] #rPanel { bottom: calc(var(--rdock, var(--dock)) + var(--gap) * 2); }
-#rPanel .face { position: relative; background: var(--accent); color: var(--on); padding: 18px 20px 20px; }
-#rPanel .face h2 { font-size: clamp(26px, 2.4vw, 36px); font-weight: 700; font-stretch: 78%; line-height: 1.05; overflow-wrap: anywhere; margin: 8px 96px 10px 0; }
-#rPanel .face p { font-size: 13px; padding-right: 96px; }
-#rPanel .face .trail .link { color: inherit; text-decoration-color: currentColor; padding: 0; }
-#rPanel .face .close { position: absolute; right: 8px; top: 8px; color: inherit; }
-#rPanel .face .fav { position: absolute; right: 52px; top: 8px; color: inherit; }
-#rPanel .face .fav[aria-pressed=true] .ic, .rrow .star[aria-pressed=true] .ic, #rFav[aria-pressed=true] .ic { fill: currentColor; }
-#rPanel .in { padding: 14px 16px 22px; }
-#rPanel h3 { margin: 14px 4px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink2); }
-#rPanel .kids { display: flex; flex-wrap: wrap; gap: 6px; }
-#rPanel .chip { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 17px; background: var(--panel); font-size: 14px; }
-#rPanel .chip i { width: 10px; height: 10px; border-radius: 50%; }
-#rPanel .chip b { color: var(--ink2); font-weight: 400; font-size: 12px; }
-#rPanel .chip:hover { background: var(--wash); }
+/* the filters: on the left, under the buttons over the map, beside whatever is open on the right */
+#rFilters { position: fixed; z-index: 6; left: var(--gap); top: calc(44px + 34px + var(--gap) * 3); bottom: calc(var(--rdock, var(--dock)) + var(--gap) * 2); width: 340px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+#rFilters[hidden] { display: none; }
+:is(#rPanel, #rFilters) .face { position: relative; background: var(--accent); color: var(--on); padding: 18px 20px 20px; }
+:is(#rPanel, #rFilters) .face h2 { font-size: clamp(26px, 2.4vw, 36px); font-weight: 700; font-stretch: 78%; line-height: 1.05; overflow-wrap: anywhere; margin: 8px 96px 10px 0; }
+:is(#rPanel, #rFilters) .face p { font-size: 13px; padding-right: 96px; }
+:is(#rPanel, #rFilters) .face .trail .link { color: inherit; text-decoration-color: currentColor; padding: 0; }
+:is(#rPanel, #rFilters) .face .close { position: absolute; right: 8px; top: 8px; color: inherit; }
+:is(#rPanel, #rFilters) .face .fav { position: absolute; right: 52px; top: 8px; color: inherit; }
+:is(#rPanel, #rFilters) .face .fav[aria-pressed=true] .ic, .rrow .star[aria-pressed=true] .ic, #rFav[aria-pressed=true] .ic { fill: currentColor; }
+:is(#rPanel, #rFilters) .in { padding: 14px 16px 22px; }
+:is(#rPanel, #rFilters) h3 { margin: 14px 4px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink2); }
+:is(#rPanel, #rFilters) .kids { display: flex; flex-wrap: wrap; gap: 6px; }
+:is(#rPanel, #rFilters) .chip { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 17px; background: var(--panel); font-size: 14px; }
+:is(#rPanel, #rFilters) .chip i { width: 10px; height: 10px; border-radius: 50%; }
+:is(#rPanel, #rFilters) .chip b { color: var(--ink2); font-weight: 400; font-size: 12px; }
+:is(#rPanel, #rFilters) .chip:hover { background: var(--wash); }
 .rrow { display: flex; align-items: center; gap: 2px; }
 .ritem { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 8px; border: 0; border-radius: 14px; background: none; text-align: left; }
 .ritem:hover { background: var(--wash); }
@@ -55,7 +58,7 @@ body[data-realm] #rPanel { bottom: calc(var(--rdock, var(--dock)) + var(--gap) *
 .rrow .star { width: 36px; height: 36px; color: var(--ink2); }
 .kind { flex: none; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 700; letter-spacing: .02em; border: 1px solid currentColor; }
 .k-recorded { color: #2f8a4c; } .k-converted { color: #b56a12; } .k-sonified { color: #7a4fc2; } .k-recreated { color: #b03a5b; } .k-live { color: #d0453a; }
-#rPanel .note { margin-top: 12px; }
+:is(#rPanel, #rFilters) .note { margin-top: 12px; }
 
 #rDock { position: fixed; z-index: 7; left: var(--gap); right: var(--gap); bottom: var(--gap); min-height: var(--dock); display: grid; grid-template: "embed embed embed embed" auto "now ctl wave side" var(--dock) / minmax(220px, 1.4fr) auto minmax(140px, 1fr) auto; column-gap: 20px; align-items: center; padding: 0 20px 0 16px; border-radius: 26px; border: 1px solid var(--line); background: var(--panel); }
 #rEmbed { grid-area: embed; margin: 12px -4px 0 0; max-width: 720px; }
@@ -84,39 +87,39 @@ body:not([data-realm]) #realmBtn[data-playing]::after { content: ""; width: 9px;
 
 @media (max-width: 900px) {
   #rSearch { order: 9; flex: 1 0 100%; max-width: none; margin: 0; }
-  #rPanel { left: var(--gap); right: var(--gap); top: auto; width: auto; max-height: 46dvh; bottom: calc(var(--dock) + var(--gap) * 2); }
+  :is(#rPanel, #rFilters) { left: var(--gap); right: var(--gap); top: auto; width: auto; max-height: 46dvh; bottom: calc(var(--dock) + var(--gap) * 2); }
   #rDock { grid-template: "embed embed embed" auto "now ctl side" var(--dock) / minmax(0, 1fr) auto auto; column-gap: 6px; padding: 0 10px; }
   #rDock .wave, #rDock .vol, #rAny { display: none; }
   #rNow strong { font-size: 16px; }
 }
 @media (max-width: 560px) { #rPrev, #rFav { display: none; } #rNow .kind { display: none; } }
-#rPanel .morelinks { margin: 4px 0 10px; font-size: 13px; }
+:is(#rPanel, #rFilters) .morelinks { margin: 4px 0 10px; font-size: 13px; }
 #rNow a.more, #rPanel a.more { white-space: nowrap; }
-#rPanel .fetchmore { margin: 10px 0 2px; width: 100%; justify-content: center; }
+:is(#rPanel, #rFilters) .fetchmore { margin: 10px 0 2px; width: 100%; justify-content: center; }
 /* the buttons for what isn't on a world map (the IPA chart), and the way into everything in the realm */
 #rOff { position: fixed; z-index: 5; left: var(--gap); top: calc(44px + var(--gap) * 2); display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 420px - var(--gap) * 3); }
 #rOff[hidden] { display: none; }
 #rOff .chip { height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 17px; background: var(--panel); color: var(--ink); font-size: 14px; }
 #rOff .chip:hover { background: var(--wash); }
 /* an animal: its photo, a few lines about it, and the map of where it lives with a pin where the sound was made */
-#rPanel .about { margin: 0 0 6px; }
-#rPanel .about .photo { margin: 2px 0 10px; }
-#rPanel .about .photo img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 14px; background: var(--wash); }
-#rPanel .about figcaption { margin-top: 4px; font-size: 11px; color: var(--ink2); }
-#rPanel .about figcaption a, #rPanel .about .summary a { color: inherit; }
-#rPanel .about .summary { font-size: 13px; line-height: 1.45; margin: 0 0 4px; }
+:is(#rPanel, #rFilters) .about { margin: 0 0 6px; }
+:is(#rPanel, #rFilters) .about .photo { margin: 2px 0 10px; }
+:is(#rPanel, #rFilters) .about .photo img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 14px; background: var(--wash); }
+:is(#rPanel, #rFilters) .about figcaption { margin-top: 4px; font-size: 11px; color: var(--ink2); }
+:is(#rPanel, #rFilters) .about figcaption a, :is(#rPanel, #rFilters) .about .summary a { color: inherit; }
+:is(#rPanel, #rFilters) .about .summary { font-size: 13px; line-height: 1.45; margin: 0 0 4px; }
 .rmini { position: relative; display: grid; grid-template-columns: 1fr 1fr; aspect-ratio: 2 / 1; border-radius: 12px; overflow: hidden; background: #1d2a33; }
 .rmini img { display: block; width: 100%; height: 100%; grid-row: 1; }
 .rmini img:nth-child(2), .rmini img:nth-child(4) { grid-column: 2; }
 .rmini img:nth-child(1), .rmini img:nth-child(3) { grid-column: 1; }
 .rmini .pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); box-shadow: 0 0 0 3px rgba(0,0,0,.35); }
 .rmini .pin[hidden] { display: none; }
-#rPanel .mapcap { margin: 6px 2px 0; font-size: 12px; color: var(--ink2); }
-@media (max-width: 900px) { #rOff { top: auto; bottom: calc(var(--rdock, var(--dock)) + var(--gap) * 2); max-width: none; right: var(--gap); } body[data-rpanel] #rOff { display: none; } }
+:is(#rPanel, #rFilters) .mapcap { margin: 6px 2px 0; font-size: 12px; color: var(--ink2); }
+@media (max-width: 900px) { #rOff { top: auto; bottom: calc(var(--rdock, var(--dock)) + var(--gap) * 2); max-width: none; right: var(--gap); } body:is([data-rpanel], [data-rfilt]) #rOff { display: none; } }
 
 /* filters (Earth): chosen chips take the realm's colour; ones nothing would match are faint */
-#rPanel .filters .chip[aria-pressed=true], #rOff .chip.filt[aria-pressed=true] { background: color-mix(in oklab, var(--realm, var(--accent)) 28%, var(--panel)); border-color: var(--realm, var(--accent)); }
-#rPanel .filters .chip:disabled { opacity: .4; cursor: default; }
-#rPanel .filters .kids { display: flex; flex-wrap: wrap; gap: 6px; }
-#rPanel .filters h3 { margin-top: 16px; }
-#rPanel .fbtns { display: flex; gap: 8px; margin: 4px 0 6px; }
+:is(#rPanel, #rFilters) .filters .chip[aria-pressed=true], #rOff .chip.filt[aria-pressed=true] { background: color-mix(in oklab, var(--realm, var(--accent)) 28%, var(--panel)); border-color: var(--realm, var(--accent)); }
+:is(#rPanel, #rFilters) .filters .chip:disabled { opacity: .4; cursor: default; }
+:is(#rPanel, #rFilters) .filters .kids { display: flex; flex-wrap: wrap; gap: 6px; }
+:is(#rPanel, #rFilters) .filters h3 { margin-top: 16px; }
+:is(#rPanel, #rFilters) .fbtns { display: flex; gap: 8px; margin: 4px 0 6px; }
