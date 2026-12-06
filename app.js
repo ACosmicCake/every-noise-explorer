@@ -662,7 +662,8 @@ let full = false, eng = SP, misses = 0, turn = 0, keep = true; // full: a whole-
 let spShort = false; // Spotify's player here gives only previews (not logged in): go to YouTube first
 try { keep = localStorage.getItem("en-keep") !== "0"; } catch {}
 const isPaused = () => full ? eng.paused() : audio.paused, pos = () => full ? eng.pos() : audio.currentTime, dur = () => (full ? eng.dur() : audio.duration) || 0;
-const pauseAll = () => { audio.pause(); if (full) eng.pause(); for (const E of [SP, YTP]) if (!(full && E === eng) && !E.paused()) E.pause(); }; // everything, in case one was still starting
+let ytHold = false; // paused while a song was still being looked up on YouTube: it arrives paused
+const pauseAll = () => { ytHold = true; audio.pause(); if (full) eng.pause(); for (const E of [SP, YTP]) if (!(full && E === eng) && !E.paused()) E.pause(); }; // everything, in case one was still starting
 const wholeRelease = g => !!g.url && g.via !== "Apple preview", spId = id => /^[0-9A-Za-z]{22}$/.test(id || "");
 function clip(g) {
   full = false; SP.pause(); YTP.stop();
@@ -680,12 +681,12 @@ function playClip(g) {
 function missed(g, id) { // this song can't be heard: say so, and move on if something is meant to follow
   failed = g; syncPlay();
   const t = turn;
-  if (keep && ++misses < 8) setTimeout(() => { if (t === turn && playing === g && g.track_id === id) stay || g.of ? nextBy(true) : nextSong(true); }, 600);
+  if (keep && ++misses < 8) setTimeout(() => { if (t === turn && playing === g && g.track_id === id) fwd.length ? goForward() : stay || g.of ? nextBy(true) : nextSong(true); }, 600);
 }
 function start(g) { // from the top of the genre's current song
   if (window.EN_REALM) EN_REALM.pause(); // one sound at a time: a realm's player stops when music starts
   if (!g.songs) return void loadSongs(g).then(() => { if (playing === g && !(g.played && g.played.size)) { start(g); syncPlay(); } }); // its list first: a checked key artist's song may come before the example
-  const id = g.track_id; turn++; failed = null; peaks.fill(0); g.played = (g.played || new Set()).add(id); loadSongs(g); heardLater(g);
+  const id = g.track_id; turn++; failed = null; ytHold = false; peaks.fill(0); g.played = (g.played || new Set()).add(id); loadSongs(g); heardLater(g);
   if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
   if (wholeRelease(g)) return clip(g); // a free release plays whole as it is
   if (SP.on() && spId(id) && !(spShort && YTP.ready())) return spStart(g);
@@ -711,12 +712,13 @@ function ytStart(g) { // the whole song on YouTube (found ahead, or looked up on
   (g.full ? Promise.resolve(g.full) : YTP.find(g)).then(v => {
     if (t !== turn || playing !== g || g.track_id !== id) return;
     if (!v) return back(""); // nothing on YouTube that fits: the preview
-    return YTP.start(v).catch(e => back(e.message));
+    const s = YTP.start(v); if (ytHold) YTP.pause(); // paused while it was looked up: it loads, but stays quiet
+    return s.catch(e => back(e.message));
   }, e => back(e.message));
 }
 function play(g, goingBack) {
   if (playing === g && !isPaused()) { pauseAll(); return; }
-  wake(); SP.wake(); if (window.EN_REALM) EN_REALM.pause();
+  ytHold = false; wake(); SP.wake(); if (window.EN_REALM) EN_REALM.pause();
   if (playing !== g) {
     if (playing && !goingBack) remember();
     playing = g; misses = 0; start(g);
@@ -981,7 +983,7 @@ function renderAuto() {
     h.replaceChildren(el("span", {}, what + " by itself after ", n), el("span", { className: "switches" }, sw));
   });
 }
-function ended() { if (story && storyNext()) {} else if (keep && stay) nextBy(true); else if (keep && !autoStep()) nextSong(true); }
+function ended() { if (keep && fwd.length) goForward(); else if (story && storyNext()) {} else if (keep && stay) nextBy(true); else if (keep && !autoStep()) nextSong(true); }
 audio.addEventListener("playing", () => { if (full) audio.pause(); else began(); }); // a preview that got going after another player took over
 ["play", "pause", "ended"].forEach(t => audio.addEventListener(t, () => {
   syncPlay(); if (t === "ended" && !full) ended();
@@ -1939,7 +1941,7 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
   document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261205b" }));
-  const lic = el("script", { src: "data/realms/licenses.js?v=20261205a", async: false }), s = el("script", { src: "realms.js?v=20261205b", async: false }); // in this order
+  const lic = el("script", { src: "data/realms/licenses.js?v=20261205a", async: false }), s = el("script", { src: "realms.js?v=20261206a", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
 });
