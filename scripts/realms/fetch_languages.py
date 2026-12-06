@@ -1,7 +1,7 @@
 """Fetch what the Languages and voices realm is built from, into work/realms/languages/. Resumable: every phase skips
 what it already has, so run it again to carry on.
 
-    python scripts/realms/fetch_languages.py [phase ...]    phases: glottolog speakers wikitongues lingualibre tatoeba ipa voices pron
+    python scripts/realms/fetch_languages.py [phase ...]    phases: glottolog speakers wikitongues lingualibre tatoeba ipa voices pron phrases sol ucla
 
 Sources (each sound keeps its own license and credit; nothing is downloaded but the indexes):
   - Glottolog (CC BY 4.0): every language with its family and coordinates; one 2.5 MB file.
@@ -10,6 +10,10 @@ Sources (each sound keeps its own license and credit; nothing is downloaded but 
     it. The video plays from Wikimedia Commons where Wikitongues put it there, otherwise as a YouTube embed.
   - Lingua Libre, on Wikimedia Commons: single words said by speakers of hundreds of languages.
   - Tatoeba: sentences read aloud; the audio license comes from Tatoeba's sentences_with_audio export (6 MB).
+  - Sounds of Language (youtube.com/@soundsoflanguage8453): a speaker of each language reading a short text, from
+    the channel's public uploads list (one page, no key); played in YouTube's own player.
+  - The UCLA Phonetics Lab Archive (CC BY-NC 2.0): field recordings of over 300 languages, stories and word lists,
+    from its language index and each language's page (the MP3s play from the archive itself).
   - Wikimedia Commons "<Language> pronunciation": words for big languages the sources above miss.
   - Wikimedia Commons: the recordings of the IPA chart, and voice techniques (throat singing, yodelling, kulning,
     whistled speech, beatboxing, lullabies, ululation, cantu a tenore, speech synthesis).
@@ -171,6 +175,41 @@ def phase_lingualibre():
         with open(path("ll.jsonl"), "a", encoding="utf-8", newline="") as f: f.write(json.dumps({"cat": cat, "n": len(titles), "rows": rows}, ensure_ascii=False) + "\n")
         if i % 25 == 0: log("lingualibre:", i, "/", len(todo))
     log("lingualibre: done")
+
+
+# ---------- Lingua Libre again, for sentences: speakers there also record phrases and whole sentences, under the same
+# language code. A language should be heard in a sentence, so its words are only a last resort. Up to 1,000 files of each
+# category are listed (titles only, cheap) and the ones of three words or more kept, up to 4, from different speakers.
+def phase_phrases():
+    cats = load("ll_cats.json", {})
+    done = set()
+    if have("ll_phrases.jsonl"): done = {json.loads(l)["cat"] for l in open(path("ll_phrases.jsonl"), encoding="utf-8")}
+    todo = [c for c in sorted(cats) if c not in done]
+    log("phrases:", len(done), "done,", len(todo), "to go")
+    for i, cat in enumerate(todo):
+        titles, cont = [], {}
+        for _ in range(2):
+            d = commons(action="query", list="categorymembers", cmtitle="Category:" + cat, cmtype="file", cmlimit=500, **cont) or {}
+            titles += [m["title"] for m in d.get("query", {}).get("categorymembers", [])]
+            if "continue" not in d: break
+            cont = d["continue"]
+        cands = []
+        for t in titles:
+            m = re.match(r"File:LL-Q\d+ \([^)]*\)-(.+?)-(.+)\.\w+$", t)
+            if not m: continue
+            spk, w = m.group(1), m.group(2).strip()
+            if len(w.split()) >= 3 and len(w) <= 160: cands.append((-min(len(w.split()), 12), t, spk, w))  # longer first: a sentence over a phrase
+        random.Random(cat).shuffle(cands); cands.sort(key=lambda c: c[0])
+        pick, speakers = [], set()
+        for c in cands:
+            if c[2] in speakers and len(cands) > 8: continue
+            pick.append(c); speakers.add(c[2])
+            if len(pick) >= 4: break
+        info = file_info([c[1] for c in pick]) if pick else {}
+        rows = [{"t": c[1], "spk": c[2], "w": c[3], **(info.get(c[1]) or {})} for c in pick if info.get(c[1])]
+        with open(path("ll_phrases.jsonl"), "a", encoding="utf-8", newline="") as f: f.write(json.dumps({"cat": cat, "rows": rows}, ensure_ascii=False) + "\n")
+        if i % 25 == 0: log("phrases:", i, "/", len(todo))
+    log("phrases: done")
 
 
 # ---------- Tatoeba: sentences read aloud, for the bigger languages
@@ -339,8 +378,68 @@ def phase_pron():
     log("pron: done")
 
 
+# Sounds of Language's videos are titled with the language's name as Ethnologue writes it; the ISO 639-3 code, by hand
+SOL_ISO = {"Nisenan": "nsz", "Estonian": "ekk", "Arabic, Egyptian Spoken": "arz", "Chinese, Mandarin (Taichung dialect)": "cmn",
+    "Arabic, Chadian Spoken": "shu", "Xhosa": "xho", "Welsh": "cym", "Uspanteko": "usp", "Urdu": "urd", "Tok Pisin": "tpi", "Telugu": "tel",
+    "Tamil": "tam", "Tamazight, Central Atlas": "tzm", "!Xóõ": "nmn", "Swedish": "swe", "Siona": "snn", "Sindhi": "snd", "Gaelic, Scottish": "gla",
+    "Serbian": "hbs", "Sakapulteko": "quv", "Russian": "rus", "Romanian": "ron", "Ratahan": "rth", "Occitan (Provençal dialect)": "oci",
+    "Piratapuyo": "pir", "Pashto": "pbu", "Norwegian, Bokmål": "nor", "Nivaclé": "cag", "Pidgin, Nigerian": "pcm",
+    "Eastern Maroon Creole (Aukan dialect)": "djk", "Mufian": "aoj", "Mixtec, Yoloxóchitl": "xty", "Mingrelian (Zugdidi-Samurzakano dialect)": "xmf",
+    "Arabic, Mesopotamian Spoken": "acm", "Makasar": "mak", "Mafea": "mkv", "Macedonian": "mkd", "Korean (Seoul dialect)": "kor",
+    "Kiowa Apache": "apk", "Karakalpak": "kaa", "Kannada (Mangalore dialect)": "kan", "Kirike": "okr", "Kagulu": "kki",
+    "Kabardian (Beslenei dialect)": "kbd", "Igbo": "ibo", "Icelandic": "isl", "Hungarian": "hun", "Hindi": "hin", "Hebrew": "heb", "Hausa": "hau",
+    "Hadza": "hts", "Gusilay": "gsl", "Gros Ventre": "ats", "Gikuyu": "kik", "Georgian": "kat", "Ganda": "lug", "Irish (Northern)": "gle",
+    "Ga": "gaa", "French": "fra", "Finnish": "fin", "Efik": "efi", "Dhao": "nfa", "Defaka": "afn", "Dari, Zoroastrian": "gbz", "Dahalo": "dal",
+    "Croatian": "hbs", "Cicipu": "awc", "Chickasaw": "cic", "Chechen": "che", "Chatino, Zenzontepec": "czn", "Cacua": "cbv", "amarakeri": "amr",
+    "Caac": "msq", "Basque": "eus", "Aguaruna": "agr", "Ashéninka Perené": "prq", "Armenian": "hye", "Amharic": "amh", "Amahuaca": "amc",
+    "Algonquin": "alq", "Afar": "aar", "Akan (Asante Twi dialect)": "aka", "Ainu (Saru dialect)": "ain", "Agta, Casiguran Dumagat": "dgc",
+    "Achumawi": "acv", "Abkhaz": "abk"}
+
+
+def phase_sol():  # Sounds of Language: the channel's uploads list, one public page (its first 100 videos), no key
+    page = get("https://www.youtube.com/playlist?list=UUCGrc45uiblHAthlvZlFmSA", as_json=False, headers={"Accept-Language": "en"})
+    m = re.search(r"var ytInitialData = (\{.*?\});</script>", page or "")
+    if not m: log("sol: no video list on the page"); return
+    out = []
+    def walk(o):
+        if isinstance(o, dict):
+            if "lockupViewModel" in o:
+                l = o["lockupViewModel"]; t = l.get("metadata", {}).get("lockupMetadataViewModel", {}).get("title", {}).get("content")
+                if l.get("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO" and t: out.append({"id": l["contentId"], "title": t, "iso": SOL_ISO.get(t, "")})
+            for v in o.values(): walk(v)
+        elif isinstance(o, list):
+            for v in o: walk(v)
+    walk(json.loads(m.group(1)))
+    json.dump(out, open(path("sol_videos.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=0)
+    log("sol:", len(out), "videos;", sum(1 for x in out if x["iso"]), "with a language; unknown:", [x["title"] for x in out if not x["iso"]])
+
+
+UCLA = "https://archive.phonetics.ucla.edu/"
+
+
+def phase_ucla():  # the UCLA Phonetics Lab Archive: its index of languages, then each language's table of recordings
+    out_p = path("ucla.jsonl"); done = {json.loads(l)["page"] for l in open(out_p, encoding="utf-8")} if os.path.exists(out_p) else set()
+    idx = get(UCLA + "Language%20Indices/index_available.htm", as_json=False) or ""
+    langs = re.findall(r'href="\.\./(Language/[^"]+\.html?)"[^>]*>([^<]+)</a>.*?show_language\.asp\?code=(\w+)', idx, re.S)
+    log("ucla:", len(langs), "languages in the index;", len(done), "done before")
+    for i, (page, name, code) in enumerate(langs, 1):
+        if page in done: continue
+        html = get(UCLA + page, as_json=False) or ""
+        rows = []
+        for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S | re.I):
+            mp3 = re.search(r'href="([^"]+\.mp3)"', tr, re.I)
+            if not mp3: continue
+            cells = [re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", c))).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S | re.I)]
+            rows.append({"mp3": urllib.parse.urljoin(UCLA + page, mp3.group(1)), "cells": cells})
+        with open(out_p, "a", encoding="utf-8", newline="") as f:
+            f.write(json.dumps({"page": page, "name": unescape(name).strip(), "iso": code.lower(), "rows": rows}, ensure_ascii=False) + "\n")
+        if i % 25 == 0: log("ucla:", i, "/", len(langs))
+    log("ucla: done")
+
+
 PHASES = {"glottolog": phase_glottolog, "speakers": phase_speakers, "wikitongues": phase_wikitongues, "lingualibre": phase_lingualibre,
-          "tatoeba": phase_tatoeba, "ipa": phase_ipa, "voices": phase_voices, "pron": phase_pron}
+          "tatoeba": phase_tatoeba, "ipa": phase_ipa, "voices": phase_voices, "pron": phase_pron,
+          "phrases": phase_phrases, "sol": phase_sol, "ucla": phase_ucla}
 
 if __name__ == "__main__":
     for p in sys.argv[1:] or list(PHASES):

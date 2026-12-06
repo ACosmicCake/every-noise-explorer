@@ -119,6 +119,8 @@ def main():
         elif en and not species[k]["en"]: species[k]["en"] = en
         return species[k]
 
+    def ll(x):  # where the recording was made, to a tenth of a degree (about 10 km): the pin on the species' map
+        return [round(x["lat"], 1), round(x["lon"], 1)] if isinstance(x.get("lat"), (int, float)) and isinstance(x.get("lon"), (int, float)) else None
     # xeno-canto first: graded, typed, and with the recordist's own English name
     xc_ds = {}  # species key -> the GBIF dataset of its xeno-canto recordings, when only lower-graded ones exist
     xc_en = {}  # species key -> xeno-canto's English name, for the "more like this" link even when none of its recordings is used
@@ -132,7 +134,7 @@ def main():
         s = node_for(pick[0], en[0][0] if en else "")
         for x in pick:
             s["items"].append(["xc:%d" % x["xc"], None, x["by"], x["lic"], "https://xeno-canto.org/%d" % x["xc"], "recorded",
-                               {"f": xc_file(x["f"]), "t": tidy_type(x["type"]), "cc": x["cc"] or None, "q": "EDCBA"[x["g"] - 1] if 1 <= x["g"] <= 5 else None}])  # q: xeno-canto's quality grade
+                               {"f": xc_file(x["f"]), "t": tidy_type(x["type"]), "cc": x["cc"] or None, "q": "EDCBA"[x["g"] - 1] if 1 <= x["g"] <= 5 else None, "ll": ll(x)}])  # q: xeno-canto's quality grade
     # iNaturalist for species xeno-canto has no grade A/B recording of
     for r in jsonl("inat.jsonl"):
         if str(r["k"]) in species and species[str(r["k"])]["items"]: continue
@@ -142,7 +144,7 @@ def main():
         s = node_for(pick[0])
         for x in pick:
             s["items"].append(["inat:%d" % x["sid"], None, x["by"], x["lic"], x["ref"] or "https://www.inaturalist.org/sounds/%d" % x["sid"], "recorded",
-                               {"f": x["f"], "cc": x["cc"] or None}])
+                               {"f": x["f"], "cc": x["cc"] or None, "ll": ll(x)}])
     # NOAA's whales, seals and fish: public domain, some sped up or slowed down
     noaa = json.load(open(os.path.join(RAW, "noaa.json"), encoding="utf-8")) if os.path.exists(os.path.join(RAW, "noaa.json")) else []
     for o in noaa:
