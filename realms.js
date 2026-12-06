@@ -12,7 +12,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const ic = n => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", "ic"); s.setAttribute("aria-hidden", "true"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + n); s.append(u); return s; };
 const store = { get: (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const fold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
-const V = "20261206m"; // the version on every realm data file: bump it whenever data/realms changes, so browsers fetch the new files
+const V = "20261206n"; // the version on every realm data file: bump it whenever data/realms changes, so browsers fetch the new files
 const toast = (m, bad) => window.SpotifyLink ? SpotifyLink.toast(m, bad) : null;
 
 // ---------- the realms
@@ -20,14 +20,14 @@ const REALMS = {
   animals: { name: "Animals", color: "#3f8f5a", what: "Birds, insects, frogs, mammals and sea life, on the tree of life.", from: "xeno-canto, iNaturalist, GBIF, NOAA, hand-picked Macaulay Library recordings" },
   languages: { name: "Languages and voices", color: "#7a4fc2", browse: "All language families", what: "A speaker of every language with a recording, the sounds of the IPA chart, and ways of using the voice.", from: "Glottolog, Lingua Libre, Wikitongues, Sounds of Language, the UCLA Phonetics Lab Archive, Wikimedia Commons, Tatoeba, PHOIBLE" },
   earth: { name: "Earth", color: "#2f8f9a", lists: true, browse: "All kinds of sound", what: "Rain, thunder, wind, waves, rivers, ice, volcanoes and natural radio, on a world map of where each was recorded, with the conditions it was recorded in.", from: "radio aporee (Internet Archive), Wikimedia Commons, NOAA Fisheries, Yellowstone's sound library, Stephen McGreevy's natural radio, Freesound" },
-  places: { name: "Places and radio", color: "#2f6fb5", what: "Soundscapes from around the world, and live radio from every country.", from: "Radio Aporee, Radio Browser" },
+  places: { name: "Radio", color: "#2f6fb5", lists: true, browse: "All kinds of station", what: "Live radio stations from every country, on a world map: news and talk, sport, faith, and every kind of music.", from: "Radio Browser (radio-browser.info), the open list of internet radio stations; each station streams from its own server" },
   instruments: { name: "Instruments", color: "#b5862f", what: "Every instrument with a recording, in its Hornbostel–Sachs family.", from: "Wikidata, Wikimedia Commons, University of Iowa Musical Instrument Samples" },
   old: { name: "Old recordings", color: "#8a6a4a", what: "Wax cylinders and 78s from before 1926, on a timeline.", from: "Internet Archive Great 78 Project, Library of Congress National Jukebox, UCSB Cylinder Audio Archive" },
   human: { name: "Human-made", color: "#6b6b6b", what: "Machines, vehicles, alarms, crowds and technology that is gone.", from: "Wikimedia Commons, Freesound, NASA launch audio" },
   _test: { name: "Player test", color: "#8a7f99", what: "One real item from each kind of source, for testing the player.", from: "xeno-canto, iNaturalist, Wikimedia Commons, Internet Archive, NOAA, YouTube, Macaulay Library, SoundCloud, Radio Browser", hidden: true },
 };
-const KINDS = { recorded: "Recorded", converted: "Converted", sonified: "Sonified", recreated: "Recreated" };
-const KIND_TIP = { recorded: "Recorded with a microphone", converted: "Vibrations or waves shifted into the range people can hear", sonified: "Numbers turned into tones", recreated: "Synthesised or acted out" };
+const KINDS = { recorded: "Recorded", converted: "Converted", sonified: "Sonified", recreated: "Recreated", live: "Live" };
+const KIND_TIP = { recorded: "Recorded with a microphone", converted: "Vibrations or waves shifted into the range people can hear", sonified: "Numbers turned into tones", recreated: "Synthesised or acted out", live: "A live broadcast, streaming from the station now" };
 
 // ---------- licenses (data/realms/licenses.js)
 const LIC = () => window.EN_LICENSES || { play: {}, names: {} };
@@ -464,7 +464,8 @@ const off = n => n.r < 0; // a node kept off the map (the IPA chart): reached fr
 // Within a group any chosen value will do (rain or hail); across groups all must hold (rain, in Africa, at night). A place's
 // tokens are the union of its recordings', so a dot shows when one of its recordings matches, and its list only those.
 const FILTERS = { earth: [["snd", "Kind of sound"], ["cont", "Continent"], ["set", "Setting"], ["how", "How strong"], ["on", "Falling on"],
-  ["time", "Time of day"], ["season", "Season"], ["zone", "Zone"], ["kind", "Recorded or converted"], ["src", "Source"]] };
+  ["time", "Time of day"], ["season", "Season"], ["zone", "Zone"], ["kind", "Recorded or converted"], ["src", "Source"]],
+  places: [["snd", "Kind of station"], ["cont", "Continent"], ["country", "Country"], ["lang", "Language"], ["genre", "Tagged"], ["place", "Where on the map"]] };
 const F_ORDER = { time: ["dawn", "morning", "midday", "afternoon", "evening", "night"], season: ["spring", "summer", "autumn", "winter"], how: ["light", "heavy"] };
 let flt = {}; // group -> Set of chosen values
 const fOn = () => Object.values(flt).some(v => v.size);
@@ -480,7 +481,7 @@ function itemOk(it) {
   for (const [g, v] of Object.entries(flt)) { if (!v.size) continue; if (g === "snd" ? !v.has(sndOf(it.node)) : ![...v].some(x => f.includes(g + ":" + x))) return false; }
   return true;
 }
-const fLabel = (g, v) => g === "src" ? v : g === "kind" ? KINDS[v] || v : g === "time" ? ({ night: "At night", dawn: "At dawn", midday: "Around midday" }[v] || "In the " + v) : g === "zone" ? (v === "tropics" ? "In the tropics" : "In the " + v) : v[0].toUpperCase() + v.slice(1);
+const fLabel = (g, v) => g === "src" || g === "country" ? v : g === "place" ? (v === "own" ? "At the station's own place" : "Placed in its country") : g === "kind" ? KINDS[v] || v : g === "time" ? ({ night: "At night", dawn: "At dawn", midday: "Around midday" }[v] || "In the " + v) : g === "zone" ? (v === "tropics" ? "In the tropics" : "In the " + v) : v[0].toUpperCase() + v.slice(1);
 function fSet(g, v, on) { (flt[g] = flt[g] || new Set())[on ? "add" : "delete"](v); fChanged(); }
 function fClear() { flt = {}; fChanged(); }
 function fChanged() {
@@ -496,7 +497,7 @@ function showFilters() {
   const go = el("button", { className: "btn", textContent: "Play from these" }); go.onclick = () => { misses = 0; surprise(); };
   const clear = el("button", { className: "btn", textContent: "Clear all", disabled: !fOn() }); clear.onclick = fClear;
   const face = el("div", { className: "face" }, el("h2", { textContent: "Filters" }),
-    el("p", { textContent: fOn() ? `${onMap.length.toLocaleString("en")} places on the map match` + (places.length > onMap.length ? `, and ${places.length - onMap.length} lists without a place` : "") : "Pick what to hear: the map, the lists and the dice keep to it." }), close);
+    el("p", { textContent: fOn() ? `${onMap.length.toLocaleString("en")} ${onMap.length === 1 ? "place on the map matches" : "places on the map match"}` + (places.length > onMap.length ? `, and ${places.length - onMap.length} lists without a place` : "") : "Pick what to hear: the map, the lists and the dice keep to it." }), close);
   const body = el("div", { className: "in filters" }, el("div", { className: "fbtns" }, go, clear));
   for (const [g, name] of groups) {
     const count = new Map(); // places that would match with this value, given the other groups' choices

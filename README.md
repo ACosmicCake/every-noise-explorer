@@ -224,6 +224,18 @@ Space (Mars, the planets, sonified stars) was taken out on 2026-12-06; it is in 
 
 Fetch: `python scripts/realms/fetch_earth.py` (phases: commons, noaa, ia, field, places, coords, freesound; resumable). Build: `python scripts/realms/build_earth.py`; the land under the map: `python scripts/realms/build_land.py`. Check: `python scripts/realms/check.py earth`; listening list: `work/review/earth_listen.md`.
 
+### Radio
+
+A world map of live radio stations from every country [Radio Browser](https://www.radio-browser.info/) lists, the open, community-kept list of internet radio: **2,441 stations in 215 countries**, built 2026-12-06. Each dot is a station; it plays live from the station's own server, in the page's player (shown as **Live**, with no seeking and no download).
+
+- **Which stations**: those that answered Radio Browser's last check, stream over https (the page is https, so a plain-http stream would be blocked) and not as HLS; most listened first, more for countries with more stations (3 to 30 each). 1,197 were left out for http, 320 for HLS.
+- **Where**: where Radio Browser places the station; one without a place of its own sits round the middle of its country's other stations (its notes say so). Stations whose country isn't on the map are under **Place not given**.
+- **Kinds of station**, from the station's own tags: sport, news and talk, religious, classical, jazz and blues, rock and metal, electronic and dance, hip hop and R&B, Latin, country and folk, oldies, pop and hits, and "general or untagged" (about 940 stations whose tags only give a place or a language).
+- **Filters** (as on Earth): kind of station, continent, country, language, tags, and whether the dot is the station's own place.
+- Nothing is sent to Radio Browser while listening; its list is read once, by the fetch.
+
+Fetch: `python scripts/realms/fetch_radio.py` (the countries, then up to 80 stations per country). Build: `python scripts/realms/build_radio.py` (into `data/realms/places/`; the realm's key stays `places`).
+
 ## Data
 
 | Field | Where it comes from |
