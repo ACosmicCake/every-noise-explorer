@@ -108,11 +108,12 @@
       <div class="card" id="spBody"></div>
       <div class="card" id="ytBody"></div>
       <h2>Your favorites</h2>
-      <div class="card"><button id="importBtn" class="rowBtn"><span><b>Bring them over from the website</b><small>Paste the text from Copy for the phone app</small></span></button></div>
+      <div class="card" id="syncBody"></div>
+      <div class="card"><button id="importBtn" class="rowBtn"><span><b>Bring them over from the website once</b><small>Paste the text from Copy for the phone app</small></span></button></div>
       <h2>About</h2>
       <div class="card about">
         <p>6,291 genres and their songs from <a href="https://everynoise.com">Every Noise at Once</a> by Glenn McDonald. Genre facts from Wikipedia (CC BY-SA) and Wikidata. More songs from Apple's search and free releases from the Internet Archive.</p>
-        <p>Nothing about you leaves this phone, except the searches the app makes for songs, and what you send to Spotify or YouTube if you link them.</p>
+        <p>Nothing about you leaves this phone, except the searches the app makes for songs, what you send to Spotify or YouTube if you link them, and your favorites, to your own private gist on GitHub, if you turn on sync.</p>
         <p class="quiet" id="ver"></p>
       </div>
     </div>
@@ -151,6 +152,7 @@
 <script src="lib/apple.js"></script>
 <script src="lib/archive.js"></script>
 <script src="lib/yt.js"></script>
+<script src="lib/sync.js"></script>
 <script src="sp.js"></script>
 <script src="app.js"></script>
 </body>

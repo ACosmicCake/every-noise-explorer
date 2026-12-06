@@ -1,0 +1,136 @@
+"use strict";
+/* Sync: favorites kept the same on the website and the phone app, through one private (secret) GitHub gist.
+   Each device holds a GitHub token that may only touch gists (the "gist" scope). The token stays in this browser
+   or app and is sent only to api.github.com. The gist holds one file, every-noise-favorites.json:
+     { v: 1, at: <ms>, genres: [slug], songs: [song], sounds: [realm favorite] }
+     song: { t: title, a: artist, g: genre slug, p: preview url, u: url, i: Spotify id, ...anything else the site keeps }
+   A sync reads the gist, merges it with this device's favorites and writes both back. The merge is three-way, against
+   what the last sync left (kept on this device): a favorite taken out on one device goes on the other too, and one
+   added on either side stays. Both the site (sync.js) and the phone app (lib/sync.js, copied by build_phone.py) use it.
+   The page tells it how to read and write its own favorites with GistSync.setup({ read, write, onchange }). */
+window.GistSync = (() => {
+const API = "https://api.github.com", FILE = "every-noise-favorites.json";
+const K = { tok: "en-sync-token", gist: "en-sync-gist", base: "en-sync-base", last: "en-sync-last", login: "en-sync-login" };
+const get = (k, d = null) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
+const put = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const fold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim();
+const LISTS = {
+  genres: g => String(g),
+  songs: s => s.i ? "s:" + s.i : "n:" + fold(s.a) + "|" + fold(s.t),
+  sounds: f => String(f.k),
+};
+let page = null, busy = false, again = false, error = "", timer = 0;
+
+// ---------- the merge
+function merge(local, remote, base) { // three lists of one kind -> the merged list; base is the keys the last sync left
+  const out = {};
+  for (const [name, key] of Object.entries(LISTS)) {
+    const L = (local[name] || []).filter(x => x != null), R = (remote[name] || []).filter(x => x != null);
+    const lk = new Map(L.map(x => [key(x), x])), rk = new Map(R.map(x => [key(x), x])), had = new Set(base ? base[name] || [] : []);
+    const list = [], seen = new Set();
+    const add = (k, x) => { if (seen.has(k)) return; seen.add(k); list.push(x); };
+    for (const x of R) { const k = key(x); if (!lk.has(k) && !had.has(k)) add(k, x); } // added on the other device since
+    for (const x of L) { const k = key(x); if (rk.has(k)) add(k, typeof x === "object" ? { ...rk.get(k), ...filled(x) } : x); else if (!had.has(k)) add(k, x); } // kept here; a favorite taken out there goes
+    out[name] = list;
+  }
+  return out;
+}
+const filled = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== "" && v != null)); // an empty field here doesn't wipe one the other device has
+const keysOf = doc => Object.fromEntries(Object.entries(LISTS).map(([n, key]) => [n, (doc[n] || []).map(key)]));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// ---------- GitHub
+async function gh(method, path, body, token = get(K.tok)) {
+  const r = await fetch(API + path, {
+    method, cache: "no-store",
+    headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (r.status === 401) throw Object.assign(new Error("GitHub didn't accept the token. It may have expired or been deleted."), { bad: true });
+  if (r.status === 403 || r.status === 404) {
+    const t = await r.text().catch(() => "");
+    if (/rate limit/i.test(t)) throw new Error("GitHub asked to wait a little. It will try again later.");
+    throw Object.assign(new Error(path.startsWith("/gists") ? "The token can't reach gists. Make one with the \"gist\" box ticked." : "GitHub refused."), { bad: r.status === 403, gone: r.status === 404 && path.startsWith("/gists/") });
+  }
+  if (!r.ok) throw new Error("GitHub answered " + r.status + ". It will try again later.");
+  return r.status === 204 ? null : r.json();
+}
+async function findGist(token) { // the gist an earlier device made, else a new secret one
+  for (let n = 1; n <= 10; n++) {
+    const list = await gh("GET", `/gists?per_page=100&page=${n}`, null, token);
+    const hit = list.find(g => g.files && g.files[FILE]);
+    if (hit) return hit.id;
+    if (list.length < 100) break;
+  }
+  const made = await gh("POST", "/gists", { description: "Every Noise favorites, kept in step by the website and the phone app", public: false, files: { [FILE]: { content: JSON.stringify(blank()) } } }, token);
+  return made.id;
+}
+const blank = () => ({ v: 1, at: 0, genres: [], songs: [], sounds: [] });
+async function readGist(id) {
+  const g = await gh("GET", "/gists/" + id), f = g.files && g.files[FILE];
+  if (!f) return blank();
+  let text = f.content;
+  if (f.truncated && f.raw_url) text = await (await fetch(f.raw_url, { cache: "no-store" })).text();
+  try { const d = JSON.parse(text); return d && typeof d === "object" ? { ...blank(), ...d } : blank(); } catch { return blank(); }
+}
+
+// ---------- syncing
+async function sync() {
+  if (!page || !linked()) return;
+  if (busy) { again = true; return; }
+  busy = true; error = ""; tell();
+  try {
+    let id = get(K.gist);
+    if (!id) { id = await findGist(get(K.tok)); put(K.gist, id); }
+    let remote;
+    try { remote = await readGist(id); } catch (e) { if (!e.gone) throw e; put(K.gist, null); put(K.base, null); id = await findGist(get(K.tok)); put(K.gist, id); remote = await readGist(id); }
+    const local = page.read(), merged = merge(local, remote, get(K.base));
+    if (!Object.keys(LISTS).every(n => same(merged[n], remote[n])))
+      await gh("PATCH", "/gists/" + id, { files: { [FILE]: { content: JSON.stringify({ v: 1, at: Date.now(), ...merged }, null, 1) } } });
+    if (!Object.keys(LISTS).every(n => same(merged[n], local[n]))) page.write(merged);
+    put(K.base, keysOf(merged)); put(K.last, Date.now());
+  } catch (e) {
+    error = e.message || "Couldn't reach GitHub. It will try again later.";
+    if (e.bad && /token/.test(error)) error += " Set up sync again with a new one.";
+  } finally {
+    busy = false; tell();
+    if (again) { again = false; sync(); }
+  }
+}
+function changed() { // a favorite was added or taken out here: sync shortly, once the taps have settled
+  if (!linked()) return;
+  clearTimeout(timer); timer = setTimeout(sync, 1500);
+}
+async function link(token) {
+  token = String(token || "").trim();
+  let gist = null;
+  const code = token.match(/^ENSYNC1:([^:\s]+):([0-9a-f]+)$/i); // "Copy for the phone" on a device that already syncs
+  if (code) { token = code[1]; gist = code[2]; }
+  if (!/^[A-Za-z0-9_]{20,255}$/.test(token)) throw new Error("That doesn't look like a GitHub token.");
+  const me = await gh("GET", "/user", null, token);
+  if (!gist) gist = await findGist(token);
+  put(K.tok, token); put(K.gist, gist); put(K.login, me.login || ""); put(K.base, null);
+  await sync();
+  if (error) throw new Error(error);
+}
+function unlink() { for (const k of Object.values(K)) put(k, null); error = ""; tell(); }
+const linked = () => !!get(K.tok);
+const status = () => ({ linked: linked(), login: get(K.login, ""), last: get(K.last, 0), busy, error });
+const phoneCode = () => linked() && get(K.gist) ? `ENSYNC1:${get(K.tok)}:${get(K.gist)}` : "";
+const tokenUrl = "https://github.com/settings/tokens/new?scopes=gist&description=Every%20Noise%20sync";
+function tell() { if (page && page.onchange) try { page.onchange(status()); } catch {} }
+function ago(t) {
+  if (!t) return "not yet";
+  const s = Math.round((Date.now() - t) / 1000);
+  return s < 45 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(t).toLocaleDateString();
+}
+
+function setup(p) { // p: { read() -> { genres, songs, sounds }, write(doc), onchange(status) }
+  page = p;
+  if (linked()) setTimeout(sync, 800);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") sync(); });
+  setInterval(() => { if (document.visibilityState === "visible") sync(); }, 120000);
+}
+
+return { setup, sync, changed, link, unlink, status, phoneCode, tokenUrl, ago, merge, songKey: LISTS.songs };
+})();

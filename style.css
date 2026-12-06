@@ -529,3 +529,9 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
   body[data-yt]:not([data-ytfold]) #detail { max-height: 30dvh; }
 }
 @media (max-width: 340px) { #dBy { display: none; } }
+/* sync with the phone (Your favorites) */
+.sync { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 4px; }
+.sync .where { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.sync ol { padding-left: 20px; margin: 8px 0; font-size: 14px; } .sync li { margin: 4px 0; }
+.sync .row { display: flex; gap: 8px; margin: 10px 0 4px; }
+.sync input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 22px; background: var(--base); color: inherit; font: inherit; }
