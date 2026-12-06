@@ -124,6 +124,27 @@ For other songs, finding the video needs a YouTube Data API key, which is free:
 - YouTube's rules ask that its player is seen while it plays, at least 200 by 200 pixels, so it shows in a window above the player bar. **Play the preview instead** under it goes back to the preview. Nothing is downloaded.
 - If Spotify's own player only gives previews (you aren't logged in to Spotify in this browser), the page notices and uses YouTube first for the rest of the visit.
 
+## Other kinds of sound (realms)
+
+The globe button at the top left switches from music to other kinds of sound. Each realm has its own map, search, favorites and player. Sound always streams from its source: nothing is copied here. Every recording shows who made it, its license and a link to where it came from. Only recordings under the licenses in `data/realms/licenses.js` play in the page (public domain, CC0, CC BY, BY-SA, BY-NC, BY-NC-SA, BY-ND, BY-NC-ND and official embeds); the rest open at their source. Where the license allows it, **Download** on the player fetches the source's own file; keep the credit and license with it. There is no download for embeds (YouTube, Bandcamp, SoundCloud, Macaulay) or radio.
+
+The realm code (`realms.js`, `realms.css`) and data (`data/realms/<realm>/`) load only when a realm is opened, so the music map's first load is unchanged. Each realm has a fetch script into `work/realms/<realm>/` (resumable, it never fetches anything twice), a build into `data/realms/<realm>/`, and hand fixes in `scripts/realms/hand_picked.json`. Before publishing, `python scripts/realms/check.py <realm>` tests that items still play and reports dead items, bad licenses, junk titles and empty nodes (`--all` tests every item). Progress and counts: `docs/sound-explorer-status.md`.
+
+### Animals
+
+The tree of life (class, order, family, species), drawn as nested circles. Up to 3 recordings per species, a song and a call first where there are both.
+
+Built 2026-12-06: **15,268 species and 39,688 recordings**: 10,096 birds, 2,574 insects, 1,518 amphibians, 822 mammals, 134 reptiles, 41 ray-finned fish and 83 others (spiders, crabs, snails, squid, sharks, jellyfish). The map is 1.4 MB and its sounds 8 MB in 44 parts, loaded only when Animals is opened, and the parts only as they are needed. Sounds filed on iNaturalist under a plant, fungus or lichen are left out: they record the place, not the thing.
+
+| Source | What | License |
+|---|---|---|
+| [xeno-canto](https://xeno-canto.org/) | Birds, grasshoppers and crickets, frogs, bats and land mammals. Grade A and B recordings only, 5 seconds to 10 minutes. Read through [GBIF](https://www.gbif.org/)'s copy of xeno-canto's datasets (no key needed); the sound streams from xeno-canto. | Each recording's own Creative Commons license, as the recordist chose it (mostly BY-NC-SA, some BY-NC-ND) |
+| [iNaturalist](https://www.inaturalist.org/) | Research-grade observations with sound, for species xeno-canto has no grade A/B recording of: insects, frogs, mammals, reptiles and more. Read through GBIF's copy; the sound streams from iNaturalist. | Each sound's own license (CC0, BY, BY-NC and others); credit "(c) name" as iNaturalist asks |
+| [NOAA Fisheries](https://www.fisheries.noaa.gov/national/science-data/sounds-ocean-mammals) | Whales, dolphins, seals and fish. Clips that NOAA sped up or slowed down to bring them into hearing range are marked **Converted**. | US government work, public domain |
+| GBIF backbone taxonomy | Class, order, family and species, and English names where the recordists give none (the name most of GBIF's checklists use) | CC BY 4.0 |
+
+Fetch: `python scripts/realms/fetch_animals.py` (several hours at one request a second; run it again to carry on). Build: `python scripts/realms/build_animals.py`.
+
 ## Data
 
 | Field | Where it comes from |

@@ -1,0 +1,10 @@
+{
+ "_": "Hand fixes for the realms, read by scripts/realms/build_<realm>.py. Per realm: drop = play ids never to use (\"xc:123456\", \"inat:789\", \"url:https://...\"), for a wrong species, voices over the sound, noise; names = GBIF taxon key -> the English name to show; sci = a scientific name as a source misspelt it -> the right one. Re-run the build after editing.",
+ "animals": {
+  "drop": [],
+  "names": {},
+  "sci": {
+   "Pogonias promise": "Pogonias cromis"
+  }
+ }
+}
