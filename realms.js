@@ -112,7 +112,7 @@ function creditLine(it) { // the credit as the source asks for it
 
 // ---------- the player
 const audio = new Audio(); audio.preload = "none";
-let cur = null, list = [], at = -1, frame = null, ytp = null, failed = false, back = [];
+let cur = null, list = [], at = -1, frame = null, ytp = null, failed = false, back = [], held = false; // held: paused while a YouTube player was still loading
 let keep = store.get("en-rkeep", true);
 const heard = new Set();
 try { const v = localStorage.getItem("en-vol"); audio.volume = v === null ? .8 : Math.min(1, Math.max(0, +v || 0)); } catch {}
@@ -121,10 +121,10 @@ function stopAll() { audio.pause(); audio.removeAttribute("src"); audio.load(); 
 async function playItem(it, from, goingBack) {
   if (!canPlay(it)) { window.open(it.credit, "_blank", "noopener"); return; }
   if (cur && !goingBack && cur !== it) { back.push(cur); if (back.length > 100) back.shift(); }
-  pauseMusic(); stopAll(); cur = it; failed = false; heard.add(it.key);
+  pauseMusic(); stopAll(); cur = it; failed = false; held = false; heard.add(it.key);
   if (from) { list = from; at = from.indexOf(it); }
   const h = how(it);
-  if (h.audio) { audio.src = h.audio; audio.play().catch(e => { if (cur !== it) return; if (e.name === "NotAllowedError") { failed = "blocked"; return sync(); } fail(it); }); }
+  if (h.audio) { audio.src = h.audio; audio.play().catch(e => { if (cur !== it || e.name === "AbortError") return; /* paused before it began, e.g. music started */ if (e.name === "NotAllowedError") { failed = "blocked"; return sync(); } fail(it); }); }
   else if (h.yt) startYT(it, h);
   else { // the source's own player, shown in the bar as its terms ask
     frame = el("iframe", { src: h.frame, title: it.title + ", " + h.site, allow: "autoplay; encrypted-media", loading: "eager" });
@@ -145,8 +145,8 @@ async function startYT(it, h) {
   const box = el("div"); $("rEmbed").replaceChildren(box); $("rEmbed").hidden = false; document.body.setAttribute("data-rembed", "yt");
   try { await ytApi(); } catch (e) { if (cur === it) { toast(e.message, true); fail(it); } return; }
   if (cur !== it) return;
-  ytp = new YT.Player(box, { host: "https://www.youtube-nocookie.com", videoId: h.yt, playerVars: { autoplay: 1, start: h.start || undefined, end: h.end || undefined, playsinline: 1, rel: 0 },
-    events: { onReady: e => { e.target.setVolume(Math.round(audio.volume * 100)); e.target.playVideo(); }, onStateChange: e => { if (cur !== it) return; if (e.data === 0) ended(); if (e.data === 1) misses = 0; sync(); }, onError: e => { if (cur === it) fail(it, "YouTube error " + e.data); } } });
+  ytp = new YT.Player(box, { host: "https://www.youtube-nocookie.com", videoId: h.yt, playerVars: { autoplay: held ? 0 : 1, start: h.start || undefined, end: h.end || undefined, playsinline: 1, rel: 0 },
+    events: { onReady: e => { e.target.setVolume(Math.round(audio.volume * 100)); if (!held) e.target.playVideo(); }, onStateChange: e => { if (cur !== it) return; if (e.data === 0) ended(); if (e.data === 1) misses = 0; sync(); }, onError: e => { if (cur === it) fail(it, "YouTube error " + e.data); } } });
 }
 const isPaused = () => !cur ? true : ytp && ytp.getPlayerState ? ytp.getPlayerState() !== 1 && ytp.getPlayerState() !== 3 : frame ? false : audio.paused;
 function toggle() {
@@ -158,7 +158,7 @@ function toggle() {
   else if (frame) stopAll(), cur = null; // a source's own player has its own controls; this closes it
   sync();
 }
-function pause() { if (!cur) return; audio.pause(); if (ytp && ytp.pauseVideo) ytp.pauseVideo(); if (frame) { stopAll(); cur = null; } sync(); }
+function pause() { if (!cur) return; held = true; audio.pause(); if (ytp && ytp.pauseVideo) ytp.pauseVideo(); if (frame) { stopAll(); cur = null; } sync(); }
 async function next(auto) { // the next item in the node, then a node not heard yet
   if (!auto) misses = 0;
   const pool = list.filter(canPlay);
@@ -343,7 +343,7 @@ function bindMap() {
   });
   cv.addEventListener("pointerup", e => { if (drag && !moved) { const n = nodeAt(e.clientX, e.clientY); select(n); } drag = null; });
   cv.addEventListener("pointerleave", () => { hover = null; $("rTip").hidden = true; draw(); });
-  cv.addEventListener("wheel", e => { e.preventDefault(); const f = Math.exp(-e.deltaY * .0015), x = (e.clientX - W / 2) / cam.k + cam.x, y = (e.clientY - H / 2) / cam.k + cam.y; cam.k = Math.min(40, Math.max(.05, cam.k * f)); cam.x = x - (e.clientX - W / 2) / cam.k; cam.y = y - (e.clientY - H / 2) / cam.k; draw(); }, { passive: false });
+  cv.addEventListener("wheel", e => { e.preventDefault(); const f = Math.exp(-e.deltaY * .0015), x = (e.clientX - W / 2) / cam.k + cam.x, y = (e.clientY - H / 2) / cam.k + cam.y; cam.k = Math.min((R[realm] || {}).pack ? 400 : 40, Math.max(.05, cam.k * f)); /* the same limit centre() uses */ cam.x = x - (e.clientX - W / 2) / cam.k; cam.y = y - (e.clientY - H / 2) / cam.k; draw(); }, { passive: false });
   addEventListener("resize", () => { if (realm) resize(); });
 }
 
