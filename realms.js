@@ -344,17 +344,18 @@ function setKeep(v) { keep = v; store.set("en-rkeep", v); $("rKeep").setAttribut
 
 // ---------- favorites: nodes and items from any realm, kept in this browser only
 let favs = store.get("en-realm-favs", []);
+addEventListener("en-synced", () => { favs = store.get("en-realm-favs", []); if (panelFor === "favs") showFavs(); if (realm && sel) showNode(sel); }); // sync.js brought the phone's
 const favKey = it => "i|" + it.key, nodeKey = n => "n|" + n.realm + "|" + n.id;
 const isFav = it => favs.some(f => f.k === favKey(it)), isFavN = n => favs.some(f => f.k === nodeKey(n));
 function toggleFav(it) {
   const k = favKey(it), i = favs.findIndex(f => f.k === k);
   if (i >= 0) favs.splice(i, 1); else favs.unshift({ k, r: it.node.realm, node: it.node.id, play: it.play, title: it.title, by: it.by });
-  store.set("en-realm-favs", favs); sync(); if (panelFor === "favs") showFavs();
+  store.set("en-realm-favs", favs); sync(); if (panelFor === "favs") showFavs(); if (window.GistSync) GistSync.changed();
 }
 function toggleFavN(n) {
   const k = nodeKey(n), i = favs.findIndex(f => f.k === k);
   if (i >= 0) favs.splice(i, 1); else favs.unshift({ k, r: n.realm, node: n.id, title: n.name });
-  store.set("en-realm-favs", favs); if (sel === n) showNode(n);
+  store.set("en-realm-favs", favs); if (sel === n) showNode(n); if (window.GistSync) GistSync.changed();
 }
 async function openFav(f) {
   if (f.r !== realm) await open(f.r);

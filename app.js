@@ -1081,6 +1081,9 @@ function ytDownload(g, a) { // with Audio Grabber: search and save; otherwise fo
   return a;
 }
 function favSave() {
+  favKeep(); GistSync.changed();
+}
+function favKeep() {
   try { localStorage.setItem("en-fav-genres", JSON.stringify(favG)); localStorage.setItem("en-fav-songs", JSON.stringify(favS)); } catch {}
   syncFav();
 }
@@ -1135,7 +1138,56 @@ function renderFavs() {
     navigator.clipboard.writeText(text).then(() => SpotifyLink.toast("Copied. Send it to your phone and paste it in the app's Songs tab."), () => SpotifyLink.toast("Couldn't copy. Try again.", true));
   };
   $("favBody").replaceChildren(el("h3", { textContent: `Genres (${gs.length})` }), genres, el("h3", { textContent: `Songs (${favS.length})` }), songs, ...(gs.length || favS.length ? [phone] : []),
-    el("p", { className: "note", textContent: "Favorites are kept in this browser only, on this device. Songs on Spotify can also be saved to your Spotify library." }));
+    syncBox(), el("p", { className: "note", textContent: GistSync.status().linked ? "Favorites are kept in this browser and in your private gist on GitHub. Songs on Spotify can also be saved to your Spotify library." : "Favorites are kept in this browser only, on this device. Songs on Spotify can also be saved to your Spotify library." }));
+}
+// ---------- sync: the same favorites here and in the phone app, through a private gist on GitHub (sync.js)
+const toSync = s => { const { id, track, artist, track_id, url, preview, ...rest } = s; return JSON.parse(JSON.stringify({ ...rest, t: track || "", a: artist || "", i: track_id || "", u: url || "", p: preview || "" })); };
+function fromSync(o) {
+  const { t, a, i, u, p, ...rest } = o, s = { ...rest, track: t, artist: a };
+  if (i) s.track_id = i; if (u) s.url = u; if (p) s.preview = p;
+  if (!s.genre) { const g = G.find(x => x.slug === s.g); if (g) s.genre = g.genre; }
+  s.id = songKey(s); return s;
+}
+let syncSetup = false;
+GistSync.setup({
+  read: () => ({ genres: favG.slice(), songs: favS.map(toSync), sounds: favLoad("en-realm-favs") }),
+  write(d) {
+    favG = d.genres.slice(); favS = d.songs.map(fromSync); favKeep();
+    try { localStorage.setItem("en-realm-favs", JSON.stringify(d.sounds)); } catch {}
+    dispatchEvent(new Event("en-synced")); // realms.js reads its favorites again
+  },
+  onchange: () => { if ($("favDialog").open) { const b = $("syncBox"); if (b) b.replaceWith(syncBox()); } },
+});
+function syncBox() {
+  const st = GistSync.status(), box = el("div", { id: "syncBox", className: "sync" }, el("h3", { textContent: "Sync with your phone" }));
+  if (st.linked) {
+    const now = el("button", { className: "link", textContent: st.busy ? "Syncing…" : "Sync now", disabled: st.busy }); now.onclick = () => GistSync.sync();
+    const code = el("button", { className: "link", textContent: "Copy for the phone's sync" });
+    code.onclick = () => navigator.clipboard.writeText(GistSync.phoneCode()).then(() => SpotifyLink.toast("Copied. Paste it in the app: Settings, Sync with the website."), () => SpotifyLink.toast("Couldn't copy. Try again.", true));
+    const off = el("button", { className: "link", textContent: "Stop syncing in this browser" }); off.onclick = () => { GistSync.unlink(); renderFavs(); };
+    box.append(el("p", { className: "quiet", textContent: `Synced with ${st.login ? "@" + st.login + "'s" : "your"} private gist on GitHub, ${GistSync.ago(st.last)}. Genres, songs and saved sounds stay the same here and in the phone app.` }),
+      ...(st.error ? [el("p", { className: "err", textContent: st.error })] : []), el("div", { className: "where" }, now, code, off));
+    return box;
+  }
+  if (!syncSetup) {
+    const b = el("button", { className: "link", textContent: "Set up sync" }); b.onclick = () => { syncSetup = true; renderFavs(); };
+    box.append(el("p", { className: "quiet", textContent: "Keep the same favorites here and in the phone app, through a private gist on your GitHub account. No other server is involved." }), b);
+    return box;
+  }
+  const inp = el("input", { type: "password", placeholder: "GitHub token (ghp_…)", autocomplete: "off", spellcheck: false, ariaLabel: "GitHub token" });
+  const go = el("button", { className: "btn solid", textContent: "Start syncing" }), msg = el("p", { className: "err", hidden: true });
+  go.onclick = async () => {
+    go.disabled = true; go.textContent = "Connecting…"; msg.hidden = true;
+    try { await GistSync.link(inp.value); syncSetup = false; renderFavs(); SpotifyLink.toast("Sync is on. Your favorites are in your private gist."); }
+    catch (e) { msg.textContent = e.message; msg.hidden = false; go.disabled = false; go.textContent = "Start syncing"; }
+  };
+  const cancel = el("button", { className: "link", textContent: "Cancel" }); cancel.onclick = () => { syncSetup = false; renderFavs(); };
+  box.append(el("ol", {},
+    el("li", {}, el("a", { href: GistSync.tokenUrl, target: "_blank", rel: "noopener", textContent: "Make a GitHub token" }), " with only the ", el("b", { textContent: "gist" }), " box ticked (it is ticked for you). Pick how long it lasts, then press Generate token."),
+    el("li", { textContent: "Copy the token and paste it here. It stays in this browser and is sent only to GitHub." }),
+    el("li", { textContent: "On the phone, open Settings, Sync with the website, and paste the same token (or the text from Copy for the phone's sync)." })),
+    el("div", { className: "row" }, inp, go), msg, cancel);
+  return box;
 }
 function playFav(s) { // a saved song, from favorites or the history: find it in its genre's list, or put it there
   const g = G.find(o => o.slug === s.g); if (!g) return;

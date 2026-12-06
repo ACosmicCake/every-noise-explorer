@@ -684,7 +684,7 @@ $("ytToPreview").onclick = () => { if (playing) clip(playing); };
 
 // ---------- favorites and history
 let favG = store.get("en-favG", []), favS = store.get("en-favS", []), hist = store.get("en-hist", []);
-const saveFavs = () => { store.set("en-favG", favG); store.set("en-favS", favS); };
+const saveFavs = () => { store.set("en-favG", favG); store.set("en-favS", favS); GistSync.changed(); };
 const isFavG = slug => favG.includes(slug), isFavS = s => favS.some(o => songKey(o) === songKey(s));
 function starGenre(g) { const on = isFavG(g.slug); favG = on ? favG.filter(k => k !== g.slug) : [g.slug, ...favG]; saveFavs(); toast(on ? `Took ${g.genre} out of your genres` : `Starred ${g.genre}`); renderNow(); renderPage(); }
 function likeSong(s) {
@@ -1142,6 +1142,46 @@ function importFavs(text) {
 }
 $("importBtn").onclick = importSheet;
 
+// ---------- sync: the same favorites here and on the website, through a private gist on GitHub (lib/sync.js)
+// Songs this app can't play (no preview, link or Spotify id, or a genre it doesn't have), genres it doesn't have, and
+// the realms' saved sounds are kept aside, so they stay in the gist for the website.
+const SONG = ["t", "a", "p", "u", "i", "g"], playableHere = s => (s.p || s.u || s.i) && s.t && bySlug.has(s.g);
+GistSync.setup({
+  read: () => ({ genres: favG.concat(store.get("en-sync-genres", [])), songs: favS.concat(store.get("en-sync-songs", [])), sounds: store.get("en-realm-favs", []) }),
+  write(d) { // the website's extra song fields stay in the gist: the merge keeps them
+    const songs = d.songs.map(o => Object.fromEntries(SONG.map(k => [k, o[k] || ""])));
+    favG = d.genres.filter(k => bySlug.has(k)); store.set("en-sync-genres", d.genres.filter(k => !bySlug.has(k)));
+    favS = songs.filter(playableHere); store.set("en-sync-songs", songs.filter(o => !playableHere(o)));
+    store.set("en-favG", favG); store.set("en-favS", favS); store.set("en-realm-favs", d.sounds);
+    renderNow(); if (view === "library") renderLibrary();
+  },
+  onchange: () => { if (view === "more") renderSync(); },
+});
+function renderSync() {
+  const st = GistSync.status(), box = $("syncBody");
+  if (st.linked) {
+    box.replaceChildren(...[el("p", { className: "lead", textContent: "Synced with the website" }),
+      el("p", { textContent: `Through ${st.login ? "@" + st.login + "'s" : "your"} private gist on GitHub. Last synced ${GistSync.ago(st.last)}.` }),
+      st.error ? el("p", { className: "err", textContent: st.error }) : null,
+      el("div", { className: "pair" }, btn("btn", st.busy ? "Syncing…" : "Sync now", () => GistSync.sync()), btn("btn", "Stop syncing", () => { GistSync.unlink(); renderSync(); }))].filter(Boolean));
+  } else {
+    const b = el("button", { className: "rowBtn" }, el("span", {}, el("b", { textContent: "Sync with the website" }), el("small", { textContent: "Starred genres and saved songs stay the same on both, through a private gist on GitHub" })));
+    b.onclick = syncSheet; box.replaceChildren(b);
+  }
+}
+function syncSheet() {
+  sheet("Sync with the website", body => {
+    const ta = el("textarea", { placeholder: "Paste the token or the text here", autocomplete: "off", spellcheck: false }), msg = el("p", { className: "err", hidden: true });
+    const go = btn("btn primary", "Start syncing", async () => {
+      go.disabled = true; go.textContent = "Connecting…"; msg.hidden = true;
+      try { await GistSync.link(ta.value); closeSheet(); renderSync(); toast("Sync is on."); }
+      catch (e) { msg.textContent = e.message; msg.hidden = false; go.disabled = false; go.textContent = "Start syncing"; }
+    });
+    body.append(el("p", { className: "quiet", textContent: "On the website, open Your favorites and press Copy for the phone's sync (once sync is on there). Send that text to this phone and paste it here. Or paste a GitHub token that has only the gist box ticked." }), ta, msg,
+      el("div", { className: "pair" }, btn("btn", "Cancel", closeSheet), go));
+  });
+}
+
 // ---------- settings
 $("keep").checked = keep; $("keep").onchange = e => setKeep(e.target.checked);
 $("stay").checked = stay; $("stay").onchange = e => setStay(e.target.checked);
@@ -1151,6 +1191,7 @@ function renderSettings() {
   $("autoN").parentNode.hidden = !auto;
   const size = store.get("en-size", "m");
   $("sizeSeg").replaceChildren(...seg([["s", "Small"], ["m", "Medium"], ["l", "Large"]], size, v => { store.set("en-size", v); $("vp").setAttribute("content", `width=${{ s: 240, m: 216, l: 196 }[v]}, user-scalable=no`); renderSettings(); setTimeout(renderList, 50); }, "seg").childNodes);
+  renderSync();
   const st = Sp.status(), box = $("spBody");
   if (st.linked) {
     box.replaceChildren(...[el("p", { className: "lead", textContent: "Spotify is linked" }), el("p", { textContent: `As ${st.name || "your account"}${st.premium === false ? " (Free: whole songs need Premium; songs you save go to your library too)" : st.premium ? " (Premium)" : ""}.` }),
