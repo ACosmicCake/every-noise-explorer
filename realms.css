@@ -54,7 +54,7 @@ body[data-realm] #rPanel { bottom: calc(var(--rdock, var(--dock)) + var(--gap) *
 .ritem.fav .badge { margin-right: 2px; }
 .rrow .star { width: 36px; height: 36px; color: var(--ink2); }
 .kind { flex: none; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 700; letter-spacing: .02em; border: 1px solid currentColor; }
-.k-recorded { color: #2f8a4c; } .k-converted { color: #b56a12; } .k-sonified { color: #7a4fc2; } .k-recreated { color: #b03a5b; }
+.k-recorded { color: #2f8a4c; } .k-converted { color: #b56a12; } .k-sonified { color: #7a4fc2; } .k-recreated { color: #b03a5b; } .k-live { color: #d0453a; }
 #rPanel .note { margin-top: 12px; }
 
 #rDock { position: fixed; z-index: 7; left: var(--gap); right: var(--gap); bottom: var(--gap); min-height: var(--dock); display: grid; grid-template: "embed embed embed embed" auto "now ctl wave side" var(--dock) / minmax(220px, 1.4fr) auto minmax(140px, 1fr) auto; column-gap: 20px; align-items: center; padding: 0 20px 0 16px; border-radius: 26px; border: 1px solid var(--line); background: var(--panel); }

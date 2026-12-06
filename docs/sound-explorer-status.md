@@ -12,7 +12,7 @@ Running status for the plan in `docs/sound-explorer-plan.md`. Any later session 
 |---|---|
 | 0. Survey | **done** (this file) |
 | 1. Groundwork (realm switcher, player adapters, now-playing card) | **done**, see "Step 1" below |
-| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (659 spoken languages). **Earth done** (1,295 recordings in 103 countries, with filters; Space taken out). Human-made not started |
+| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (659 spoken languages). **Radio done** (2,441 live stations in 215 countries, from Radio Browser, with filters). **Earth done** (1,295 recordings in 103 countries, with filters; Space taken out). Human-made not started |
 | 6. Links between realms | not started |
 | 7. Music gaps | `scripts/fetch_apple.py` and `scripts/fetch_youtube.py` may still be running from the last session; not touched |
 | 8. Audit and publish | not started |
@@ -176,6 +176,8 @@ No account is needed for iNaturalist, GBIF, Radio Browser, the Internet Archive,
 - So **Space is hand-curated** (`url:` mp4 files for NASA, `yt:` embeds, `sc:` for ESA), each with its body and kind.
 
 ### Places and radio
+
+**Built 2026-12-06 as the Radio realm** (the user: "for radio, do radio stations around the world"): `fetch_radio.py` and `build_radio.py`, 2,441 stations on the map in 215 countries, grouped by what they play from their own tags, with the Earth filter panel. Soundscapes stayed in Earth (radio aporee).
 
 - **Radio Browser** (no key):
   - 67,064 stations (3,178 marked broken), 234 countries, 626 languages.
