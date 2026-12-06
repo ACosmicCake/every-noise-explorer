@@ -299,7 +299,7 @@ async function otherNode() {
 async function surprise() {
   const d = R[realm]; if (!d) return;
   const cand = d.nodes.filter(n => n.items && nodeOk(n) && (!off(n) || fOn())).sort(() => Math.random() - .5);
-  for (const n of cand.slice(0, 12)) { const all = await itemsOf(n), l = all.filter(x => canPlay(x) && itemOk(x)); if (l.length) { if (panelFor !== "filters") select(n); return playItem(l[Math.floor(Math.random() * l.length)], all); } }
+  for (const n of cand.slice(0, 12)) { const all = await itemsOf(n), l = all.filter(x => canPlay(x) && itemOk(x)); if (l.length) { if (!(fOpen && narrow())) select(n); return playItem(l[Math.floor(Math.random() * l.length)], all); } }
   toast(fOn() ? "Nothing matches these filters." : "Nothing in this realm plays yet.");
 }
 function ended() { if (keep && cur && !how(cur).live) next(true); else sync(); }
@@ -467,7 +467,8 @@ const FILTERS = { earth: [["snd", "Kind of sound"], ["cont", "Continent"], ["set
   ["time", "Time of day"], ["season", "Season"], ["zone", "Zone"], ["kind", "Recorded or converted"], ["src", "Source"]],
   places: [["snd", "Kind of station"], ["cont", "Continent"], ["country", "Country"], ["lang", "Language"], ["genre", "Tagged"], ["place", "Where on the map"]] };
 const F_ORDER = { time: ["dawn", "morning", "midday", "afternoon", "evening", "night"], season: ["spring", "summer", "autumn", "winter"], how: ["light", "heavy"] };
-let flt = {}; // group -> Set of chosen values
+let flt = {}, fOpen = false; // group -> Set of chosen values; whether the filters panel (on the left) is open
+const narrow = () => matchMedia("(max-width: 900px)").matches; // a phone: one panel at a time, at the bottom
 const fOn = () => Object.values(flt).some(v => v.size);
 const sndOf = n => n.parent === "unplaced" ? n.name : n.alt; // the phenomenon a place (or an unplaced list) belongs to
 function nodeOk(n, skip) {
@@ -486,14 +487,15 @@ function fSet(g, v, on) { (flt[g] = flt[g] || new Set())[on ? "add" : "delete"](
 function fClear() { flt = {}; fChanged(); }
 function fChanged() {
   heard.clear(); draw(); saveHash(); fChip();
-  if (panelFor === "filters") showFilters(); else if (panelFor && panelFor.id) showNode(panelFor);
+  if (fOpen) showFilters(); if (panelFor && panelFor.id) showNode(panelFor);
 }
-function fChip() { const b = $("rFilt"); if (!b) return; const n = Object.values(flt).reduce((a, v) => a + v.size, 0); b.textContent = n ? `Filters · ${n}` : "Filters"; b.setAttribute("aria-pressed", n > 0); }
+function fChip() { const b = $("rFilt"); if (!b) return; const n = Object.values(flt).reduce((a, v) => a + v.size, 0); b.textContent = n ? `Filters · ${n}` : "Filters"; b.setAttribute("aria-pressed", n > 0 || fOpen); }
 function showFilters() {
   const d = R[realm], groups = FILTERS[realm]; if (!d || !groups) return;
-  panelFor = "filters"; sel = null; const p = $("rPanel"); p.hidden = false; document.body.setAttribute("data-rpanel", "");
+  if (narrow() && panelFor) select(null); // a phone has room for one panel
+  fOpen = true; const p = $("rFilters"); p.hidden = false; document.body.setAttribute("data-rfilt", "");
   const places = d.nodes.filter(n => n.items && nodeOk(n)), onMap = places.filter(n => !off(n));
-  const close = el("button", { className: "btn icon bare close", ariaLabel: "Close" }, ic("x")); close.onclick = () => select(null);
+  const close = el("button", { className: "btn icon bare close", ariaLabel: "Close the filters" }, ic("x")); close.onclick = hideFilters;
   const go = el("button", { className: "btn", textContent: "Play from these" }); go.onclick = () => { misses = 0; surprise(); };
   const clear = el("button", { className: "btn", textContent: "Clear all", disabled: !fOn() }); clear.onclick = fClear;
   const face = el("div", { className: "face" }, el("h2", { textContent: "Filters" }),
@@ -514,6 +516,7 @@ function showFilters() {
   }
   p.replaceChildren(face, body); draw();
 }
+function hideFilters() { fOpen = false; const p = $("rFilters"); if (p) p.hidden = true; document.body.removeAttribute("data-rfilt"); fChip(); }
 let land = null; // the land under a world map (data/realms/land.js), drawn faintly so the dots have a world round them
 const geoDot = n => n.r === .5 ? Math.max(7, 6 * cam.k) : n.r === .7 ? Math.max(4, 3.5 * cam.k) : Math.max(2.4, 1.9 * cam.k);
 function drawGeo(d, c) {
@@ -570,6 +573,7 @@ function bindMap() {
 async function playFirst(n) { const l = await itemsOf(n), it = l.find(canPlay); if (it && sel === n) playItem(it, l); }
 function select(n) {
   sel = n; draw(); saveHash();
+  if (n && fOpen && narrow()) hideFilters();
   if (!n) { panelFor = ""; $("rPanel").hidden = true; document.body.removeAttribute("data-rpanel"); return; }
   showNode(n);
 }
@@ -671,6 +675,7 @@ function build() {
   document.body.append(
     el("main", { id: "rStage" }, cv, el("div", { id: "rTip", hidden: true }), el("div", { id: "rEmpty", hidden: true }), el("nav", { id: "rOff", hidden: true, ariaLabel: "Not on the map" })),
     el("aside", { id: "rPanel", className: "panel", hidden: true, ariaLabel: "Selected node" }),
+    el("aside", { id: "rFilters", className: "panel", hidden: true, ariaLabel: "Filters" }),
     el("section", { id: "rDock", ariaLabel: "Player" },
       el("div", { id: "rEmbed", hidden: true }),
       el("div", { id: "rNow", className: "now" }),
@@ -702,7 +707,7 @@ function build() {
   document.addEventListener("keydown", e => { // the realm's own keys; app.js leaves them alone while a realm is open
     if (!realm || document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
-    if (e.key === "Escape") { if (!$("rHits").hidden) $("rHits").hidden = true; else if (field) t.blur(); else if (sel || panelFor) select(null); return; }
+    if (e.key === "Escape") { if (!$("rHits").hidden) $("rHits").hidden = true; else if (field) t.blur(); else if (sel || panelFor) select(null); else if (fOpen) hideFilters(); return; }
     if (field) return;
     if (e.key === "/") { e.preventDefault(); $("rQ").focus(); }
     else if (e.key === " " && !press) { e.preventDefault(); toggle(); }
@@ -726,7 +731,7 @@ async function open(k, p) {
   const r = REALMS[k]; realm = k; document.body.dataset.realm = k; document.body.style.setProperty("--realm", r.color);
   $("realmLbl").textContent = r.name;
   document.querySelectorAll("#realmMenu button").forEach(b => b.setAttribute("aria-pressed", b.dataset.realm === k));
-  $("rQ").value = ""; $("rHits").hidden = true; $("rEmpty").hidden = true; sel = null; select(null);
+  $("rQ").value = ""; $("rHits").hidden = true; $("rEmpty").hidden = true; sel = null; select(null); hideFilters();
   resize(); sync();
   const d = await realmData(k); if (realm !== k) return;
   if (!d.nodes.length) { emptyCard(k); draw(); saveHash(); return; }
@@ -734,15 +739,16 @@ async function open(k, p) {
   const offs = d.nodes.filter(n => off(n) && !n.items && n.depth === 1), root = d.nodes[0];
   $("rOff").replaceChildren(...(d.geo ? [root, ...offs] : []).map(n => { const b = el("button", { className: "chip", textContent: n === root ? (REALMS[k].browse || "Everything here") : n.name }); b.onclick = () => panelFor === n ? select(null) : select(n); return b; }));
   flt = {}; for (const t of ((p && p.get && p.get("f")) || "").split("|").filter(Boolean)) { const i = t.indexOf(":"); if (i > 0) (flt[t.slice(0, i)] = flt[t.slice(0, i)] || new Set()).add(t.slice(i + 1)); }
-  if (FILTERS[k]) { const fb = el("button", { id: "rFilt", className: "chip filt", title: "Narrow the map, the lists and the dice" }); fb.onclick = () => panelFor === "filters" ? select(null) : showFilters(); $("rOff").append(fb); fChip(); }
-  $("rOff").hidden = !d.geo;
+  if (FILTERS[k]) { const fb = el("button", { id: "rFilt", className: "chip filt", title: "Narrow the map, the lists and the dice" }); fb.onclick = () => fOpen ? hideFilters() : showFilters(); $("rOff").append(fb); fChip(); }
+  $("rOff").hidden = !d.geo && !FILTERS[k];
   fit();
   const want = p && p.get && p.get("node"), n = want && d.byId.get(want);
-  if (n) { select(n); centre(n); } else if (fOn()) showFilters(); else saveHash();
+  if (fOn()) showFilters();
+  if (n) { select(n); centre(n); } else saveHash();
 }
 function close() { // back to music: what plays here goes on until music starts
   realm = ""; sel = null; delete document.body.dataset.realm; document.body.style.removeProperty("--realm");
-  $("rPanel") && ($("rPanel").hidden = true); document.body.removeAttribute("data-rpanel");
+  $("rPanel") && ($("rPanel").hidden = true); document.body.removeAttribute("data-rpanel"); hideFilters();
 }
 window.EN_REALM = { open, close, pause, REALMS, playing: () => !!cur && !isPaused() };
 })();
