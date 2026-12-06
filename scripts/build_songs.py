@@ -25,6 +25,9 @@ from build_artists import WORK, extra, norm
 
 OFFBEAT = re.compile(r"improv|free jazz|avant|experiment|noise|electroac|sound art|concrete")
 SHARDS = 64  # app.js uses the same number
+# Every Noise's own song for a key artist goes before the genre's example: "all", "checked" (only when it also passes
+# own_ok's checks) or "none" (only hand picks and audited whole songs go first). Set with --own-first.
+OWN_FIRST = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--own-first=")), "checked")
 SOUND = ("electric", "bouncy", "energy", "dynamics", "instrumental")
 # genres that were renamed between the two captures
 OLD = {"musicapitiusa": "msicapitiusa", "gabber": "gabba", "pixel": "minecraft"}
@@ -204,13 +207,28 @@ def main():
         if sq(r[2]) in shared and (checks.get(f"{g['genre']}|{r[2]}") or ["?"])[0] != "keep": return False
         return True
 
+    own_file = WORK / "own_check.json"  # scripts/check_own.py: MusicBrainz confirms which act of a shared name a genre means
+    own_check = json.loads(own_file.read_text(encoding="utf-8")) if own_file.exists() else {}
+    own_shared = set()
+    VERSION = re.compile(r"(?:\s-\s|[(\[]).*\b(live|en vivo|ao vivo|remix|(?<!mono )(?<!stereo )(?<!single )(?<!album )(?<!radio )mix|cover|karaoke|tribute|(?<!original )(?<!album )(?<!single )(?<!mono )(?<!stereo )version|versión|acoustic|acústico|instrumental|demo)\b", re.I)
+
+    def own_ok(g, r):
+        """Every Noise's own song for a key artist goes first only when it also passes checks of its own: the studio
+        song, not a live, remixed, covered or other version, and for a name more than one act carries, kept by the
+        MusicBrainz check for this genre."""
+        if VERSION.search(r[3]) and not VERSION.search(" - " + g["genre"]): return False  # a "live" or "remix" genre keeps its own
+        if sq(r[2]) in shared:
+            own_shared.add((g["genre"], r[2], r[3]))
+            if (own_check.get(f"{g['genre']}|{r[2]}") or checks.get(f"{g['genre']}|{r[2]}") or ["?"])[0] != "keep": return False
+        return True
+
     def checked(g, r):
         o = how.get(id(r))
-        return o in ("own", "hand") or (o == "apple" and whole_ok(g, r))
+        return o == "hand" or (o == "own" and (OWN_FIRST == "all" or OWN_FIRST == "checked" and own_ok(g, r))) or (o == "apple" and whole_ok(g, r))
 
     def why(g, r):
         o = how.get(id(r))
-        if o == "own": return "Every Noise's own song for this key artist in this genre"
+        if o == "own": return "Every Noise's own song for this key artist in this genre" + ("; the studio song, and the name is this act's alone or MusicBrainz kept it" if OWN_FIRST == "checked" else "")
         if o == "hand": return "chosen by hand"
         v = full.get(r[1]); return f"Apple song; whole song from {audit[v][0]!r}, title and length match"
 
@@ -353,6 +371,7 @@ def main():
     print(f"{len(first_checked)} genres start with a checked key-artist song; the rest start with Every Noise's own")
     import random
     lines = ["genre\tartist\tsong\twhy it goes first"] + ["\t".join(x) for x in first_checked]
+    (WORK / "review" / "own_shared.tsv").write_text("".join("\t".join(x) + "\n" for x in sorted(own_shared)), encoding="utf-8")  # for scripts/check_own.py
     (WORK / "review" / "key_first.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
     json.dump(first_by, open(WORK / "review" / "first_song.json", "w", encoding="utf-8"), ensure_ascii=False)
     for x in random.Random(6).sample(first_checked, min(10, len(first_checked))): print("  e.g.", " | ".join(x))
