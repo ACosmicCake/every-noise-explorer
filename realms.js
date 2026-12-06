@@ -102,6 +102,14 @@ function where(it) { // the place a recording was made: the build's words, or th
   if (!it.x.cc) return "";
   try { regions = regions || new Intl.DisplayNames(["en"], { type: "region" }); return regions.of(it.x.cc) || ""; } catch { return it.x.cc; }
 }
+// how good the recording is, where its source says: xeno-canto's grade (A best, E worst) and iNaturalist's research grade
+// (the only iNaturalist sounds GBIF carries, so every iNat item here has it)
+function quality(it) {
+  if (it.node.realm !== "animals") return null;
+  if (it.x.q) return { text: "Quality " + it.x.q, tip: `xeno-canto's quality grade ${it.x.q}, on a scale from A (best) to E` };
+  if (it.play.startsWith("inat:")) return { text: "Research grade", tip: "iNaturalist research grade: the community agrees on what it is, and it has a date and place" };
+  return null;
+}
 function creditLine(it) { // the credit as the source asks for it
   const h = how(it) || {};
   if (it.x.credit) return it.x.credit;
@@ -174,7 +182,11 @@ async function gbifMore(n, s) {
     const lic = ccFromUrl(m.license || o.license); if (!playable(lic)) continue;
     const xc = /^https:\/\/xeno-canto\.org\/sounds\/uploaded\/(.+)$/.exec(m.identifier), inat = /^https:\/\/static\.inaturalist\.org\/sounds\/(\d+)\.\w+/.exec(m.identifier);
     let play, x = { fetched: 1 }, credit = m.references || o.references || "https://www.gbif.org/occurrence/" + o.key;
-    if (xc && /\d/.test(o.catalogNumber || "")) { const id = String(o.catalogNumber).replace(/\D/g, ""); play = "xc:" + id; x.f = mp3Of(decodeURIComponent(xc[1])); credit = "https://xeno-canto.org/" + id; }
+    if (xc && /\d/.test(o.catalogNumber || "")) {
+      const id = String(o.catalogNumber).replace(/\D/g, ""); play = "xc:" + id; x.f = mp3Of(decodeURIComponent(xc[1])); credit = "https://xeno-canto.org/" + id;
+      const g = +(((o.extensions || {})["http://rs.tdwg.org/ac/terms/Multimedia"] || []).map(e => e["http://ns.adobe.com/xap/1.0/Rating"]).find(Boolean) || 0); // xeno-canto's grade, 5 = A
+      if (g >= 1 && g <= 5) x.q = "EDCBA"[g - 1];
+    }
     else if (inat) { play = "inat:" + inat[1]; x.f = m.identifier.split("/sounds/")[1]; }
     else if (/\.(mp3|m4a|ogg|oga|opus|wav|flac)(\?|$)/i.test(m.identifier)) play = "url:" + m.identifier;
     else continue;
@@ -317,7 +329,7 @@ function sync() {
       el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }),
       el("span", { className: "txt" },
         el("strong", { textContent: it.title, title: it.title }),
-        el("span", { className: "by" }, status ? el("b", { textContent: status + " · " }) : null, creditLine(it), " · ", licEl, " · ", el("a", { href: h.src, target: "_blank", rel: "noopener", textContent: (h.ref ? h.ref + " at " : "") + h.site + " ↗" })),
+        el("span", { className: "by" }, status ? el("b", { textContent: status + " · " }) : null, creditLine(it), ...(q => q ? [" · ", el("span", { textContent: q.text, title: q.tip })] : [])(quality(it)), " · ", licEl, " · ", el("a", { href: h.src, target: "_blank", rel: "noopener", textContent: (h.ref ? h.ref + " at " : "") + h.site + " ↗" })),
         (m => m.length ? el("span", { className: "by morel" }, "More like this at ", ...moreEl(m)) : null)(moreLinks(it))));
   }
   $("rFav").disabled = !it; $("rFav").setAttribute("aria-pressed", !!it && isFav(it));
@@ -520,7 +532,7 @@ async function showNode(n, quiet) {
     const ok = canPlay(it);
     const b = el("button", { className: "ritem", title: ok ? "Play" : "Its license doesn't allow playing it here: opens it at the source" },
       el("span", { className: "pl" }, ic(ok ? "play" : "out")),
-      el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.x.fetched ? "Just fetched" : "", it.by, where(it), licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") }), it.x.note ? el("small", { className: "note", textContent: it.x.note }) : null),
+      el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.x.fetched ? "Just fetched" : "", quality(it) && quality(it).text, it.by, where(it), licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") }), it.x.note ? el("small", { className: "note", textContent: it.x.note }) : null),
       el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }));
     b._it = it; b.onclick = () => { if (cur === it) toggle(); else playItem(it, l); };
     const s = el("button", { className: "btn icon bare star", ariaLabel: "Keep in favorites" }, ic("star")); s.setAttribute("aria-pressed", isFav(it)); s.onclick = () => { toggleFav(it); s.setAttribute("aria-pressed", isFav(it)); };
