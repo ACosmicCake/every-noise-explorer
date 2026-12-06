@@ -113,3 +113,10 @@ body:not([data-realm]) #realmBtn[data-playing]::after { content: ""; width: 9px;
 .rmini .pin[hidden] { display: none; }
 #rPanel .mapcap { margin: 6px 2px 0; font-size: 12px; color: var(--ink2); }
 @media (max-width: 900px) { #rOff { top: auto; bottom: calc(var(--rdock, var(--dock)) + var(--gap) * 2); max-width: none; right: var(--gap); } body[data-rpanel] #rOff { display: none; } }
+
+/* filters (Earth): chosen chips take the realm's colour; ones nothing would match are faint */
+#rPanel .filters .chip[aria-pressed=true], #rOff .chip.filt[aria-pressed=true] { background: color-mix(in oklab, var(--realm, var(--accent)) 28%, var(--panel)); border-color: var(--realm, var(--accent)); }
+#rPanel .filters .chip:disabled { opacity: .4; cursor: default; }
+#rPanel .filters .kids { display: flex; flex-wrap: wrap; gap: 6px; }
+#rPanel .filters h3 { margin-top: 16px; }
+#rPanel .fbtns { display: flex; gap: 8px; margin: 4px 0 6px; }

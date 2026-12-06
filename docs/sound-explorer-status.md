@@ -12,7 +12,7 @@ Running status for the plan in `docs/sound-explorer-plan.md`. Any later session 
 |---|---|
 | 0. Survey | **done** (this file) |
 | 1. Groundwork (realm switcher, player adapters, now-playing card) | **done**, see "Step 1" below |
-| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (659 spoken languages). **Earth done** (848 recordings in 91 countries; Space taken out). Human-made not started |
+| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (659 spoken languages). **Earth done** (1,295 recordings in 103 countries, with filters; Space taken out). Human-made not started |
 | 6. Links between realms | not started |
 | 7. Music gaps | `scripts/fetch_apple.py` and `scripts/fetch_youtube.py` may still be running from the last session; not touched |
 | 8. Audit and publish | not started |
@@ -322,6 +322,12 @@ What the user asked for, and what was done:
   - Sentences first: a language with a person speaking or a sentence gets no single words. New phase `phrases` fetches Lingua Libre's phrases and sentences (three words or more) for every language code.
   - The Sounds of Language YouTube channel (@soundsoflanguage8453): its 86 videos, each a speaker reading a short text, on 85 languages (Serbian and Croatian are one Glottolog language). Phase `sol` reads the channel's public uploads page (no key); the title's language is matched to ISO 639-3 by hand. They play as YouTube embeds, counted as speech, right after Wikitongues.
   - The UCLA Phonetics Lab Archive (CC BY-NC 2.0), where most of those videos come from: phase `ucla` reads its 310 language pages. Stories and conversations count as speech; a word list only where a language has nothing longer. Its own MP3 links are Git LFS pointers (131 bytes), so the audio plays from `media.githubusercontent.com/media/ucla-humanities/uclaphoneticsarchive.github.io/main/...`. The channel's other sources: the Rosetta Project's Lomax recordings on the Internet Archive (no license given, left out) and ELAR (account needed, left out).
-- Realm data files now carry a version (`DATA_V` in `realms.js`), so a rebuilt realm isn't served stale from the browser's cache.
+- Realm data files carry `V` in `realms.js` as their version (it had stayed at 20261205b); bump it whenever data/realms changes, so a rebuilt realm isn't served stale from the browser's cache.
 - **Earth**: Space is taken out (`build_space.py`, `space_picks.json` and `realm_pack.py` removed). Earth is a world map where every dot is a place. Each recording says where it was made, and its conditions from its own words, place and date (how strong, on what, the setting, the tropics or Arctic, time of day, month and season, height). New phases `places` (radio aporee, each phenomenon in many languages, with coverage coordinates; up to 90 per phenomenon looked up, spread over countries) and `coords` (Commons files' coordinates).
 - Earth numbers: 752 places in 91 countries, 848 recordings (821 recorded, 27 converted). Rain in 49 countries, wind in 42, waves in 41. Still empty or thin (no Freesound): tornadoes, landslides, wildfires, aurora on the map, lava, earthquakes, icebergs.
+- Later the same day (the user: "yes" to Freesound, "the earth map has an extra continent on the left", "create a better filter system for earth"):
+  - The extra continent: a land ring across the 180° line (Russia's far east) is drawn a second time a map-width to the left, and the whole of Russia showed off the left edge. The land is now clipped to the map's width.
+  - Freesound (phase `freesound`, the key in a header): CC0, CC BY and CC BY-NC sounds, geotagged first; its own tags drop sound design (synth, processed, layered, loops, effects, games). Under "The deep ocean" a Freesound sound must name the sea. More things count as off-topic everywhere: sinks and taps, footsteps, boats, whales and dolphins, pools.
+  - "fire" no longer drops a recording under Wildfires. Places with no country under them on the coarse map are named by their coordinates, not "at sea".
+  - Up to 100 recordings per phenomenon: 1,295 recordings, 1,093 places, 103 countries. Tornadoes, avalanches, landslides, wildfires and aurora are still thin: on Freesound "tornado" is mostly sirens.
+  - Filters: a **Filters** button and panel (kind of sound, continent, setting, strength, surface, time of day, season, zone, recorded or converted, source), with counts; the map, lists, dice and keep-playing all follow it; kept in the address as `f=`.

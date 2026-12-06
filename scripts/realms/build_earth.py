@@ -29,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 RAW = os.path.join(ROOT, "work", "realms", "earth")
 OUT = os.path.join(ROOT, "data", "realms", "earth")
 W, H = 1000, 500             # the map: longitude -180..180 across, latitude 85..-60 down (as Languages, and data/realms/land.js)
-PER = 70                     # recordings of one phenomenon on the map at most
+PER = 100                    # recordings of one phenomenon on the map at most
 PER_BY = 4                   # from one recordist, per phenomenon
 PER_PLACE = 3                # in one dot
 UNPLACED = 4                 # recordings without a place, per phenomenon, listed apart
@@ -57,13 +57,15 @@ FAKE = re.compile(r"relax|sleep|asmr|\bhours?\b|\bhrs?\b|meditat|\bmusic|remix|c
                   r"\bnews\b|report|documentar|\bfilm|trailer|wind ?chime|turbine|windmill|wind farm|instrument|livestream|"
                   r"brainstorm|hail mary|radio show|\bshow\b|theme|loop|ambience for|study|yoga|healing|spa\b|lullab|binaural beat|"
                   r"brain ?waves|alpha waves|delta waves|theta waves|radio waves|microwave|shock ?waves?|soundtrack|\bost\b|"
-                  r"performance|improvis|concert|festival|workshop|composition|\bpiece\b|soundwalk|sound walk", re.I)
+                  r"performance|improvis|concert|festival|workshop|composition|\bpiece\b|soundwalk|sound walk|soundstage|room ?tone", re.I)
 NOT_ABOUT = re.compile(r"\bpeople\b|children|kids|voices?|talk|chat|crowd|traffic|\bcars?\b|motorway|highway|trains?|tram|plane|aircraft|"
                        r"helicopter|engine|church|bells|market|hotel|kitchen|restaurant|\bbar\b|cafe|construction|siren|alarm|radio station|"
                        r"\btv\b|television|party|protest|demonstration|stadium|airport|station\b|metro|subway|bus\b|"
                        r"\bbirds?\b|birdsong|frogs?|toads?|insects?|cicadas?|crickets?|\bdogs?\b|cows?|sheep|roosters?|chickens?|\baves\b|v[öo]gel|"
                        r"foghorn|gospel|prayer|mosque|azan|adhan|sinos|glocken|cloches|campanas|\bno rain\b|\bfire\b|\bpipes?\b|geophone|walking|"
-                       r"\bman\b|woman|el pobre|ambience and", re.I)
+                       r"\bman\b|woman|el pobre|ambience and|\bsink\b|\btap\b|faucet|bathroom|shower|toilet|blood|foot ?steps|\bsteps\b|"
+                       r"whales?|dolphins?|orcas?|seals?\b|\bboats?\b|motorboat|\bships?\b|ferry|kayak|canoe|swimm|\bpool\b|aquarium", re.I)
+NOT_ABOUT_FIRE = re.compile(NOT_ABOUT.pattern.replace(r"|\bfire\b", ""), re.I)
 CONVERTED = re.compile(r"sonif|seismo|seismic|sped[ -]up|speeded|accelerat|time[ -]?compress|\bvlf\b|\belf\b|whistler|sferic|"
                        r"natural radio|auroral chorus|chorus|earthquake records|magnetosphere|infrasound|bloop|converted|audified|audification", re.I)
 MUSIC_SPEECH = re.compile(r"isrc|\.mid\b|midi|symphon|sonata|[ée]tude|\bop\. ?\d|opus|piano|guitar|violin|choir|hymn|"
@@ -81,7 +83,7 @@ LIGHT = re.compile(r"\blight\b|gentle|soft|drizzl|fine rain|sprinkl|nieselregen|
 ON = [(r"tin roof|metal roof|corrugated|zinc|iron roof|sheet metal|blechdach", "on a metal roof"), (r"plasti\w* roof", "on a plastic roof"),
       (r"roof|dach\b|techo|telhado|toit|streha", "on a roof"), (r"\btent\b|\bzelt\b|carpa", "on a tent"), (r"umbrella|schirm|paraguas|parapluie|d[ée]žnik", "on an umbrella"),
       (r"window|fenster|ventana|janela|fen[eê]tre|okno", "on a window"), (r"skylight|glass roof|greenhouse|gew[äa]chshaus", "on glass"),
-      (r"\bcar\b|\bauto\b|\bvan\b", "on a car"), (r"leaves|\bleaf|canopy|foliage|bl[äa]tter|hojas|feuilles|listje", "on leaves"),
+      (r"\bcar\b|\bauto\b", "on a car"), (r"leaves|\bleaf|canopy|foliage|bl[äa]tter|hojas|feuilles|listje", "on leaves"),
       (r"puddle|pf[üu]tze|charco|flaque", "in puddles"), (r"gutter|drain|downpipe|regenrinne|drainpipe|spout|canal[oó]n", "in a gutter"),
       (r"porch|veranda|terrace|balcon|balkon", "from a porch"), (r"under (a |the )?bridge|br[üu]cke|puente|\bpont\b", "under a bridge"),
       (r"awning|canvas|tarp|parasol", "on canvas"), (r"water(proof)? ?(jacket|coat)|\bhood\b", "on a raincoat")]
@@ -103,6 +105,68 @@ def first(table, text):
 
 
 def cap(s): return s[:1].upper() + s[1:]
+
+
+# ---------- the filters: each recording's facets as "group:value" tokens, the same words its conditions line uses
+CONTINENTS = {
+    "Africa": "Algeria|Angola|Benin|Botswana|Burkina Faso|Burundi|Cameroon|Central African Rep.|Chad|Congo|Côte d'Ivoire|Dem. Rep. Congo|Djibouti|Egypt|"
+              "Eq. Guinea|Eritrea|Ethiopia|Gabon|Gambia|Ghana|Guinea|Guinea-Bissau|Kenya|Lesotho|Liberia|Libya|Madagascar|Malawi|Mali|Mauritania|Morocco|"
+              "Mozambique|Namibia|Niger|Nigeria|Rwanda|S. Sudan|Senegal|Sierra Leone|Somalia|Somaliland|South Africa|Sudan|Tanzania|Togo|Tunisia|Uganda|"
+              "W. Sahara|Zambia|Zimbabwe|eSwatini|Réunion|Mauritius|Cape Verde|Cabo Verde|Seychelles|Comoros",
+    "Europe": "Albania|Austria|Belarus|Belgium|Bosnia and Herz.|Bulgaria|Croatia|Czechia|Denmark|Estonia|Finland|France|Germany|Greece|Hungary|Iceland|Ireland|"
+              "Italy|Kosovo|Latvia|Lithuania|Luxembourg|Macedonia|Moldova|Montenegro|Netherlands|Norway|Poland|Portugal|Romania|Serbia|Slovakia|Slovenia|"
+              "Spain|Sweden|Switzerland|Ukraine|United Kingdom|Russia|Malta|Andorra|Monaco|Liechtenstein|San Marino|Faroe Islands|Svalbard",
+    "Asia": "Afghanistan|Armenia|Azerbaijan|Bangladesh|Bhutan|Brunei|Cambodia|China|Cyprus|N. Cyprus|Georgia|India|Indonesia|Iran|Iraq|Israel|Japan|Jordan|"
+            "Kazakhstan|Kuwait|Kyrgyzstan|Laos|Lebanon|Malaysia|Mongolia|Myanmar|Nepal|North Korea|Oman|Pakistan|Palestine|Philippines|Qatar|Saudi Arabia|"
+            "South Korea|Sri Lanka|Syria|Taiwan|Tajikistan|Thailand|Timor-Leste|Turkey|Turkmenistan|United Arab Emirates|Uzbekistan|Vietnam|Yemen|"
+            "Singapore|Hong Kong|Bahrain|Maldives",
+    "North America": "Bahamas|Belize|Canada|Costa Rica|Cuba|Dominican Rep.|El Salvador|Greenland|Guatemala|Haiti|Honduras|Jamaica|Mexico|Nicaragua|Panama|"
+                     "Puerto Rico|Trinidad and Tobago|United States of America|Barbados|Martinique|Guadeloupe|Bermuda|Dominica|Grenada|Saint Lucia",
+    "South America": "Argentina|Bolivia|Brazil|Chile|Colombia|Ecuador|Falkland Is.|Guyana|Paraguay|Peru|Suriname|Uruguay|Venezuela|French Guiana",
+    "Oceania": "Australia|Fiji|New Caledonia|New Zealand|Papua New Guinea|Solomon Is.|Vanuatu|Niue|Samoa|Tonga|French Polynesia|Cook Islands|Kiribati|Guam|Palau",
+    "Antarctica": "Antarctica|Fr. S. Antarctic Lands",
+}
+CONTINENT = {c: k for k, v in CONTINENTS.items() for c in v.split("|")}
+
+
+def continent(country, lat, lon):
+    if country in CONTINENT: return CONTINENT[country]
+    if lat is None: return ""
+    if lat < -60: return "Antarctica"
+    if lon < -30: return "North America" if lat > 12 else "South America"
+    if lon > 110 and lat < 0 or lon > 160 or lon < -150: return "Oceania"
+    if lat < 36 and -20 < lon < 52: return "Africa"
+    return "Europe" if lon < 40 and lat > 36 else "Asia"
+
+
+def facets(text, lat=None, lon=None, date="", kind="recorded", country="", site=""):
+    f = ["kind:" + kind]
+    how = "heavy" if HEAVY.search(text) else "light" if LIGHT.search(text) else ""
+    if how: f.append("how:" + how)
+    on = first(ON, text)
+    if on: f.append("on:" + on)
+    st = first(SETTING, text)
+    if st: f.append("set:" + st)
+    if lat is not None:
+        z = "tropics" if abs(lat) < 23.5 else "Arctic" if lat > 66.5 else "Antarctic" if lat < -66.5 else ""
+        if z: f.append("zone:" + z)
+        c = continent(country, lat, lon)
+        if c: f.append("cont:" + c)
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?", date or "")
+    if m:
+        mo, hh = int(m.group(2)), m.group(4)
+        if hh is not None:
+            h = int(hh); f.append("time:" + ("night" if h >= 21 or h < 5 else "dawn" if h < 7 else "morning" if h < 11 else "midday" if h < 14 else "afternoon" if h < 18 else "evening"))
+        if 1 <= mo <= 12 and lat is not None and abs(lat) >= 23.5:
+            north = ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "autumn", "autumn", "autumn", "winter"]
+            f.append("season:" + (north[mo - 1] if lat > 0 else north[(mo + 5) % 12]))
+    if site: f.append("src:" + site)
+    return f
+
+
+def site_of(play):
+    return "Freesound" if "freesound.org" in play else "radio aporee" if play.startswith("ia:aporee_") else "Wikimedia Commons" if play.startswith("wm:") else \
+           "NOAA" if "noaa.gov" in play else "Internet Archive" if play.startswith("ia:") else "other"
 
 
 def conditions(text, lat=None, date="", elev=""):
@@ -136,6 +200,11 @@ def conditions(text, lat=None, date="", elev=""):
         if e >= 800: parts.append("{:,} m up".format(int(round(e, -1))))
     except (TypeError, ValueError): pass
     return " · ".join(parts)
+
+
+# Freesound is full of sound design: anything its own tags call made, processed or an effect is left out
+FS_MADE = re.compile(r"\b(foley|synth\w*|sound-?design|designed|sfx|sound-?effects?|game|games|processed|manipulated|cinematic|trailer|loops?|loopable|seamless|"
+                     r"drone|ambient-?music|music|edm|generated|procedural|simulat\w*|fake|artificial|layered|reverse[d]?|whoosh|glitch|vst|plugin|ae|tts)\b", re.I)
 
 
 def allowed(code): return bool(code) and PLAY.get(code.split("@")[0]) is True
@@ -254,7 +323,8 @@ def place_name(raw, country, lat, lon, names):  # "Trate 7, 2213 Zgornja Velka, 
     parts = [x for k, x in enumerate(parts) if x not in parts[:k]]
     if town is None and len(parts) >= 3: town = parts[-2]  # street, town, region: the town
     if town: parts = [town]
-    tail = {"United States of America": "United States", "Dem. Rep. Congo": "DR Congo", "Bosnia and Herz.": "Bosnia and Herzegovina", "Dominican Rep.": "Dominican Republic", "Czechia": "Czech Republic"}.get(country, country) or "at sea, %.1f° %s %.1f° %s" % (abs(lat), "S" if lat < 0 else "N", abs(lon), "W" if lon < 0 else "E")
+    tail = {"United States of America": "United States", "Dem. Rep. Congo": "DR Congo", "Bosnia and Herz.": "Bosnia and Herzegovina", "Dominican Rep.": "Dominican Republic", "Czechia": "Czech Republic"}.get(country, country) or "%.1f° %s, %.1f° %s" % (  # no country under it on the coarse map: a small island or the sea
+abs(lat), "S" if lat < 0 else "N", abs(lon), "W" if lon < 0 else "E")
     return (", ".join(parts[-1:] + [tail]) if parts else tail[:1].upper() + tail[1:]), country
 
 
@@ -272,7 +342,7 @@ def main():
     hp = os.path.join(ROOT, "scripts", "realms", "hand_picked.json")
     drop = set((json.load(open(hp, encoding="utf-8")).get("earth") or {}).get("drop", [])) if os.path.exists(hp) else set()
     commons, noaa, ia, ia_files = load("commons.json", {}), load("noaa.json", []), load("ia.json", {}), load("ia_files.json", {})
-    places, coords = load("places.json", {}), load("coords.json", {})
+    places, coords, freesound = load("places.json", {}), load("coords.json", {}), load("freesound.json", {})
     world = Countries()
     out, why = defaultdict(list), Counter()  # phenomenon -> [candidate]
 
@@ -282,6 +352,7 @@ def main():
 
     for el, name, spec in [(e, n, s) for e, d in EARTH.items() for n, s in d.items()]:
         wre = words_re(name, spec)
+        na = NOT_ABOUT_FIRE if name == "Wildfires" else NOT_ABOUT  # "fire" alone is off-topic everywhere but under wildfires
         for x in noaa:  # under water; NOAA doesn't say where
             if x["phenomenon"] == name:
                 note = "Hydrophone" + (", amplified" if "amplified" in x["file"] else "") + "; NOAA and partners' passive acoustic monitoring"
@@ -293,7 +364,7 @@ def main():
             if r.get("restrict"): why["restricted"] += 1; continue
             if not (MIN_S <= (r.get("dur") or 0) <= MAX_S): why["length"] += 1; continue
             if FAKE.search(title) or FAKE.search(desc[:200]): why["fake or not nature"] += 1; continue
-            if NOT_ABOUT.search(title) or BINOMIAL.search(title): why["about something else"] += 1; continue
+            if na.search(title) or BINOMIAL.search(title): why["about something else"] += 1; continue
             if MUSIC_SPEECH.search(title) or MUSIC_SPEECH.search(desc[:160]) or "midi" in r["mime"]: why["music, speech or space"] += 1; continue
             if r["mime"].startswith("video/") and not (r.get("via", "").startswith("cat:") or SOUNDY.search(title)): why["video not about the sound"] += 1; continue
             if not wre.search(title) and not r.get("via", "").startswith("cat:"): why["word not in title"] += 1; continue
@@ -319,7 +390,7 @@ def main():
             if FAKE.search(it["title"]) or MUSIC_SPEECH.search(it["title"]): why["fake, music or speech"] += 1; continue
             m = wre.search(what)
             if not m: why["word only in the place name"] += 1; continue
-            if NOT_ABOUT.search(what): why["about something else"] += 1; continue  # "traffic and rain": not only the rain
+            if na.search(what): why["about something else"] += 1; continue  # "traffic and rain": not only the rain
             if spec.get("not") and re.search(spec["not"], what, re.I): why["not this phenomenon"] += 1; continue
             creator = it.get("creator") if isinstance(it.get("creator"), str) else " ".join(it.get("creator") or [])
             kind = "converted" if CONVERTED.search(text) else "recorded"
@@ -342,7 +413,7 @@ def main():
                 t = (f.get("title") or bare(f["name"])) if album else title
                 if album and not (wre.search(t) or (mcg and spec.get("radio") and re.search(spec["radio"], t, re.I))): continue
                 if not album and not wre.search(t): why["word not in title"] += 1; continue
-                if FAKE.search(t) or NOT_ABOUT.search(t) or BINOMIAL.search(t) or MUSIC_SPEECH.search(t): why["about something else"] += 1; continue
+                if FAKE.search(t) or na.search(t) or BINOMIAL.search(t) or MUSIC_SPEECH.search(t): why["about something else"] += 1; continue
                 if not (MIN_S <= secs(f.get("len")) <= MAX_S): why["length"] += 1; continue
                 shown = tidy(re.sub(r"^(track\s*)?\d+[\s._-]*", "", re.sub(r"-\d{6,}$", "", t), flags=re.I))
                 if spec.get("not") and re.search(spec["not"], shown, re.I): why["not this phenomenon"] += 1; continue
@@ -357,6 +428,27 @@ def main():
                 by = tidy(re.sub(r"@\S*", "", creator)) or "Internet Archive uploader"
                 c["row"] = ["ia:" + ident + "/" + f["name"], shown, by[:80], code, "https://archive.org/details/" + ident, kind, x]
                 add(name, c)
+        for it in freesound.get(name, []):  # Freesound: recorded by its members, many with the place they pinned
+            code = lic_url(it.get("license"))
+            if not allowed(code): why["license"] += 1; continue
+            if not it.get("mp3"): why["Freesound: no preview"] += 1; continue
+            if not (MIN_S <= (it.get("duration") or 0) <= MAX_S): why["length"] += 1; continue
+            title = tidy(bare(it.get("name") or "")); desc = re.sub(r"<[^>]+>", " ", it.get("description") or "")
+            tags = " ".join(it.get("tags") or []).lower()
+            if FAKE.search(title) or FAKE.search(desc[:200]) or FS_MADE.search(tags) or FS_MADE.search(title): why["fake, made or effect"] += 1; continue
+            if na.search(title) or BINOMIAL.search(title): why["about something else"] += 1; continue
+            if MUSIC_SPEECH.search(title) or MUSIC_SPEECH.search(desc[:160]): why["music, speech or space"] += 1; continue
+            if not wre.search(title): why["word not in title"] += 1; continue
+            if name == "The deep ocean" and not re.search(r"ocean|\bsea\b|marine|reef|\bbay\b|offshore|deep", title + " " + tags, re.I): why["Freesound: under water, not the sea"] += 1; continue
+            if spec.get("not") and re.search(spec["not"], title, re.I): why["not this phenomenon"] += 1; continue
+            kind = "converted" if CONVERTED.search(title + " " + desc[:300]) else "recorded"
+            ll = None
+            try:
+                if it.get("geotag"): a, b = (float(v) for v in it["geotag"].split()[:2]); ll = (a, b) if (a, b) != (0.0, 0.0) else None
+            except ValueError: pass
+            row = ["url:" + it["mp3"], title, (it.get("username") or "Freesound member")[:80], code, it.get("url") or "https://freesound.org/s/%s/" % it["id"], kind,
+                   {"more": ["Freesound", "https://freesound.org/search/?" + urllib.parse.urlencode({"q": spec["words"][0]})]}]
+            add(name, {"row": row, "ll": ll, "text": title + " " + desc[:400] + " " + tags, "score": OPEN.get(code.split("@")[0], 3) + (0 if ll else 1)})
 
     # ---------- pick, per phenomenon: as many countries as there are, open licenses first, a few per recordist
     nodes = [["e", "Earth", "", W / 2, 0, "#2f8f9a", 0, -1, "", "", 0]]
@@ -407,12 +499,13 @@ def main():
                     row[6] = dict(row[6]); row[6]["where"] = pname
                     if cond: row[6]["note"] = cond + ((" · " + row[6]["note"]) if row[6].get("note") else "")
                     row[6]["ll"] = [round(c["ll"][0], 2), round(c["ll"][1], 2)]
+                    row[6]["f"] = facets(c.get("text", ""), c["ll"][0], c["ll"][1], c.get("date", ""), row[5], c.get("country", ""), site_of(row[0]))
                     rows.append(row); kinds[row[5]] += 1
                 countries[cs[0]["country"]] += 1
                 x, y = xy(lat, lon)
                 jx = (pi % 3 - 1) * .35; jy = (pi // 3 % 3 - 1) * .35  # phenomena recorded at the same spot sit side by side
                 nid = "p" + hashlib.md5((name + pname + str(round(lat, 3)) + str(round(lon, 3))).encode()).hexdigest()[:10]
-                fam_nodes.append(([nid, pname, fid, round(x + jx, 2), round(y + jy, 2), "", len(rows), 0, "", name, 1], rows))
+                fam_nodes.append(([nid, pname, fid, round(x + jx, 2), round(y + jy, 2), "", len(rows), 0, "", name, 1, " ".join(sorted({t.replace(" ", "_") for r in rows for t in r[6]["f"]}))], rows))
                 fam_pts.append((x, y))
             loose_keep = []
             for c in loose:
@@ -421,13 +514,14 @@ def main():
                 by_n[c["row"][2]] += 1; used.add(c["row"][0])
                 row = c["row"]; row[6] = dict(row[6]); cond = conditions(c.get("text", ""))
                 if cond: row[6]["note"] = cond + ((" · " + row[6]["note"]) if row[6].get("note") else "")
+                row[6]["f"] = facets(c.get("text", ""), kind=row[5], site=site_of(row[0]))
                 loose_keep.append(row); kinds[row[5]] += 1
             if fam_nodes:
                 cx_ = sum(p[0] for p in fam_pts) / len(fam_pts); cy_ = sum(p[1] for p in fam_pts) / len(fam_pts)
                 nodes.append([fid, name, "e", round(cx_, 1), round(cy_, 1), COLOURS[name], 0, -1, NOTES.get(name, ""), "family", 0])
                 for n, rows in fam_nodes:
                     n[7] = put(n[0], rows); nodes.append(n)
-            if loose_keep: unplaced_nodes.append(([fid + "x", name, "unplaced", 0, 0, COLOURS[name], len(loose_keep), 0, NOTES.get(name, ""), "", -1], loose_keep))
+            if loose_keep: unplaced_nodes.append(([fid + "x", name, "unplaced", 0, 0, COLOURS[name], len(loose_keep), 0, NOTES.get(name, ""), "", -1, " ".join(sorted({t.replace(" ", "_") for r in loose_keep for t in r[6]["f"]}))], loose_keep))
             report.append("  %-28s %3d on the map in %2d countries, %d without a place" % (name, sum(n[6] for n, _ in fam_nodes), len({c["country"] for c in keep}), len(loose_keep)))
     if unplaced_nodes:
         nodes.append(["unplaced", "Place not given", "e", 0, 0, "#7a8a99", 0, -1, "Recordings whose source doesn't say where they were made.", "", -1])
@@ -438,7 +532,7 @@ def main():
     for f in os.listdir(os.path.join(OUT, "items")): os.remove(os.path.join(OUT, "items", f))
     js = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(OUT, "nodes.js"), "w", encoding="utf-8", newline="\n") as f:
-        f.write("// Earth: built by scripts/realms/build_earth.py. node: [id, name, parent, x, y, colour, items, chunk, note, phenomenon, label weight (-1: off the map)]\n")
+        f.write("// Earth: built by scripts/realms/build_earth.py. node: [id, name, parent, x, y, colour, items, chunk, note, phenomenon, label weight (-1: off the map), filter tokens of its recordings]\n")
         f.write('(window.EN_REALM_DATA = window.EN_REALM_DATA || {})["earth"] = {"title":"Earth","geo":%s,"nodes":[\n' % js({"w": W, "h": H, "bg": []}))
         f.write(",\n".join(js(n) for n in nodes)); f.write("\n]};\n")
     for i, rows in chunks.items():

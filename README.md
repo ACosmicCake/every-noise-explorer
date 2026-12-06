@@ -186,7 +186,7 @@ Build: `python scripts/realms/build_languages.py`. Hand drops (off-topic voice c
 
 ### Earth
 
-A world map of where the sounds of the Earth were recorded: **848 recordings from 752 places in 91 countries** (821 recorded, 27 converted), built 2026-12-06. Every dot is a place, and each recording says what it is, where and in what conditions, as far as the recording itself says:
+A world map of where the sounds of the Earth were recorded: **1,295 recordings from 1,093 places in 103 countries** (1,262 recorded, 33 converted), built 2026-12-06. Every dot is a place, and each recording says what it is, where and in what conditions, as far as the recording itself says:
 - how strong: light (drizzle, gentle) or heavy (a downpour, a cloudburst, a monsoon);
 - on what: a metal or plastic roof, a tent, an umbrella, a window, leaves, puddles, a gutter, under a bridge;
 - the setting: rainforest, forest, desert, grassland, mountains, coast, a town, a garden, fields, a lake, a cave, an island, a wetland, ice; and the tropics or the Arctic, from where it is;
@@ -195,7 +195,15 @@ A world map of where the sounds of the Earth were recorded: **848 recordings fro
 
 These come from the recording's own title and notes (in English and the main languages of the map), its place and its date; nothing is guessed. Each phenomenon (rain, hail, waterfalls, rivers, waves, wind, thunder, storms, glaciers, singing ice, volcanoes, geysers, the deep ocean, natural radio...) is a family on the map: **All kinds of sound** lists them; pick one and the rest fade, and its panel lists all its recordings, one country after another. Recordings whose source doesn't say where they were made are under **Place not given**, off the map.
 
-Each phenomenon has up to 70 recordings on the map, spread over as many countries as there are, at most 4 from one recordist and 3 in one dot. Every one is marked:
+**Filters**: the **Filters** button over the map opens a panel of every facet the recordings have, each with how many places would match:
+- kind of sound, continent, setting (rainforest, desert, coast...), how strong (light or heavy), what it falls on (a roof, a tent, leaves...), time of day, season, zone (the tropics, the Arctic), recorded or converted, and source;
+- within a group any chosen value will do (rain or hail), across groups all must hold (rain, in South America, at night);
+- the map fades every dot that doesn't match, and the lists, the dice, **Next** and **Keep playing** keep to what does;
+- the choice is kept in the address (`#realm=earth&f=snd:Rain|cont:South America`), so it can be bookmarked or shared.
+
+The facets come from the same words as the conditions line; each recording carries them (`f` in its extra), and each place the set of its recordings' (the node's 12th field).
+
+Each phenomenon has up to 100 recordings on the map, spread over as many countries as there are, at most 4 from one recordist and 3 in one dot. Every one is marked:
 - **Recorded**: a microphone or hydrophone where it happened.
 - **Converted**: waves the ear can't hear, made audible: lightning's and the aurora's radio waves (VLF) heard through a receiver, and seismograph records sped up.
 
@@ -204,7 +212,7 @@ Where from:
 - Wikimedia Commons: its sound categories (rain, waterfalls, rivers, thunder) and audio files with the phenomenon in their title; placed where the file's page gives coordinates.
 - NOAA Fisheries: public-domain clips recorded under water (rain, a thunderstorm, an earthquake, ice calving, singing ice, the quiet ocean); NOAA doesn't say where.
 - Yellowstone's sound library from the National Park Service, and Stephen McGreevy's natural radio recordings.
-- **No Freesound**: there is no Freesound key yet, so none of its recordings are here. With one, the empty and thin ones (tornadoes, landslides, wildfires, avalanches, lava) could be filled.
+- [Freesound](https://freesound.org/): sounds its members recorded, CC0, CC BY or CC BY-NC only, through its API (phase `freesound`; the key is in the git-ignored `work/keys.json` and goes in a request header). Geotagged ones are placed where they were pinned. Freesound holds a lot of sound design, so anything its own tags call synthesized, processed, layered, a loop, an effect or for games is left out. It plays Freesound's MP3 preview.
 
 Strict about fakes, in `build_earth.py`:
 - Out: relaxation and sleep tracks, hours-long loops, "white noise", music (and MIDI), speech and readings, news, performances, sound effects and simulations.
@@ -214,7 +222,7 @@ Strict about fakes, in `build_earth.py`:
 
 Space (Mars, the planets, sonified stars) was taken out on 2026-12-06; it is in the git history before that.
 
-Fetch: `python scripts/realms/fetch_earth.py` (phases: commons, noaa, ia, field, places, coords; resumable). Build: `python scripts/realms/build_earth.py`; the land under the map: `python scripts/realms/build_land.py`. Check: `python scripts/realms/check.py earth`; listening list: `work/review/earth_listen.md`.
+Fetch: `python scripts/realms/fetch_earth.py` (phases: commons, noaa, ia, field, places, coords, freesound; resumable). Build: `python scripts/realms/build_earth.py`; the land under the map: `python scripts/realms/build_land.py`. Check: `python scripts/realms/check.py earth`; listening list: `work/review/earth_listen.md`.
 
 ## Data
 
