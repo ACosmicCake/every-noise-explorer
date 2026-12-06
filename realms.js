@@ -28,7 +28,7 @@ const REALMS = {
   _test: { name: "Player test", color: "#8a7f99", what: "One real item from each kind of source, for testing the player.", from: "xeno-canto, iNaturalist, Wikimedia Commons, Internet Archive, NOAA, YouTube, Macaulay Library, SoundCloud, Radio Browser", hidden: true },
 };
 const KINDS = { recorded: "Recorded", converted: "Converted", sonified: "Sonified", recreated: "Recreated" };
-const KIND_TIP = { recorded: "A microphone in air or water", converted: "Vibrations or waves shifted into the range people can hear", sonified: "Numbers turned into tones", recreated: "Synthesised or acted out" };
+const KIND_TIP = { recorded: "Recorded with a microphone", converted: "Vibrations or waves shifted into the range people can hear", sonified: "Numbers turned into tones", recreated: "Synthesised or acted out" };
 
 // ---------- licenses (data/realms/licenses.js)
 const LIC = () => window.EN_LICENSES || { play: {}, names: {} };
@@ -59,7 +59,7 @@ async function realmData(k) {
   for (const n of nodes) { const p = byId.get(n.parent); n.depth = p ? p.depth + 1 : 0; n.up = p || null; if (d.pack && !n.r) n.r = d.pack.leaf; if (!n.color && p) n.color = p.color; } // parents come before their children
   for (const n of nodes) n.total = n.items; // items in the node and everything under it, for sizing dots
   for (const n of [...nodes].reverse()) if (n.parent && byId.has(n.parent)) byId.get(n.parent).total += n.total;
-  return R[k] = { nodes, byId, kids, title: d.title, pack: d.pack || null };
+  return R[k] = { nodes, byId, kids, title: d.title, pack: d.pack || null, geo: d.geo || null };
 }
 async function itemsOf(node) {
   if (node.list) return node.list;
@@ -261,12 +261,13 @@ function fit() {
   const d = R[realm]; if (!d || !d.nodes.length) return;
   const top0 = d.pack && d.nodes[0], xs = top0 ? [top0.x - top0.r, top0.x + top0.r] : d.nodes.map(n => n.x), ys = top0 ? [top0.y - top0.r, top0.y + top0.r] : d.nodes.map(n => n.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const top = 110, bottom = (document.getElementById("rDock").offsetHeight || 90) + 70, room = Math.max(120, H - top - bottom); // clear of the bar at the top and the player
-  cam.k = Math.min(4, Math.min((W - (d.pack ? 40 : 180)) / Math.max(1, x1 - x0), room / Math.max(1, y1 - y0)));
+  cam.k = Math.min(4, Math.min((W - (d.pack || d.geo ? 40 : 180)) / Math.max(1, x1 - x0), room / Math.max(1, y1 - y0)));
   cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2 + (bottom - top) / 2 / cam.k;
   draw();
 }
 function centre(n) {
   const d = R[n.realm];
+  if (d && d.geo && n.items) cam.k = Math.max(cam.k, Math.min(W, H) / 160); // a language is shown with its neighbours round it
   if (d && d.pack) { const g = n.items && n.up ? n.up : n, room = Math.min(W, H - 200) * .42; cam.k = Math.min(400, Math.max(cam.k, room / Math.max(g.r, d.pack.leaf * 4))); } // a species is shown with its family round it
   cam.x = n.x; cam.y = n.y; draw();
 }
@@ -276,6 +277,7 @@ function draw() {
   cx.clearRect(0, 0, W, H);
   if (!d || !d.nodes.length) return;
   if (d.pack) return drawPack(d, c);
+  if (d.geo) return drawGeo(d, c);
   cx.lineWidth = 1; cx.strokeStyle = c.line;
   for (const n of d.nodes) { const p = d.byId.get(n.parent); if (!p) continue; const [a, b] = toScreen(n), [e, f] = toScreen(p); cx.beginPath(); cx.moveTo(a, b); cx.lineTo(e, f); cx.stroke(); }
   const playingNode = cur && !isPaused() ? cur.node : null;
@@ -330,7 +332,42 @@ function nodeAtPack(d, x, y) { // the species under the pointer, else the smalle
   }
   return best || grp;
 }
-function nodeAt(x, y) { const d = R[realm]; if (!d) return null; if (d.pack) return nodeAtPack(d, x, y); let best = null, bd = 1e9; for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n) + 6, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
+// a map: the realm's places as dots (every other known place a faint dot behind them), groups that aren't places as
+// headings over their own dots, labels where they fit, the most spoken first. A dot's r is its label weight (a place's
+// is 1 or more); r .5 marks a symbol drawn in its dot (the IPA chart), r .7 a dot that always has its label.
+const geoDot = n => n.r === .5 ? Math.max(7, 6 * cam.k) : n.r === .7 ? Math.max(4, 3.5 * cam.k) : Math.max(2.4, 1.9 * cam.k);
+function drawGeo(d, c) {
+  const k = cam.k, bg = d.geo.bg || [], playingNode = cur && !isPaused() ? cur.node : null;
+  const fam = sel && (sel.items ? sel.up : sel.depth === 1 ? sel : null); // a family picked: the rest fades
+  cx.fillStyle = c.ink2; cx.globalAlpha = .28; const s = Math.max(1, 1.1 * k);
+  for (let i = 0; i < bg.length; i += 2) { const a = (bg[i] - cam.x) * k + W / 2, b = (bg[i + 1] - cam.y) * k + H / 2; if (a > -2 && b > -2 && a < W + 2 && b < H + 2) cx.fillRect(a - s / 2, b - s / 2, s, s); }
+  cx.globalAlpha = 1;
+  const labels = [];
+  for (const n of d.nodes) {
+    const [a, b] = toScreen(n);
+    if (!n.items) { if (n.depth && !n.alt && onScreen(a, b, 200)) labels.push([n, a, b - (n.depth === 1 ? 18 : 10), 1e7 / n.depth]); continue; } // headings for groups that aren't families
+    const r = geoDot(n); if (!onScreen(a, b, r + 2)) continue;
+    cx.globalAlpha = fam && n.up !== fam ? .22 : 1; cx.fillStyle = n.color;
+    cx.beginPath(); cx.arc(a, b, r, 0, 7); cx.fill(); cx.globalAlpha = 1;
+    if (n.r === .5) { cx.fillStyle = c.base; cx.font = `600 ${Math.round(r * 1.15)}px system-ui, sans-serif`; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(n.name, a, b + 1); } // an IPA symbol in its dot
+    else labels.push([n, a, b + r + 8, (fam && n.up === fam ? 1e5 : 0) + (n.r === .7 ? 1e6 : n.r)]);
+    if (n === sel || n === hover || n === playingNode) { cx.lineWidth = 2.5; cx.strokeStyle = c.ink; cx.beginPath(); cx.arc(a, b, r + 3, 0, 7); cx.stroke(); }
+  }
+  if (fam) { const [a, b] = toScreen(fam); labels.push([fam, a, b, 1e8]); }
+  const prio = ([n, , , w]) => (n === sel || n === hover ? 1e9 : 0) + w;
+  labels.sort((p, q) => prio(q) - prio(p));
+  const boxes = []; cx.textAlign = "center"; cx.textBaseline = "middle";
+  for (const [n, a, b] of labels.slice(0, 700)) {
+    const head = !n.items, size = head ? (n.depth === 1 ? 17 : 14) : 12;
+    cx.font = `${head ? 650 : 500} ${size}px system-ui, sans-serif`;
+    const w = Math.min(220, cx.measureText(n.name).width), box = [a - w / 2 - 3, b - size / 2 - 2, a + w / 2 + 3, b + size / 2 + 2];
+    if (boxes.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
+    boxes.push(box);
+    cx.lineWidth = 3; cx.strokeStyle = c.base; cx.strokeText(n.name, a, b, 220); cx.fillStyle = head && n.depth === 1 && n.alt ? n.color : c.ink; cx.fillText(n.name, a, b, 220);
+  }
+}
+function nodeAtGeo(d, x, y) { let best = null, bd = 1e18; for (const n of d.nodes) { if (!n.items) continue; const [a, b] = toScreen(n), r = geoDot(n) + 5, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
+function nodeAt(x, y) { const d = R[realm]; if (!d) return null; if (d.pack) return nodeAtPack(d, x, y); if (d.geo) return nodeAtGeo(d, x, y); let best = null, bd = 1e9; for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n) + 6, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
 function bindMap() {
   let drag = null, moved = false;
   cv.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; moved = false; cv.setPointerCapture(e.pointerId); });

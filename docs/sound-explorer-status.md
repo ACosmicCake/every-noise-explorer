@@ -2,7 +2,7 @@
 
 Running status for the plan in `docs/sound-explorer-plan.md`. Any later session starts here.
 
-**Last update:** 2026-12-05, step 1 (groundwork) done and committed on branch `claude/project-thread-cx7yze` (not pushed). No realm has real data yet.
+**Last update:** 2026-12-06. Groundwork and Animals are merged into main. Languages and voices is built on branch `claude/languages-realm` (see "Languages and voices" below).
 
 **How this was measured:** small sample queries and counts only, User-Agent `site-check/1.0`, about 1 request a second (Wikimedia much slower, see below). Counts are as of 2026-12-05.
 
@@ -12,7 +12,7 @@ Running status for the plan in `docs/sound-explorer-plan.md`. Any later session 
 |---|---|
 | 0. Survey | **done** (this file) |
 | 1. Groundwork (realm switcher, player adapters, now-playing card) | **done**, see "Step 1" below |
-| 2–5. Realms | not started |
+| 2–5. Realms | **Animals done** (15,268 species, merged). **Languages and voices done** (682 languages, branch `claude/languages-realm`). Earth and Human-made not started |
 | 6. Links between realms | not started |
 | 7. Music gaps | `scripts/fetch_apple.py` and `scripts/fetch_youtube.py` may still be running from the last session; not touched |
 | 8. Audit and publish | not started |
@@ -87,6 +87,16 @@ No account is needed for iNaturalist, GBIF, Radio Browser, the Internet Archive,
 - **USGS:** no audio index found. Hand-pick, or take what Commons holds.
 
 ### Languages and voices
+
+**Built 2026-12-06** on branch `claude/languages-realm`: 682 languages in 58 families, 1,366 recordings (524 languages with a person speaking or a sentence, 100 IPA sounds, 43 voice-technique recordings). What happened to the plans below:
+- Wikitongues: 701 videos, from Wikitongues' own list. About a fifth are under Wikitongues' own copyright and play only as YouTube embeds; 6 that YouTube won't embed are dropped by hand.
+- Tatoeba: the per-language API, as planned. Audio exists in only about 40 languages, so it adds 23 sentences.
+- Lingua Libre: 504 words, with macrolanguage codes mapped (arb/ara, swh/swa and so on).
+- Commons "<Language> pronunciation" for big languages the others miss: 9 languages found, 7 words kept.
+- IPA chart: 100 of 101 cells. Files whose page names no author credit their first uploader.
+- Voices: 9 techniques from Commons categories; 10 off-topic files dropped by hand (`scripts/realms/hand_picked.json`).
+- UCLA: still link-only (its audio is broken), not used.
+- **Open:** 90 languages with a million speakers or more have no free recording (`work/review/languages_missing.md`; the biggest are Jinyu, Xiang, Saidi Arabic, Awadhi and Magahi). The 30 recordings in `work/review/languages_listen.md` need a human ear.
 
 - **Glottolog** (CC BY 4.0), v5.4 of 2026-11-10.
   - `cldf/languages.csv` is 2.5 MB, the only file needed; no large download.

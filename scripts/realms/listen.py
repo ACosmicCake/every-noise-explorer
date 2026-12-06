@@ -8,6 +8,8 @@ import os, random, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check import ROOT, load  # noqa: E402
 
+WRONG = {"animals": "the wrong animal, people talking over it, mostly noise, or not the kind it claims",
+         "languages": "another language than it says, a different word or sentence, a voice technique that isn't one, or mostly noise"}
 KIND = {"recorded": "a recording", "converted": "a recording shifted into hearing range", "sonified": "data turned into sound", "recreated": "a recreation"}
 
 
@@ -26,7 +28,7 @@ def main():
     pool = [(nid, it) for nid, rows in items.items() for it in rows if lic["play"].get(it[3].split("@")[0]) is True]
     pick = random.Random(seed).sample(pool, min(count, len(pool)))
     lines = [f"# Listen: {realm}", "", f"{len(pick)} random items of {len(pool):,} (seed {seed}). Open each link, listen, and note anything that is not what it says:",
-             "the wrong animal, people talking over it, mostly noise, or not the kind it claims. Reply with the numbers that are wrong.", ""]
+             WRONG.get(realm, "something other than it says, mostly noise, or not the kind it claims") + ". Reply with the numbers that are wrong.", ""]
     for i, (nid, it) in enumerate(pick, 1):
         play, title, who, license_, credit, kind, x = it
         why = f" {x['why']}" if x.get("why") else ""

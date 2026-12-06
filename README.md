@@ -145,6 +145,33 @@ Built 2026-12-06: **15,268 species and 39,688 recordings**: 10,096 birds, 2,574 
 
 Fetch: `python scripts/realms/fetch_animals.py` (several hours at one request a second; run it again to carry on). Build: `python scripts/realms/build_animals.py`.
 
+### Languages and voices
+
+A world map of the languages that have a recording, placed by Glottolog's coordinates and coloured by family. Every other known language is a faint dot behind them, so the map also shows where nothing has been found yet. Below the map are the sounds of speech (the IPA chart: consonants, vowels and clicks) and a row of voice techniques. Each language has up to 4 recordings: one or two people speaking it, a sentence read aloud, then single words.
+
+Built 2026-12-06: **682 languages in 58 families, 1,366 recordings**:
+- 524 languages with a person speaking or a sentence;
+- 100 IPA sounds;
+- 43 recordings of 9 voice techniques: throat singing, yodelling, kulning, whistled speech, beatboxing, lullabies, ululation, cantu a tenore and speech synthesis.
+
+224 of the 314 languages with a million speakers or more have a recording; the rest are listed in `work/review/languages_missing.md`. The map is 123 KB and its recordings 280 KB in 7 parts, loaded only when the realm is opened.
+
+| Source | What | License |
+|---|---|---|
+| [Wikitongues](https://wikitongues.org/) | A person speaking their language, from Wikitongues' own list of videos. Most play from Wikimedia Commons. Videos Wikitongues keeps under its own copyright (about a fifth) play in YouTube's player, and only if YouTube allows them to be embedded. | Each video's own license (mostly CC BY-SA 4.0 or BY-NC 4.0); YouTube embeds for the rest |
+| [Tatoeba](https://tatoeba.org/) | A sentence read aloud, with its text. Tatoeba has audio in only about 40 languages. | Each recording's own license (BY-NC, BY, BY-NC-ND and others) |
+| [Lingua Libre](https://lingualibre.org/) | Single words read aloud, on Wikimedia Commons. The language comes from Lingua Libre's own category code, never from a title. | CC0, CC BY-SA 4.0 or CC BY 4.0, as each speaker chose |
+| Wikimedia Commons | Three kinds of recording:<br>- "&lt;Language&gt; pronunciation" words, for big languages the sources above miss;<br>- the IPA chart recordings;<br>- the voice techniques, from their Commons categories.<br><br>Where a file's page names no author, the credit goes to whoever first uploaded it. | Each file's own license |
+| [Glottolog](https://glottolog.org/) 5.4 | Languages, families, ISO codes and coordinates | CC BY 4.0 |
+| Wikidata (through QLever) | Number of speakers and English names, to pick which languages to look up | CC0 |
+
+Fetch: `python scripts/realms/fetch_languages.py`.
+- Phases: glottolog, speakers, wikitongues, lingualibre, tatoeba, ipa, voices, pron. Name some to run only those.
+- Run it again to carry on where it stopped.
+- Commons answers an unidentified client slowly, so a full fetch takes a few hours.
+
+Build: `python scripts/realms/build_languages.py`. Hand drops (off-topic voice clips, videos that can't be embedded) are under `"languages"` in `scripts/realms/hand_picked.json`.
+
 ## Data
 
 | Field | Where it comes from |
