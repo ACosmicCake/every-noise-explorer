@@ -44,6 +44,7 @@ body[data-realm] #rPanel { bottom: calc(var(--rdock, var(--dock)) + var(--gap) *
 .rrow { display: flex; align-items: center; gap: 2px; }
 .ritem { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 8px; border: 0; border-radius: 14px; background: none; text-align: left; }
 .ritem:hover { background: var(--wash); }
+.ritem .t small.note { white-space: normal; opacity: .85; } /* what you are hearing, for a converted or sonified sound */
 .ritem.on { background: color-mix(in oklab, var(--accent) 16%, transparent); }
 .ritem .pl { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--on); }
 .ritem .pl .ic { width: 16px; height: 16px; }

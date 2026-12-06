@@ -176,6 +176,44 @@ Fetch: `python scripts/realms/fetch_languages.py`.
 
 Build: `python scripts/realms/build_languages.py`. Hand drops (off-topic voice clips, videos that can't be embedded) are under `"languages"` in `scripts/realms/hand_picked.json`.
 
+### Earth and space
+
+One realm, two halves on its map: Earth and Space (40 kinds of sound, 179 recordings). Every recording says what kind of sound it is.
+
+#### Earth
+
+Weather, water, ice, fire and rock, under water and the sky: 23 kinds of sound, 115 recordings (106 recorded, 9 converted). Each phenomenon (rain, thunder, glaciers, singing ice, volcanoes, geysers, whistlers...) holds up to 6 recordings, at most 2 from one recordist, and every one is marked:
+
+- **Recorded**: a microphone or hydrophone where it happened.
+- **Converted**: waves the ear can't hear, made audible. Lightning's and the aurora's radio waves (VLF) heard through a receiver, and seismograph records sped up.
+
+Where from:
+- Wikimedia Commons: its sound categories (rain, waterfalls, rivers, thunder), and audio files with the phenomenon in their title.
+- NOAA Fisheries: 6 public-domain clips recorded under water (rain, a thunderstorm, an earthquake, ice calving, singing ice, the quiet ocean).
+- The Internet Archive, field recordings only: radio aporee's sound map, Yellowstone's sound library from the National Park Service, and Stephen McGreevy's natural radio recordings (public domain).
+- **No Freesound**: there is no Freesound key yet, so none of its recordings are here. With one, the empty and thin ones (tornadoes, landslides, wildfires, avalanches, the aurora) could be filled.
+
+Strict about fakes, in `build_earth.py`:
+- Out: relaxation and sleep tracks, hours-long loops, "white noise", music (and MIDI), speech and readings, news, sound effects and simulations.
+- Out: anything mostly about animals or people, and anything whose title only names the place.
+- Videos stay only when they are in a sound category or say they are about the sound.
+- Lengths from 4 seconds to 20 minutes.
+- Hand drops are under `"earth"` in `scripts/realms/hand_picked.json`.
+
+Fetch: `python scripts/realms/fetch_earth.py` (phases: commons, noaa, ia, field; resumable). Build: `python scripts/realms/build_earth.py`, which builds both halves into `data/realms/earth/`. Check: `python scripts/realms/check.py earth`; listening list: `work/review/earth_listen.md`.
+
+#### Space
+
+Sound from space, hand-picked from mission pages: 17 bodies and kinds of object, 64 recordings (8 recorded, 10 converted, 46 sonified). Groups: the Solar System, the Milky Way, other galaxies and the wider universe. Each body or kind of object holds its sounds, real sound first:
+
+- **Recorded**: the microphones on Mars (Perseverance's, SuperCam's, and Ingenuity flying).
+- **Converted**: radio, plasma and seismic waves shifted into hearing range. Examples: InSight's marsquake and meteoroid impact, Saturn's radio emissions and lightning, Jupiter's magnetic waves, Earth's chorus, Comet 67P's "song" (ESA).
+- **Sonified**: images and data turned into notes. Hubble's 27 sonifications and Chandra's, and Planck's cosmic microwave background.
+
+Every item has a line saying what it is. Its "More like this" link goes to the page that keeps more: NASA's Sounds of Mars, Hubble's sonifications, or Chandra's "A Universe of Sound".
+
+The list is `scripts/realms/space_picks.json` (body, kind, file, credit and note for each). Built with Earth (`build_space.py` makes the Space half). Not yet included: the Sun, pulsars, Voyager's plasma waves (no direct audio file found by script).
+
 ## Data
 
 | Field | Where it comes from |
