@@ -465,7 +465,7 @@ const geoDot = n => n.r === .5 ? Math.max(7, 6 * cam.k) : n.r === .7 ? Math.max(
 function drawGeo(d, c) {
   const k = cam.k, bg = d.geo.bg || [], playingNode = cur && !isPaused() ? cur.node : null;
   const fam = sel && (sel.items ? sel.up : sel.depth === 1 ? sel : null); // a family picked: the rest fades
-  if (land) { cx.save(); cx.translate(W / 2 - cam.x * k, H / 2 - cam.y * k); cx.scale(k * d.geo.w / land.w, k * d.geo.h / land.h); cx.fillStyle = c.ink; cx.globalAlpha = .075; cx.fill(land.path); cx.globalAlpha = .22; cx.strokeStyle = c.ink2; cx.lineWidth = 1 / k; cx.stroke(land.path); cx.restore(); cx.globalAlpha = 1; }
+  if (land) { cx.save(); cx.translate(W / 2 - cam.x * k, H / 2 - cam.y * k); cx.scale(k * d.geo.w / land.w, k * d.geo.h / land.h); cx.beginPath(); cx.rect(0, 0, land.w, land.h); cx.clip(); /* land crossing the date line is stored twice, a world apart: show one world */ cx.fillStyle = c.ink; cx.globalAlpha = .075; cx.fill(land.path); cx.globalAlpha = .22; cx.strokeStyle = c.ink2; cx.lineWidth = 1 / k; cx.stroke(land.path); cx.restore(); cx.globalAlpha = 1; }
   cx.fillStyle = c.ink2; cx.globalAlpha = .28; const s = Math.max(1, 1.1 * k);
   for (let i = 0; i < bg.length; i += 2) { const a = (bg[i] - cam.x) * k + W / 2, b = (bg[i + 1] - cam.y) * k + H / 2; if (a > -2 && b > -2 && a < W + 2 && b < H + 2) cx.fillRect(a - s / 2, b - s / 2, s, s); }
   cx.globalAlpha = 1;
