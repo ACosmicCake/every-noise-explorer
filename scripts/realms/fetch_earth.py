@@ -1,6 +1,6 @@
 """Fetch the Earth realm's raw lists into work/realms/earth/ (build_earth.py turns them into data/realms/earth/):
 
-    python scripts/realms/fetch_earth.py [phase ...]      phases: commons, noaa, ia, field, places, coords (all when none is named)
+    python scripts/realms/fetch_earth.py [phase ...]      phases: commons, noaa, ia, field, places, coords, freesound (all when none is named)
 
 Each phenomenon (rain, thunder, glaciers, volcanoes...) is looked up by its words in three places:
   commons  Wikimedia Commons: audio files with the word in their title, plus the categories that hold such sounds
@@ -10,6 +10,8 @@ Each phenomenon (rain, thunder, glaciers, volcanoes...) is looked up by its word
   places   radio aporee again, wide: every recording of the phenomenon its map has (in many languages' words), with the
            place and time each was made; up to PLACES_PER of them, spread over as many countries as there are
   coords   where on Earth each Commons file was made, when its page says (its coordinates)
+  freesound  Freesound's API (the key in work/keys.json, sent in a header, never written anywhere): sounds with the word,
+           CC0, CC BY or CC BY-NC only, geotagged ones first; each keeps its place, date, tags and description
 Nothing is judged here beyond what a source says about itself; build_earth.py filters (fakes, music, speech, animals)
 and labels each recording recorded or converted. Resumable: a phase skips what it already has.
 User-Agent "site-check/1.0", about one request a second (Commons slower, widening the gap when it says too many).
@@ -78,14 +80,14 @@ def log(*a):
 
 _last = [0.0]
 pace = {"gap": 1.0, "ok": 0}  # seconds between requests: up on a 429, slowly back down while answers come
-def get(url, as_json=True, tries=8):
+def get(url, as_json=True, tries=8, headers=None):
     wait = 5
     for n in range(tries):
         gap = time.time() - _last[0]
         if gap < pace["gap"]: time.sleep(pace["gap"] - gap)
         _last[0] = time.time()
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=120) as r: body = r.read()
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})}), timeout=120) as r: body = r.read()
             pace["ok"] += 1
             if pace["ok"] % 20 == 0: pace["gap"] = max(1.0, pace["gap"] * .9)
             return json.loads(body) if as_json else body.decode("utf-8", "replace")
@@ -288,7 +290,33 @@ def phase_coords():
     save("coords.json", have_); log("coords: done,", sum(1 for v in have_.values() if v), "with coordinates")
 
 
-PHASES = {"commons": phase_commons, "noaa": phase_noaa, "ia": phase_ia, "field": phase_field, "places": phase_places, "coords": phase_coords}
+FS_FIELDS = "id,name,username,license,duration,geotag,previews,tags,description,url,created"
+FS_LIC = 'license:("Attribution" OR "Creative Commons 0" OR "Attribution NonCommercial")'
+
+
+def phase_freesound():
+    keys = json.loads(open(os.path.join(ROOT, "work", "keys.json"), encoding="utf-8").read(), strict=False)
+    head = {"Authorization": "Token " + re.sub(r"\s", "", keys["freesound"])}
+    got = load("freesound.json", {})
+    for el, name, spec in phenomena():
+        if name in got: continue
+        rows, seen = [], set()
+        for w in spec["words"][:4]:
+            for geo, size in (("is_geotagged:1", 100), ("is_geotagged:0", 40)):
+                q = urllib.parse.urlencode({"query": '"%s"' % w if " " in w else w, "filter": "%s duration:[4 TO 1500] %s" % (geo, FS_LIC),
+                                            "fields": FS_FIELDS, "page_size": size, "sort": "score"})
+                r = get("https://freesound.org/apiv2/search/text/?" + q, headers=head) or {}
+                for x in r.get("results", []):
+                    if x["id"] in seen: continue
+                    seen.add(x["id"])
+                    rows.append({k: x.get(k) for k in ("id", "name", "username", "license", "duration", "geotag", "tags", "url", "created")}
+                                | {"description": (x.get("description") or "")[:600], "mp3": (x.get("previews") or {}).get("preview-hq-mp3", "")})
+        got[name] = rows; save("freesound.json", got)
+        log("freesound:", name, len(rows), "sounds,", sum(1 for x in rows if x.get("geotag")), "with a place")
+    log("freesound: done")
+
+
+PHASES = {"commons": phase_commons, "noaa": phase_noaa, "ia": phase_ia, "field": phase_field, "places": phase_places, "coords": phase_coords, "freesound": phase_freesound}
 
 if __name__ == "__main__":
     for p in sys.argv[1:] or list(PHASES):
