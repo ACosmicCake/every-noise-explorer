@@ -131,7 +131,9 @@ async function playItem(it, from, goingBack) {
     frame.style.height = h.h + "px"; frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
     $("rEmbed").replaceChildren(frame); $("rEmbed").hidden = false; document.body.setAttribute("data-rembed", "");
   }
-  sync(); showNode(it.node, true);
+  sync();
+  if (sel && sel !== it.node && !$("rPanel").hidden) { select(it.node); centre(it.node); } // Keep playing moved on to another node: the panel and the map follow it
+  else showNode(it.node, true);
 }
 let misses = 0;
 function fail(it, why) { failed = true; sync(); toast(`${it.title} can't be played here${why ? " (" + why + ")" : ""}${keep ? ". On to the next." : "."}`, true); if (keep && ++misses < 6) setTimeout(() => { if (cur === it) next(true); }, 800); }
@@ -378,13 +380,14 @@ function bindMap() {
     cv.style.cursor = "pointer"; t.hidden = false; t.replaceChildren(el("strong", { textContent: n.name }), n.alt ? el("em", { textContent: n.alt }) : null, el("div", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` : n.note || "Nothing to play yet" }));
     t.style.left = Math.min(W - 280, e.clientX + 14) + "px"; t.style.top = e.clientY + 14 + "px";
   });
-  cv.addEventListener("pointerup", e => { if (drag && !moved) { const n = nodeAt(e.clientX, e.clientY); select(n); } drag = null; });
+  cv.addEventListener("pointerup", e => { if (drag && !moved) { const n = nodeAt(e.clientX, e.clientY); select(n); if (n && n.items) playFirst(n); } drag = null; }); // a dot with sounds starts its first one
   cv.addEventListener("pointerleave", () => { hover = null; $("rTip").hidden = true; draw(); });
   cv.addEventListener("wheel", e => { e.preventDefault(); const f = Math.exp(-e.deltaY * .0015), x = (e.clientX - W / 2) / cam.k + cam.x, y = (e.clientY - H / 2) / cam.k + cam.y; cam.k = Math.min((R[realm] || {}).pack ? 400 : 40, Math.max(.05, cam.k * f)); /* the same limit centre() uses */ cam.x = x - (e.clientX - W / 2) / cam.k; cam.y = y - (e.clientY - H / 2) / cam.k; draw(); }, { passive: false });
   addEventListener("resize", () => { if (realm) resize(); });
 }
 
 // ---------- the panel: a node, where it sits, what is under it and what it holds
+async function playFirst(n) { const l = await itemsOf(n), it = l.find(canPlay); if (it && sel === n) playItem(it, l); }
 function select(n) {
   sel = n; draw(); saveHash();
   if (!n) { panelFor = ""; $("rPanel").hidden = true; document.body.removeAttribute("data-rpanel"); return; }
