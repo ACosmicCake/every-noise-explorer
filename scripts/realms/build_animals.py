@@ -132,7 +132,7 @@ def main():
         s = node_for(pick[0], en[0][0] if en else "")
         for x in pick:
             s["items"].append(["xc:%d" % x["xc"], None, x["by"], x["lic"], "https://xeno-canto.org/%d" % x["xc"], "recorded",
-                               {"f": xc_file(x["f"]), "t": tidy_type(x["type"]), "cc": x["cc"] or None}])
+                               {"f": xc_file(x["f"]), "t": tidy_type(x["type"]), "cc": x["cc"] or None, "q": "EDCBA"[x["g"] - 1] if 1 <= x["g"] <= 5 else None}])  # q: xeno-canto's quality grade
     # iNaturalist for species xeno-canto has no grade A/B recording of
     for r in jsonl("inat.jsonl"):
         if str(r["k"]) in species and species[str(r["k"])]["items"]: continue
