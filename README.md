@@ -11,7 +11,7 @@ To run your own copy, double-click `Start Every Noise.bat` (needed for Spotify),
 - **Top bar**: the mode menu (Explore, Weird, Underground, World), Filters, search, the four views (map, list, timeline, where they began), and a menu with your favorites, Spotify, download, light or dark, and help.
 - **Player**: the bar along the bottom: previous, play, next song in this genre, a random genre, and the heart to save (to Spotify, or to your favorites here when the song isn't on Spotify). Its other buttons play another song by this artist or a song from any genre (the dice), and switch Keep playing on and off (the loop). It keeps playing when you close a genre. The waveform is drawn from the sound as you hear it, and clicking it jumps.
 - **A genre's panel** has three tabs. **Listen**: its artists and songs, the artist's other genres, and free releases. **Story**: what it is, where and when it began, and its family tree. **Similar**: how it sounds, the genres that sound closest, related ones and its opposite. The tab you pick stays open for the next genre. The star by the genre's name adds it to your favorites.
-- **Favorites**: genres you star and songs you save, kept in this browser. **Sync with your phone** (in Your favorites) keeps them, and the sounds saved in the realms, the same here and in the phone app, through one secret gist on your GitHub account: make a token with only the `gist` box ticked, paste it here, then press **Copy for the phone's sync** and paste that in the app under Settings, Sync with the website. Each device syncs when it opens, when it comes back on screen, every two minutes while open, and a moment after a change. A favorite taken out on one device goes on the other too. No server of our own is involved (`sync.js`). **Your favorites** in the top-right menu lists them: click one to open or play it, or take it out. A song that isn't on Spotify gets **Save to my favorites**, plus links that search YouTube and Spotify for it. With Audio Grabber 1.5 installed and reloaded in Chrome, the YouTube links find the first matching result and download its audio to `Music\Music Library`; without the extension, they open YouTube search as before.
+- **Favorites**: genres you star and songs you save, kept in this browser. **Your favorites** in the top-right menu lists them: click one to open or play it, or take it out. A song that isn't on Spotify gets **Save to my favorites**, plus links that search YouTube and Spotify for it. With Audio Grabber 1.5 installed and reloaded in Chrome, the YouTube links find the first matching result and download its audio to `Music\Music Library`; without the extension, they open YouTube search as before. **Sync with your phone** (in Your favorites) keeps them, and the sounds saved in the realms, the same here and in the phone app, through one secret gist on your GitHub account: make a token with only the `gist` box ticked, paste it here, then press **Copy for the phone's sync** and paste that in the app under Settings, Sync with the website. Each device syncs when it opens, when it comes back on screen, every two minutes while open, and a moment after a change. A favorite taken out on one device goes on the other too. No server of our own is involved (`sync.js`). **Your favorites** in the top-right menu lists them: click one to open or play it, or take it out. A song that isn't on Spotify gets **Save to my favorites**, plus links that search YouTube and Spotify for it. With Audio Grabber 1.5 installed and reloaded in Chrome, the YouTube links find the first matching result and download its audio to `Music\Music Library`; without the extension, they open YouTube search as before.
 - **Keep playing** (on by default): when a song ends, another song from the same genre follows. In Weird, Underground and World it moves on by itself after 3 songs (see below). The skip button jumps to it. Most genres have about 24 songs, key artists first, then Every Noise's order, listed in the genre's panel. When all have been heard it adds free releases tagged with the genre, then starts over.
 - **Artists** (Listen tab): one list of the genre's artists, each with the song it plays. Key artists come first, marked: the artists who best stand for the genre, up to 20, in 2,736 genres. Then come the other artists the Every Noise data has for the genre (up to 24). Click a row to play that artist. The artist playing opens up to show their other songs (see More by). **Best known / Oldest first** orders the list. Oldest first sorts key artists by the year they started, from Wikidata. **Play one song by each, down the list** plays the list in its order, so in Oldest first it plays the genre's history. About 12,500 of the 35,266 key artist entries have no fitting song in the Every Noise data; those are looked up when played, on Spotify if full songs are on, else as Apple previews, which can't be saved to Spotify. In a sample of 60, Apple had songs for 47; a name shared by two acts can bring up the wrong one.
 - **is also in**: the playing artist's other genres.
@@ -128,6 +128,12 @@ For other songs, finding the video needs a YouTube Data API key, which is free:
 
 The globe button at the top left switches from music to other kinds of sound. Each realm has its own map, search, favorites and player. Sound always streams from its source: nothing is copied here. Every recording shows who made it, its license and a link to where it came from. Only recordings under the licenses in `data/realms/licenses.js` play in the page (public domain, CC0, CC BY, BY-SA, BY-NC, BY-NC-SA, BY-ND, BY-NC-ND and official embeds); the rest open at their source. Where the license allows it, **Download** on the player fetches the source's own file; keep the credit and license with it. There is no download for embeds (YouTube, Bandcamp, SoundCloud, Macaulay) or radio.
 
+**More like this at …** (on the player and at the top of a node's panel) links to where there are more recordings of the same thing, built only from the data's own fields, never from titles: for an animal, the source the sound came from (xeno-canto searched by its own English name, or iNaturalist's observations with sounds for the scientific name), plus xeno-canto whenever it has the species (through GBIF's copy of xeno-canto when xeno-canto gives no name); NOAA's whales, seals and fish link to their GBIF species page, since few free recordings of them exist anywhere. For a language: its Wikitongues page, its Lingua Libre category on Commons (from the code in the file's name) or its Tatoeba audio page, matching the recording's source; an IPA sound links to its Wikipedia article and a way of using the voice to its Commons category. Every pattern was checked against real pages; iNaturalist and GBIF sit behind a bot check for scripts, so theirs were checked through their public APIs (the same search fields).
+
+**Quality**: an animal recording shows how good it is where its source says: xeno-canto's grade (A best, E worst; the map keeps only A and B, fetched ones can be lower) and iNaturalist's research grade (the only iNaturalist sounds GBIF carries).
+
+**Fetch more sounds** (at the bottom of a species', language's or voice's panel) adds a few more recordings without leaving the page, five at a time: for an animal from GBIF's index of recordings for its species key (xeno-canto first when its sounds come from there, then iNaturalist and the rest), for a language from its Lingua Libre category on Commons, for a way of using the voice from its Commons category. Only licenses that play here are kept, they show as "Just fetched", and nothing is stored: a reload forgets them. Fetched Lingua Libre words skip common English slurs and swearing, since Lingua Libre records whole dictionaries. For this the page may call two more open APIs (`api.gbif.org` and `commons.wikimedia.org`, added to the page's `connect-src`).
+
 The realm code (`realms.js`, `realms.css`) and data (`data/realms/<realm>/`) load only when a realm is opened, so the music map's first load is unchanged. Each realm has a fetch script into `work/realms/<realm>/` (resumable, it never fetches anything twice), a build into `data/realms/<realm>/`, and hand fixes in `scripts/realms/hand_picked.json`. Before publishing, `python scripts/realms/check.py <realm>` tests that items still play and reports dead items, bad licenses, junk titles and empty nodes (`--all` tests every item). Progress and counts: `docs/sound-explorer-status.md`.
 
 ### Animals
@@ -144,6 +150,71 @@ Built 2026-12-06: **15,268 species and 39,688 recordings**: 10,096 birds, 2,574 
 | GBIF backbone taxonomy | Class, order, family and species, and English names where the recordists give none (the name most of GBIF's checklists use) | CC BY 4.0 |
 
 Fetch: `python scripts/realms/fetch_animals.py` (several hours at one request a second; run it again to carry on). Build: `python scripts/realms/build_animals.py`.
+
+### Languages and voices
+
+A world map of the languages that have a recording, placed by Glottolog's coordinates and coloured by family. Every other known language is a faint dot behind them, so the map also shows where nothing has been found yet. Below the map are the sounds of speech (the IPA chart: consonants, vowels and clicks) and a row of voice techniques. Each language has up to 4 recordings: one or two people speaking it, a sentence read aloud, then single words.
+
+Built 2026-12-06: **682 languages in 58 families, 1,366 recordings**:
+- 524 languages with a person speaking or a sentence;
+- 100 IPA sounds;
+- 43 recordings of 9 voice techniques: throat singing, yodelling, kulning, whistled speech, beatboxing, lullabies, ululation, cantu a tenore and speech synthesis.
+
+224 of the 314 languages with a million speakers or more have a recording; the rest are listed in `work/review/languages_missing.md`. The map is 123 KB and its recordings 280 KB in 7 parts, loaded only when the realm is opened.
+
+| Source | What | License |
+|---|---|---|
+| [Wikitongues](https://wikitongues.org/) | A person speaking their language, from Wikitongues' own list of videos. Most play from Wikimedia Commons. Videos Wikitongues keeps under its own copyright (about a fifth) play in YouTube's player, and only if YouTube allows them to be embedded. | Each video's own license (mostly CC BY-SA 4.0 or BY-NC 4.0); YouTube embeds for the rest |
+| [Tatoeba](https://tatoeba.org/) | A sentence read aloud, with its text. Tatoeba has audio in only about 40 languages. | Each recording's own license (BY-NC, BY, BY-NC-ND and others) |
+| [Lingua Libre](https://lingualibre.org/) | Single words read aloud, on Wikimedia Commons. The language comes from Lingua Libre's own category code, never from a title. | CC0, CC BY-SA 4.0 or CC BY 4.0, as each speaker chose |
+| Wikimedia Commons | Three kinds of recording:<br>- "&lt;Language&gt; pronunciation" words, for big languages the sources above miss;<br>- the IPA chart recordings;<br>- the voice techniques, from their Commons categories.<br><br>Where a file's page names no author, the credit goes to whoever first uploaded it. | Each file's own license |
+| [Glottolog](https://glottolog.org/) 5.4 | Languages, families, ISO codes and coordinates | CC BY 4.0 |
+| Wikidata (through QLever) | Number of speakers and English names, to pick which languages to look up | CC0 |
+
+Fetch: `python scripts/realms/fetch_languages.py`.
+- Phases: glottolog, speakers, wikitongues, lingualibre, tatoeba, ipa, voices, pron. Name some to run only those.
+- Run it again to carry on where it stopped.
+- Commons answers an unidentified client slowly, so a full fetch takes a few hours.
+
+Build: `python scripts/realms/build_languages.py`. Hand drops (off-topic voice clips, videos that can't be embedded) are under `"languages"` in `scripts/realms/hand_picked.json`.
+
+### Earth and space
+
+One realm, two halves on its map: Earth and Space (40 kinds of sound, 179 recordings). Every recording says what kind of sound it is.
+
+#### Earth
+
+Weather, water, ice, fire and rock, under water and the sky: 23 kinds of sound, 115 recordings (106 recorded, 9 converted). Each phenomenon (rain, thunder, glaciers, singing ice, volcanoes, geysers, whistlers...) holds up to 6 recordings, at most 2 from one recordist, and every one is marked:
+
+- **Recorded**: a microphone or hydrophone where it happened.
+- **Converted**: waves the ear can't hear, made audible. Lightning's and the aurora's radio waves (VLF) heard through a receiver, and seismograph records sped up.
+
+Where from:
+- Wikimedia Commons: its sound categories (rain, waterfalls, rivers, thunder), and audio files with the phenomenon in their title.
+- NOAA Fisheries: 6 public-domain clips recorded under water (rain, a thunderstorm, an earthquake, ice calving, singing ice, the quiet ocean).
+- The Internet Archive, field recordings only: radio aporee's sound map, Yellowstone's sound library from the National Park Service, and Stephen McGreevy's natural radio recordings (public domain).
+- **No Freesound**: there is no Freesound key yet, so none of its recordings are here. With one, the empty and thin ones (tornadoes, landslides, wildfires, avalanches, the aurora) could be filled.
+
+Strict about fakes, in `build_earth.py`:
+- Out: relaxation and sleep tracks, hours-long loops, "white noise", music (and MIDI), speech and readings, news, sound effects and simulations.
+- Out: anything mostly about animals or people, and anything whose title only names the place.
+- Videos stay only when they are in a sound category or say they are about the sound.
+- Lengths from 4 seconds to 20 minutes.
+- Hand drops are under `"earth"` in `scripts/realms/hand_picked.json`.
+
+Fetch: `python scripts/realms/fetch_earth.py` (phases: commons, noaa, ia, field; resumable). Build: `python scripts/realms/build_earth.py`, which builds both halves into `data/realms/earth/`. Check: `python scripts/realms/check.py earth`; listening list: `work/review/earth_listen.md`.
+
+#### Space
+
+Sound from space, hand-picked from mission pages: 17 bodies and kinds of object, 64 recordings (8 recorded, 10 converted, 46 sonified). Groups: the Solar System, the Milky Way, other galaxies and the wider universe. Each body or kind of object holds its sounds, real sound first:
+
+- **Recorded**: the microphones on Mars (Perseverance's, SuperCam's, and Ingenuity flying).
+- **Converted**: radio, plasma and seismic waves shifted into hearing range. Examples: InSight's marsquake and meteoroid impact, Saturn's radio emissions and lightning, Jupiter's magnetic waves, Earth's chorus, Comet 67P's "song" (ESA).
+- **Sonified**: images and data turned into notes. Hubble's 27 sonifications and Chandra's, and Planck's cosmic microwave background.
+
+Every item has a line saying what it is. Its "More like this" link goes to the page that keeps more: NASA's Sounds of Mars, Hubble's sonifications, or Chandra's "A Universe of Sound".
+
+The list is `scripts/realms/space_picks.json` (body, kind, file, credit and note for each). Built with Earth (`build_space.py` makes the Space half). Not yet included: the Sun, pulsars, Voyager's plasma waves (no direct audio file found by script).
 
 ## Data
 

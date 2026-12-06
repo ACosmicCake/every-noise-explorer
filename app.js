@@ -943,18 +943,6 @@ async function playRelease(g, r) {
   for (const x of tr) if (!g.songs.some(o => o.track_id === x.track_id)) g.songs.push(x);
   playSong(g, g.songs.findIndex(o => o.track_id === tr[0].track_id)); showSongs(g); markFree();
 }
-async function anySong() { // any song of any genre, whatever the filters say
-  wake(); SP.wake();
-  const t = ++turn; let g, list, n = -1;
-  for (let k = 0; k < 20 && n < 0; k++) {
-    g = G[Math.floor(Math.random() * N)]; if (g === playing) continue;
-    list = await loadSongs(g); if (t !== turn) return;
-    n = Math.floor(Math.random() * list.length); if (list[n].want) n = -1;
-  }
-  if (n < 0) return;
-  setSong(g, n); select(g, false); playSong(g, n); centre(g);
-}
-$("any").onclick = anySong;
 function began() {
   misses = 0; if (playing !== ranIn) { ranIn = playing; ran = 0; lastId = ""; } if (playing && playing.track_id !== lastId) { lastId = playing.track_id; ran++; }
   if (playing && !heard.has(playing.slug)) { heard.add(playing.slug); saveHeard(); if (isWeird()) refreshWeirdPanel(); }
@@ -1702,7 +1690,7 @@ function setMode(m, animate) {
   $("fTitle").textContent = w ? "Weird finder" : u ? "Underground" : o ? "World music" : "Filters";
   $("modeLbl").textContent = w ? "Weird" : u ? "Underground" : o ? "World" : "Explore";
   $("mode").setAttribute("aria-pressed", w); $("mUnder").setAttribute("aria-pressed", u); $("mWorld").setAttribute("aria-pressed", o); $("mExplore").setAttribute("aria-pressed", !w && !u && !o);
-  const d = w || u || o; setIc("nextIc", d ? "dig" : "next"); $("random").title = d ? "Dig something up (N)" : "Surprise me (N)"; $("random").setAttribute("aria-label", d ? "Dig something up" : "Surprise me");
+  const d = w || u || o; setIc("nextIc", d ? "dig" : "next"); $("random").title = d ? "Dig something up (N)" : "Shuffle: a random genre from the current results (N)"; $("random").setAttribute("aria-label", d ? "Dig something up" : "Shuffle");
   setAccent(); buildHead(); recolor(); holdPos = animate; applyFilters(); holdPos = false;
   renderAuto(); if (S.sel) renderDetail(S.sel);
   syncPlay();
@@ -1992,8 +1980,8 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 // ---- realms: animals, languages, places and the other kinds of sound (realms.js and realms.css, fetched the first time one opens)
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
-  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261205b" }));
-  const lic = el("script", { src: "data/realms/licenses.js?v=20261205a", async: false }), s = el("script", { src: "realms.js?v=20261206a", async: false }); // in this order
+  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261206d" }));
+  const lic = el("script", { src: "data/realms/licenses.js?v=20261205a", async: false }), s = el("script", { src: "realms.js?v=20261206i", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
 });
@@ -2019,7 +2007,7 @@ document.addEventListener("keydown", e => {
   if (field) return;
   if (e.key === "/") { e.preventDefault(); $("q").focus(); }
   else if (e.key === " " && !press) { e.preventDefault(); toggle(); }
-  else if (!e.repeat) ({ n: () => results.length && surprise(), p: goBack, j: () => nextSong(), a: () => nextBy(), x: anySong, r: () => $("keep").click(), f: () => setFilters(!filtersOpen()), w: () => toMode(isWeird() ? "explore" : "weird"), u: () => toMode(isUnder() ? "explore" : "underground"), g: () => toMode(isWorld() ? "explore" : "world") }[e.key.toLowerCase()] || (() => {}))();
+  else if (!e.repeat) ({ n: () => results.length && surprise(), p: goBack, j: () => nextSong(), a: () => nextBy(), r: () => $("keep").click(), f: () => setFilters(!filtersOpen()), w: () => toMode(isWeird() ? "explore" : "weird"), u: () => toMode(isUnder() ? "explore" : "underground"), g: () => toMode(isWorld() ? "explore" : "world") }[e.key.toLowerCase()] || (() => {}))();
 });
 
 // ---------- history: family trees, the timeline, where genres began, a genre's history in songs (data/history.js, data/worldmap.js)

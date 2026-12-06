@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Every Noise Explorer</title>
-<meta http-equiv="Content-Security-Policy" content="connect-src https://api.github.com https://gist.githubusercontent.com https://accounts.spotify.com https://api.spotify.com https://archive.org https://itunes.apple.com https://labs.api.listenbrainz.org https://www.googleapis.com; media-src https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="connect-src https://api.github.com https://gist.githubusercontent.com https://accounts.spotify.com https://api.spotify.com https://api.gbif.org https://archive.org https://commons.wikimedia.org https://itunes.apple.com https://labs.api.listenbrainz.org https://www.googleapis.com; media-src https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css?v=20261205j">
@@ -74,8 +74,7 @@
       <button data-realm="music" aria-pressed="true"><strong>Music</strong><span>Every genre</span></button>
       <button data-realm="animals" aria-pressed="false"><strong>Animals</strong><span>Birds, insects, frogs, mammals, sea life</span></button>
       <button data-realm="languages" aria-pressed="false"><strong>Languages and voices</strong><span>Speech, the IPA chart, the voice</span></button>
-      <button data-realm="earth" aria-pressed="false"><strong>Earth</strong><span>Weather, water, ice, volcanoes</span></button>
-      <button data-realm="space" aria-pressed="false"><strong>Space</strong><span>Recorded, converted, sonified</span></button>
+      <button data-realm="earth" aria-pressed="false"><strong>Earth and space</strong><span>Weather, ice, volcanoes, Mars, the stars</span></button>
       <button data-realm="places" aria-pressed="false"><strong>Places and radio</strong><span>Soundscapes and live radio</span></button>
       <button data-realm="instruments" aria-pressed="false"><strong>Instruments</strong><span>By family and origin</span></button>
       <button data-realm="old" aria-pressed="false"><strong>Old recordings</strong><span>Cylinders and 78s</span></button>
@@ -215,8 +214,7 @@
     <button id="dPlay" class="go" aria-label="Play" title="Play or pause (Space)"><svg class="ic"><use id="dPlayIc" href="#i-play"/></svg></button>
     <button id="skip" class="btn icon bare" aria-label="Next song in this genre" title="Next song in this genre (J)" disabled><svg class="ic"><use href="#i-skip"/></svg></button>
     <button id="dBy" class="btn icon bare" aria-label="Another song by this artist" title="Another song by this artist (A)" disabled><svg class="ic"><use href="#i-byartist"/></svg></button>
-    <button id="any" class="btn icon bare" aria-label="A song from any genre" title="A song from any genre (X)"><svg class="ic"><use href="#i-dice"/></svg></button>
-    <button id="random" class="btn icon bare" aria-label="Surprise me" title="Random genre from the current results (N)"><svg class="ic"><use id="nextIc" href="#i-next"/></svg></button>
+    <button id="random" class="btn icon bare" aria-label="Shuffle" title="Shuffle: a random genre from the current results (N)"><svg class="ic"><use id="nextIc" href="#i-next"/></svg></button>
   </div>
   <div class="wave"><canvas id="wave" aria-hidden="true"></canvas><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><span id="time"></span></div>
   <p id="ytNote">Playing from YouTube. <button id="ytToPreview" class="link">Play the preview instead</button></p>
@@ -246,14 +244,14 @@
   <div class="ttl"><h2 id="abTitle">How this works</h2><button id="abClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
   <p>Every dot is a genre. Click one to hear it. Its place, its colour and its five-petal shape all come from how it sounds.</p>
   <dl class="keys">
-    <dt><kbd>Space</kbd></dt><dd>Play or pause</dd><dt><kbd>N</kbd></dt><dd>Random genre from the results</dd><dt><kbd>J</kbd></dt><dd>Next song in this genre</dd><dt><kbd>A</kbd></dt><dd>Another song by this artist</dd><dt><kbd>X</kbd></dt><dd>Random song, any genre</dd><dt><kbd>R</kbd></dt><dd>Keep playing, on or off</dd><dt><kbd>P</kbd></dt><dd>Back to the last one</dd><dt><kbd>S</kbd></dt><dd>Save the song (to Spotify, or to your favorites here if it isn't on Spotify)</dd>
+    <dt><kbd>Space</kbd></dt><dd>Play or pause</dd><dt><kbd>N</kbd></dt><dd>Random genre from the results</dd><dt><kbd>J</kbd></dt><dd>Next song in this genre</dd><dt><kbd>A</kbd></dt><dd>Another song by this artist</dd><dt><kbd>R</kbd></dt><dd>Keep playing, on or off</dd><dt><kbd>P</kbd></dt><dd>Back to the last one</dd><dt><kbd>S</kbd></dt><dd>Save the song (to Spotify, or to your favorites here if it isn't on Spotify)</dd>
     <dt><kbd>/</kbd></dt><dd>Search</dd><dt><kbd>F</kbd></dt><dd>Filters</dd><dt><kbd>W</kbd></dt><dd>Weird</dd><dt><kbd>U</kbd></dt><dd>Underground</dd><dt><kbd>G</kbd></dt><dd>World music</dd><dt><kbd>Esc</kbd></dt><dd>Close</dd>
   </dl>
   <p>Type an artist in the search box to see every genre they are in. In Weird, Underground and World, playing moves on by itself after a few songs: stranger, less known, or to another place. Switch that off below the Dig button.</p>
   <p>A genre's panel has three tabs: Listen (its artists and songs), Story (where it came from and its family tree) and Similar (what sounds like it). Its artist list can play the genre's history in songs, one key artist after another in the order they started out. The last two view buttons show every genre on a timeline of when it began, and on a world map of where, which you can zoom to pick small countries.</p>
   <p>The star next to a genre's name keeps it in your favorites. Songs can be kept there too: songs that aren't on Spotify get a Save to my favorites button and links to look for them on YouTube and Spotify. With the Audio Grabber extension, a YouTube link finds and downloads the song to Music Library instead. Open favorites with Your favorites in the menu at the top right. Favorites stay in this browser.</p>
   <p>Listening history, in the same menu, lists every song you heard for at least 5 seconds, newest first, and the genres you hear most. Press a song to hear it again. It stays in this browser too.</p>
-  <p>The artist playing opens up in the artist list to show their other songs. Switch on Stay with this artist to keep hearing only them. The player's buttons also play another song by this artist or a song from any genre (the dice), and switch Keep playing on and off (the loop, lit while on).</p>
+  <p>The artist playing opens up in the artist list to show their other songs. Switch on Stay with this artist to keep hearing only them. The player's buttons also play another song by this artist and switch Keep playing on and off (the loop, lit while on).</p>
   <p>In search, a space means and, <code>|</code> means or, <code>-word</code> excludes and <code>"word"</code> matches whole words. Hold Shift and drag on the map to filter by a rectangle. The address bar always holds your current view, so you can bookmark or share it.</p>
   <p>Whole songs: Spotify plays them if you link a Premium account or are logged in to Spotify in this browser. Otherwise, with a free YouTube key of your own, they play from YouTube in a small video window, and the preview is the last resort. Set both up under Settings in the menu at the top right.</p>
   <p>Spotify, in the menu at the top right, connects your account. Anyone can play through Spotify's own player with the login already in their browser, and save with its +. Linking your account instead gives this page its own player and save button. <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
@@ -273,6 +271,6 @@
 <script src="apple.js?v=20261205a"></script>
 <script src="audio-grabber.js?v=20261205a"></script>
 <script src="sync.js?v=20261206a"></script>
-<script src="app.js?v=20261206d"></script>
+<script src="app.js?v=20261206u"></script>
 </body>
 </html>
