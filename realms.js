@@ -12,7 +12,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const ic = n => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", "ic"); s.setAttribute("aria-hidden", "true"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + n); s.append(u); return s; };
 const store = { get: (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const fold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
-const V = "20261207g"; // the version on every realm data file: bump it whenever data/realms changes, so browsers fetch the new files
+const V = "20261207h"; // the version on every realm data file: bump it whenever data/realms changes, so browsers fetch the new files
 const toast = (m, bad) => window.SpotifyLink ? SpotifyLink.toast(m, bad) : null;
 
 // ---------- the realms
