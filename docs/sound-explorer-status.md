@@ -12,7 +12,7 @@ Running status for the plan in `docs/sound-explorer-plan.md`. Any later session 
 |---|---|
 | 0. Survey | **done** (this file) |
 | 1. Groundwork (realm switcher, player adapters, now-playing card) | **done**, see "Step 1" below |
-| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (659 spoken languages). **Radio done** (2,441 live stations in 215 countries, from Radio Browser, with filters). **Earth done** (1,295 recordings in 103 countries, with filters; Space taken out). **Instruments done** (147 instruments, 401 recordings, each with a photo, where it comes from and its history). Old recordings and Human-made dropped (the user: "no need to do old recordings or human made") |
+| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (659 spoken languages). **Radio done** (2,441 live stations in 215 countries, from Radio Browser, with filters). **Earth done** (1,295 recordings in 103 countries, with filters; Space taken out). **Instruments done** (778 instruments, 2,280 recordings: Commons, then Freesound and YouTube, each with a photo, where it comes from and its history). Animals also have 27 Spotify tracks of hand-picked nature albums (Payne's humpback whales, Chris Watson), as 30-second previews. Old recordings and Human-made dropped (the user: "no need to do old recordings or human made") |
 | 6. Links between realms | not started |
 | 7. Music gaps | `scripts/fetch_apple.py` and `scripts/fetch_youtube.py` may still be running from the last session; not touched |
 | 8. Audit and publish | not started |

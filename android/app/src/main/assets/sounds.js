@@ -9,7 +9,7 @@
 const K = window.__app.kit, { el, ic, toast, sheet, closeSheet, opt, openOut, store, btn } = K;
 const $ = id => document.getElementById(id);
 const NATIVE = window.Android || null;
-const SITE = "https://acosmiccake.github.io/every-noise-explorer/", V = "20261207f"; // V: the data version, as in realms.js
+const SITE = "https://acosmiccake.github.io/every-noise-explorer/", V = "20261207g"; // V: the data version, as in realms.js
 const REALMS = {
   animals: { name: "Animals", color: "#3f8f5a", what: "Birds, insects, frogs, mammals and sea life, on the tree of life.", from: "xeno-canto, iNaturalist, GBIF, NOAA and the Macaulay Library" },
   languages: { name: "Languages and voices", color: "#7a4fc2", what: "A speaker of every language with a recording, the sounds of the IPA chart, and ways of using the voice.", from: "Lingua Libre, Wikitongues, Wikimedia Commons, the UCLA Phonetics Lab Archive, Glottolog and more" },
@@ -40,6 +40,7 @@ const ADAPT = {
   ia: p => ({ audio: "https://archive.org/download/" + encPath(p), src: "https://archive.org/details/" + enc(p.split("/")[0]), site: "Internet Archive" }),
   url: u => ({ audio: u, site: host(u) }),
   radio: (id, x) => ({ audio: x.u, live: true, site: "Radio Browser" }),
+  sp: (id, x) => ({ audio: "https://p.scdn.co/mp3-preview/" + x.p, src: "https://open.spotify.com/track/" + id, site: "Spotify" }),
   yt: v => { const [id, span] = v.split("@"), s = parseInt((span || "").split("-")[0], 10) || 0; return { src: "https://www.youtube.com/watch?v=" + id + (s ? "&t=" + s : ""), site: "YouTube" }; },
   ml: a => ({ src: `https://macaulaylibrary.org/asset/${enc(a)}`, site: "Macaulay Library" }),
   bc: () => ({ site: "Bandcamp" }),

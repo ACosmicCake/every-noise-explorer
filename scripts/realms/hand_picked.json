@@ -97,5 +97,15 @@
   "not_names": ["anvil", "string instrument", "wind instrument", "brass instrument", "free aerophone", "percussion instrument", "keyboard instrument", "musical instrument", "aerophone", "chordophone", "idiophone", "membranophone", "electrophone"],
   "origin": {"charango": "Bolivia|Peru", "djembe": "Mali", "xylophone": ""},
   "demonyms": {"Persian": "Iran", "Scottish": "United Kingdom", "Welsh": "United Kingdom", "Tibetan": "People's Republic of China", "Hawaiian": "United States of America", "Andalusian": "Spain", "Sardinian": "Italy", "Sicilian": "Italy", "Javanese": "Indonesia", "Balinese": "Indonesia", "Sundanese": "Indonesia", "Breton": "France", "Galician": "Spain", "Catalan": "Spain", "Cantonese": "People's Republic of China", "Bavarian": "Germany", "Tyrolean": "Austria", "Flemish": "Belgium", "Carnatic": "India", "Hindustani": "India"}
+ },
+ "animals_spotify": {
+   "_": "Spotify albums of nature recordings worth hearing, by recordists, for fetch_spotify_nature.py; tracks are matched to species by name",
+   "0JC5FTNFB8xLFcADAKE09j": "Roger Payne: Deep Voices (humpback, blue and right whales)",
+   "5h96FXOFTdfJxanqdzoczd": "Songs of the Humpback Whale (Frank Watlington, Roger Payne, 1970)",
+   "18E2ycuytayBCG1MwJxg3S": "Chris Watson: Outside the Circle of Fire",
+   "6fRRX3uce3A3CSQ7AeEZdM": "Jean C. Roché: Oiseaux virtuoses",
+   "0ufFDqs1CTHUf5QYzxz4MH": "Jean C. Roché: Oiseaux du jardin",
+   "07wsTehbn3yHrFUKoo7AUr": "Jean C. Roché: Oiseaux du printemps",
+   "7k8XeDt1IEBcnb5RalP6gY": "Jean C. Roché: Birds of Venezuela"
  }
 }

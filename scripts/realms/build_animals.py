@@ -161,6 +161,44 @@ def main():
         s["items"].append(["url:" + o["file"], None, "NOAA Fisheries", "pd", "https://www.fisheries.noaa.gov/national/science-data/" + o["page"],
                            "converted" if sp else "recorded", {"why": why} if why else {}])
 
+    # Spotify: tracks from hand-picked albums by recordists (fetch_spotify_nature.py), each put under the species its credits
+    # or title name ("Dr. Roger Payne, Humpback Whale"; "Southern Right Whale"), or the one the album is about ("Songs of the
+    # Humpback Whale"). Only species already here; Spotify's 30-second preview plays, and the row links to the track.
+    spot = json.load(open(os.path.join(RAW, "spotify.json"), encoding="utf-8")) if os.path.exists(os.path.join(RAW, "spotify.json")) else {}
+    # the names these recordists use, for the species' English names here (Payne's right whales are the southern ones he
+    # recorded off Patagonia; Watson's "Mozambique Nightjar" is the square-tailed nightjar)
+    SP_ALIAS = {"right whale": "southern right whale", "right whales": "southern right whale", "capercallie": "western capercaillie",
+                "hippopotomi": "common hippopotamus", "knot": "red knot", "starling": "common starling", "lemon rumped tinkerbird": "yellow rumped tinkerbird",
+                "corncake": "corn crake", "mozambique nightjar": "square tailed nightjar", "kittiwakes": "black legged kittiwake",
+                "woodpigeon": "common wood pigeon", "deathwatch beetles": "death watch beetle"}
+    def fold(t):
+        t = " " + re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip() + " "
+        for k, v in SP_ALIAS.items():
+            if " southern right" not in t: t = t.replace(" %s " % k, " %s " % v)
+        return t
+    by_en = {}
+    for k, sp in species.items():
+        en = sp["en"] or names.get(k, "")
+        if sp["items"] and en and len(en) > 4: by_en.setdefault(fold(en).strip(), k)
+    def find(text):
+        t = fold(text); best = None
+        for en, k in by_en.items():
+            for form in (en, en + "s", en + "es"):
+                if " " + form + " " in t and (not best or len(en) > len(best[0])): best = (en, k)
+        return best[1] if best else None
+    n_spot = 0
+    for aid, a in spot.items():
+        whole = find(a["name"])
+        for t in a["tracks"]:
+            if not t["preview"]: continue
+            k = find(" / ".join(t["artists"][1:]) + " / " + t["title"]) or whole
+            if not k: continue
+            by = t["artists"][0] if t["artists"] else a["by"]
+            species[k]["items"].append(["sp:" + t["id"], t["title"], by, "preview", "https://open.spotify.com/track/" + t["id"], "recorded",
+                                        {"p": t["preview"], "album": a["name"], "d": round(t["ms"] / 1000) if t.get("ms") else None}])
+            n_spot += 1
+    print("Spotify tracks placed:", n_spot)
+
     # the tree: class > order > family > species
     tree = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
     for k, s in species.items():
@@ -253,7 +291,8 @@ def main():
                     name, alt = sp_name(k); items = species[k]["items"]
                     if in_chunk >= CHUNK: chunk_i += 1; in_chunk = 0
                     sid = "s" + k
-                    for it in items: it[1] = name + (": " + it[6]["t"] if it[6].get("t") else "")
+                    for it in items:
+                        if it[1] is None: it[1] = name + (": " + it[6]["t"] if it[6].get("t") else "")
                     rows = []
                     for it in items:
                         x = {kk: v for kk, v in it[6].items() if v not in (None, "") and kk != "t"}
