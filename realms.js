@@ -639,7 +639,7 @@ function about(n) {
   const fill = a => {
     if (panelFor !== n || !a) return;
     const parts = [];
-    if (a.photo) parts.push(el("figure", { className: "photo" }, el("img", { src: a.photo.url, alt: n.name, loading: "lazy" }), el("figcaption", {}, a.photo.by + " · ", el("a", { href: `https://www.inaturalist.org/taxa/${a.id}`, target: "_blank", rel: "noopener", textContent: "iNaturalist ↗" }))));
+    if (a.photo) parts.push(el("figure", { className: "photo" }, el("img", { src: a.photo.url, alt: n.name, loading: "lazy", onerror: e => e.target.closest("figure").remove() /* a photo that won't load: none, not a broken-image icon */ }), el("figcaption", {}, a.photo.by + " · ", el("a", { href: `https://www.inaturalist.org/taxa/${a.id}`, target: "_blank", rel: "noopener", textContent: "iNaturalist ↗" }))));
     if (a.text) parts.push(el("p", { className: "summary" }, a.text.length > 280 ? a.text.slice(0, 280).replace(/\s+\S*$/, "") + "… " : a.text + " ", a.wiki ? el("a", { href: a.wiki, target: "_blank", rel: "noopener", textContent: "Wikipedia ↗" }) : null));
     box.prepend(...parts);
   };
