@@ -21,7 +21,7 @@ import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_artists import WORK, extra, norm
+from build_artists import WORK, en_lists, extra, norm
 
 OFFBEAT = re.compile(r"improv|free jazz|avant|experiment|noise|electroac|sound art|concrete")
 SHARDS = 64  # app.js uses the same number
@@ -117,7 +117,7 @@ def valid(preview, track_id):
 
 def main():
     genres = json.loads((ROOT / "data/genres.json").read_text(encoding="utf-8"))["genres"]
-    lists = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+    lists = en_lists(sys.argv[2])
     key_file = ROOT / "data/key_artists.json"
     keys = json.loads(key_file.read_text(encoding="utf-8")) if key_file.exists() else {}
     shards = [{} for _ in range(SHARDS)]

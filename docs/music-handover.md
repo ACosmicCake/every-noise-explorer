@@ -59,6 +59,20 @@ How to handle them:
    - They get hand picks in `scripts/hand_picked.json`.
    - Bandcamp and SoundCloud embeds are planned in `docs/sound-explorer-plan.md`.
 
+## Thin genres, 7 December 2026
+
+The 335 genres with fewer than 5 playable songs came down to 2.
+- 376 genres had no list in the capture `genre_artists.json`. 333 of the thin ones were among them.
+- Every Noise's own page for each of them (`everynoise.com/engenremap-<slug>.html`) still lists its artists with a sample song: weight, preview, track id, artist and title.
+- `scripts/fetch_genre_pages.py work work/genre_artists.json` fetched all 376 into `work/genre_artists_more.json`. Every one has artists.
+- `build_artists.py` and `build_songs.py` read that file beside the capture, through `en_lists()`.
+- The fuller lists also moved some key artists in 86 other genres, where an artist's other genres now count. Afrobeats, for example, now has Mr Eazi.
+- Tololoche got 4 hand-picked own-channel videos (`hand_picked.json`).
+- Left with 3 songs each:
+  - **bemani**: Every Noise lists only 3 artists, and no Konami composer has a Topic or own channel that YouTube search finds.
+  - **classical drill**: only 3 artists. A hand-picked video would replace an artist's song rather than add one.
+- Bandcamp and SoundCloud were not needed for the rest. The music player has no engine for them yet: it would take a new player in `app.js` and on the phone.
+
 ## Things to know
 
 - **Song rows:**

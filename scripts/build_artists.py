@@ -70,11 +70,22 @@ def load_jobs():
     return out
 
 
+def en_lists(path):
+    """Every Noise's lists: the capture, and the genre pages fetch_genre_pages.py fetched for the genres the capture misses."""
+    L = json.loads(Path(path).read_text(encoding="utf-8"))
+    more = WORK / "genre_artists_more.json"
+    if more.exists():
+        for k, v in json.loads(more.read_text(encoding="utf-8")).items():
+            if v and k not in L:
+                L[k] = v
+    return L
+
+
 def main():
     def J(f):
         return json.loads((WORK / f).read_text(encoding="utf-8"))
     G = json.loads((ROOT / "data/genres.json").read_text(encoding="utf-8"))["genres"]
-    L = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+    L = en_lists(sys.argv[2])
     X = extra()
     art={};per=collections.defaultdict(set)
     for line in (WORK / "wd_artists.tsv").open(encoding="utf-8"):
