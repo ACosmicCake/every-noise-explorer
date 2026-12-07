@@ -66,5 +66,36 @@
  },
  "space": {
   "drop": []
+ },
+ "instruments": {
+  "_": "drop (and drop_titles, patterns of file names): a recording that isn't the instrument (a pronunciation, a talk, another instrument); not, not_names: Wikidata ids, or English names, with a Hornbostel-Sachs number that are a whole class, not one instrument; origin: where an instrument is from, by its English name, countries split by |, an empty string for nowhere in particular (overrides Wikidata and the article); demonyms: what a country's people are called, as an article's first line may put it, for when Wikidata gives no origin",
+  "drop": [
+   "wm:A Welsh Posy - Nfd Brass Band.ogg",
+   "wm:A-Corticothalamic-Circuit-Model-for-Sound-Identification-in-Complex-Scenes-pone.0024270.s014.ogg",
+   "wm:Cacerolazo 003 edit.wav",
+   "wm:Campanas de La Profesa.wav",
+   "wm:Golpes a una banca metálica en la Universidad de las Artes 06.wav",
+   "wm:Golpes a una banca metálica en la Universidad de las Artes 08.wav",
+   "wm:Golpes a una banca metálica en la Universidad de las Artes 09.wav",
+   "wm:Golpes a una banca metálica en la Universidad de las Artes 12.wav",
+   "wm:Intervju om psalmodikonspel - SMV - SVA BB 5320 07.wav",
+   "wm:Intervju om tillverkning av psalmodikon - SMV - MMF7 0365 01.wav",
+   "wm:Om psalmodikonbygge o psalmer - SMV - SVA BB 5320 02.wav",
+   "wm:Padsynth example noefx organ choir.ogg",
+   "wm:Paisaje sonoro de silbato de tren por la Av. Gómez Morín.wav",
+   "wm:Sikuri.mid",
+   "wm:Tren pasando por calle 28 de agosto.wav",
+   "wm:Tren pasando por el Corredor Tres Centurias.wav",
+   "wm:Violin for spectrogram with overtones removed.ogg",
+   "wm:अहं सूर्य.wav",
+   "wm:त्वं विश्वस्य.wav",
+   "wm:धेहि तनूषु.wav",
+   "wm:प्रेता जयता.wav"
+  ],
+  "not": [],
+  "drop_titles": ["^Golpes a una banca met", "^Tren pasando", "silbato de tren", "[\\u0900-\\u097F]"],
+  "not_names": ["anvil", "string instrument", "wind instrument", "brass instrument", "free aerophone", "percussion instrument", "keyboard instrument", "musical instrument", "aerophone", "chordophone", "idiophone", "membranophone", "electrophone"],
+  "origin": {"charango": "Bolivia|Peru", "djembe": "Mali", "xylophone": ""},
+  "demonyms": {"Persian": "Iran", "Scottish": "United Kingdom", "Welsh": "United Kingdom", "Tibetan": "People's Republic of China", "Hawaiian": "United States of America", "Andalusian": "Spain", "Sardinian": "Italy", "Sicilian": "Italy", "Javanese": "Indonesia", "Balinese": "Indonesia", "Sundanese": "Indonesia", "Breton": "France", "Galician": "Spain", "Catalan": "Spain", "Cantonese": "People's Republic of China", "Bavarian": "Germany", "Tyrolean": "Austria", "Flemish": "Belgium", "Carnatic": "India", "Hindustani": "India"}
  }
 }

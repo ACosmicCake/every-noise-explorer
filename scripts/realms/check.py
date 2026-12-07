@@ -130,7 +130,7 @@ def main():
     for n in nodes:
         if n[6] and len(items.get(n[0], [])) != n[6]: problems["missing"].append(f"{n[0]} {n[1]}: the map says {n[6]} items, the files have {len(items.get(n[0], []))}")
         if not tot(n[0]) and not n[8]: problems["empty"].append(f"{n[0]} {n[1]}")
-    every = [(nid, it) for nid, rows in items.items() for it in rows]
+    every = [(nid, it) for nid, rows in items.items() if not nid.startswith("@") for it in rows]  # "@" + id: what the panel shows about a node, not items
     for nid, it in every:
         play, title, byline, license_, credit, kind, x = it
         code = license_.split("@")[0]

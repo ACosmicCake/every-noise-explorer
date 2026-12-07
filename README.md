@@ -236,6 +236,22 @@ A world map of live radio stations from every country [Radio Browser](https://ww
 
 Fetch: `python scripts/realms/fetch_radio.py` (the countries, then up to 80 stations per country). Build: `python scripts/realms/build_radio.py` (into `data/realms/places/`; the realm's key stays `places`).
 
+### Instruments
+
+Instruments from all over the world with a recording that plays here: **147 instruments, 401 recordings**, built 2026-12-07, laid out as nested circles by their [Hornbostel–Sachs](https://en.wikipedia.org/wiki/Hornbostel%E2%80%93Sachs) family (idiophones, membranophones, chordophones, aerophones, electrophones) and group (struck idiophones, zithers, lutes, flutes, reeds, brass...).
+
+Picking an instrument shows, above its sounds:
+- **a photo** from Wikimedia Commons (Wikidata's image of it), credited with its author and license, linking to its Commons page; 144 have one;
+- **where it comes from**: Wikidata's country of origin, else what the first sentence of its Wikipedia article says ("The koto is a Japanese plucked half-tube zither", "a box-lyre from Ethiopia"), marked as the article's; 60 have one. Hand fixes go in `hand_picked.json` (`instruments.origin`);
+- **when it was first made**, where Wikidata dates it (only 10 do), its family and group, and its Hornbostel–Sachs number;
+- **About it**: the opening of its English Wikipedia article, and **History**: its article's History (or Origins) section, for 92; the words are credited to Wikipedia (CC BY-SA 4.0), the facts to Wikidata.
+
+The recordings are Wikimedia Commons audio files (any license that plays here), found four ways: Wikidata's own recording of the instrument (P51); Commons' "Sounds of musical instruments" tree; each instrument's Commons category and its "Sounds of" / "Audio files of" categories, searched many at a time; and files whose Commons description says they depict the instrument. A name is matched to an instrument by its Commons category first, then its Wikipedia title, its name and its other names, so "flute" (another name of 99 instruments) means the flute. Pronunciations of the word, interviews, talks, readings, MIDI files and a few series that aren't the instrument (`instruments.drop` and `drop_titles` in `hand_picked.json`) are left out; up to 8 a instrument, short demonstrations first, at most 4 from one recordist. Whole classes ("string instrument") and items with no English name are left out. Before publishing, every file was checked to exist on Commons and to be audio (all 401 are).
+
+**Filters** (on the left, as on Earth): family, group, the continent and country it comes from, and when it was first made.
+
+Fetch: `python scripts/realms/fetch_instruments.py` (phases wikidata, countries, commons, wdcats, depicts, files, images, wiki, history). Build: `python scripts/realms/build_instruments.py`; run the `history` phase after a first build (it reads the articles the build lists), then build again.
+
 ## Data
 
 | Field | Where it comes from |
