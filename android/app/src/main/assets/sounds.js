@@ -9,7 +9,7 @@
 const K = window.__app.kit, { el, ic, toast, sheet, closeSheet, opt, openOut, store, btn } = K;
 const $ = id => document.getElementById(id);
 const NATIVE = window.Android || null;
-const SITE = "https://acosmiccake.github.io/every-noise-explorer/", V = "20261207g"; // V: the data version, as in realms.js
+const SITE = "https://acosmiccake.github.io/every-noise-explorer/", V = "20261207h"; // V: the data version, as in realms.js
 const REALMS = {
   animals: { name: "Animals", color: "#3f8f5a", what: "Birds, insects, frogs, mammals and sea life, on the tree of life.", from: "xeno-canto, iNaturalist, GBIF, NOAA and the Macaulay Library" },
   languages: { name: "Languages and voices", color: "#7a4fc2", what: "A speaker of every language with a recording, the sounds of the IPA chart, and ways of using the voice.", from: "Lingua Libre, Wikitongues, Wikimedia Commons, the UCLA Phonetics Lab Archive, Glottolog and more" },

@@ -43,7 +43,7 @@
 ["Q2991844","Gender","gclappersandconcussionidi",591.2,814.6,"",3,0,"","Indonesia",0,"fam:Idiophones grp:Clappers_and_concussion_idiophones cont:Asia country:Indonesia"],
 ["Q5555619","Ghanta","gclappersandconcussionidi",525.0,781.8,"",4,0,"","",0,"fam:Idiophones grp:Clappers_and_concussion_idiophones"],
 ["Q626035","Glockenspiel","gclappersandconcussionidi",596.9,761.0,"",5,0,"","",0,"fam:Idiophones grp:Clappers_and_concussion_idiophones"],
-["Q208320","Gong","gclappersandconcussionidi",557.4,825.7,"",5,1,"","Indonesia",0,"fam:Idiophones grp:Clappers_and_concussion_idiophones cont:Asia country:Indonesia"],
+["Q208320","Gong","gclappersandconcussionidi",557.4,825.7,"",4,1,"","Indonesia",0,"fam:Idiophones grp:Clappers_and_concussion_idiophones cont:Asia country:Indonesia"],
 ["Q871633","Handbell","gclappersandconcussionidi",542.7,750.4,"",5,1,"","",0,"fam:Idiophones grp:Clappers_and_concussion_idiophones"],
 ["Q1050106","Handchime","gclappersandconcussionidi",605.2,796.5,"",1,1,"","",0,"fam:Idiophones grp:Clappers_and_concussion_idiophones"],
 ["Q835877","Hang","gclappersandconcussionidi",527.0,804.8,"",3,1,"","",0,"fam:Idiophones grp:Clappers_and_concussion_idiophones"],
