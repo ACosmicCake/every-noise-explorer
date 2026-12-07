@@ -361,7 +361,7 @@ let playing = null, full = false, eng = null, failed = null, misses = 0, turn = 
 let keep = store.get("en-keep", true), stay = false, auto = store.get("en-auto", true), autoN = store.get("en-auto-n", 3), ranIn = null, ran = 0, lastId = "";
 let ctx = null; // playing down a list of songs (My songs, History): { name, list: [stored songs], at }
 let upcoming = null; // the song handed to the player to follow by itself: { g, n } or { item, at }
-const isPaused = () => full ? eng.paused() : !NP.on(), pos = () => full ? eng.pos() : NP.pos(), dur = () => (full ? eng.dur() : NP.dur()) || 0;
+const isPaused = () => full ? eng.paused() : !(nativeOn && NP.on()), pos = () => full ? eng.pos() : nativeOn ? NP.pos() : 0, dur = () => (full ? eng.dur() : nativeOn ? NP.dur() : 0) || 0; // the phone's player is the songs' only while nativeOn: the Sounds tab may have it
 let ytHold = false; // paused while a song was still being looked up on YouTube: it arrives paused
 const pauseAll = () => { ytHold = true; if (full) eng.pause(); else NP.pause(); if (YTP !== eng && !YTP.paused()) YTP.stop(); }; // a video that started late goes quiet too
 const wholeRelease = g => !!g.url && g.via !== "Apple preview", spId = id => /^[0-9A-Za-z]{22}$/.test(id || "");
@@ -369,6 +369,8 @@ const srcOf = s => s.url || (s.preview ? PREVIEW + s.preview : s.spare || "");
 const canClip = s => !!(s.preview || s.url || s.spare);
 const canHear = s => !!s.yt || SPP.on() && spId(s.track_id) || canClip(s);
 function stopNative() { if (nativeOn) { NP.stop(); nativeOn = false; } }
+const quitSounds = () => { if (window.Sounds) Sounds.quit(); }; // a song starts: a sound from the Sounds tab stops
+function quietMusic() { if (playing && !isPaused()) pauseAll(); else if (full && eng) eng.pause(); if (!YTP.paused()) YTP.stop(); NP.clearQueue(); nativeOn = false; upcoming = null; renderNow(); } // a sound starts: the songs stop
 function clip(g) {
   full = false; eng = null; SPP.stop(); YTP.stop();
   const url = srcOf(g); if (!url) return missed(g, g.track_id);
@@ -381,6 +383,7 @@ function missed(g, id) { // this song can't be heard: say so, and move on if som
   else if (misses >= 8) { misses = 0; toast("Can't reach the songs. Check the internet connection."); }
 }
 function start(g) { // from the top of the genre's current song
+  quitSounds();
   if (!g.songs) { pauseAll(); return void loadSongs(g).then(() => { if (playing === g && !(g.played && g.played.size)) start(g); }); } // its list first: a checked key artist's song may come before the example; the last song stops meanwhile
   const id = g.track_id; turn++; failed = null; ytHold = false; upcoming = null; (g.played ||= new Set()).add(id); loadSongs(g); heardLater(g); store.set("en-last", { g: g.slug, s: songOf(g) });
   if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
@@ -411,7 +414,7 @@ function ytStart(g) { // look the song up on YouTube (once; it is remembered), p
 }
 function play(g, goingBack) { // the genre's current song: start it, or pause and go on
   if (playing === g && !isPaused()) { pauseAll(); return renderNow(); }
-  ytHold = false;
+  ytHold = false; quitSounds();
   if (playing !== g) { if (playing && !goingBack) remember(); playing = g; misses = 0; ctx = null; loadSongs(g); start(g); }
   else if (failed) start(g);
   else if (full) eng.resume(); else if (nativeOn) NP.toggle(); else start(g);
@@ -654,6 +657,7 @@ function listNext(isAuto) { if (!ctx) return; if (ctx.at + 1 >= ctx.list.length)
 // ---- events from the phone's player (and the <audio> stand-in)
 window.fromNative = ev => {
   if (ev === "shown" || ev === "hidden") return visibility(ev === "shown");
+  if (window.Sounds && Sounds.on()) return Sounds.ev(ev); // the Sounds tab has the player
   if (full) { if (ev === "playing") { NP.stop(); nativeOn = false; } if (ev === "next") next(); if (ev === "prev") goBack(); return; } // another player has it (and a preview that got going late stops)
   if (ev === "advanced") return advanced();
   if (ev === "stuck") { toast("Can't reach the songs. Check the internet connection."); return renderNow(); }
@@ -705,13 +709,14 @@ function heardLater(g) { // into the history once it has played for 5 seconds
 // SCREENS
 // =====================================================================
 let view = "now";
+const VIEWS = ["now", "explore", "sounds", "library", "more"];
 function show(v) {
   view = v; closePage(true);
-  for (const k of ["now", "explore", "library", "more"]) { $("v-" + k).hidden = k !== v; $("t-" + k).setAttribute("aria-pressed", k === v); }
-  if (v === "explore") renderList(); if (v === "library") renderLibrary(); if (v === "more") renderSettings();
+  for (const k of VIEWS) { $("v-" + k).hidden = k !== v; $("t-" + k).setAttribute("aria-pressed", k === v); }
+  if (v === "explore") renderList(); if (v === "library") renderLibrary(); if (v === "more") renderSettings(); if (v === "sounds" && window.Sounds) Sounds.render(true);
   renderNow();
 }
-for (const k of ["now", "explore", "library", "more"]) $("t-" + k).onclick = () => show(k);
+for (const k of VIEWS) $("t-" + k).onclick = () => show(k);
 const PAL = c => { const r = document.documentElement.style; r.setProperty("--accent", c); r.setProperty("--on", onColor(c)); };
 const mmss = s => !isFinite(s) || s < 0 ? "0:00" : Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 function whereText(g) {
@@ -752,11 +757,13 @@ function renderNow() {
     $("mini").classList.toggle("folded", fold); document.body.classList.toggle("minifold", fold);
   }
   if (g) { $("miniTitle").textContent = g.track || g.genre; $("miniSub").textContent = `${g.artist} · ${g.genre}`; $("miniDot").style.background = g.color; }
+  $("miniNext").setAttribute("aria-label", "Next song");
+  if (window.Sounds) Sounds.mini(); // a sound from the Sounds tab shows there instead
   tick();
 }
 function tick() {
   const d = playing ? dur() : 0, p = playing ? pos() : 0;
-  if (!seeking) { const v = d ? Math.min(1000, p / d * 1000) : 0; $("seek").value = v; $("seek").style.setProperty("--p", v / 10 + "%"); $("miniBar").style.setProperty("--p", v / 10 + "%"); $("tPos").textContent = mmss(p); }
+  if (!seeking) { const v = d ? Math.min(1000, p / d * 1000) : 0; $("seek").value = v; $("seek").style.setProperty("--p", v / 10 + "%"); $("miniBar").style.setProperty("--p", (window.Sounds && Sounds.on() ? Sounds.bar() : v / 10) + "%"); $("tPos").textContent = mmss(p); }
   $("tDur").textContent = mmss(d);
 }
 setInterval(() => { if (!document.hidden && ((view === "now" && $("page").hidden) || !$("mini").hidden)) tick(); }, 500);
@@ -774,13 +781,14 @@ let seeking = false;
   bar.oninput = e => { if (!seeking) $("tPos").textContent = mmss(e.target.value / 1000 * dur()); };
   bar.onchange = e => { if (Date.now() - lastGo > 600) go(+e.target.value); }; // keyboard and screen readers
 }
-$("toggle").onclick = toggle; $("miniToggle").onclick = toggle; $("next").onclick = next; $("miniNext").onclick = next; $("prev").onclick = goBack;
+const soundsOn = () => window.Sounds && Sounds.on();
+$("toggle").onclick = toggle; $("miniToggle").onclick = () => soundsOn() ? Sounds.toggle() : toggle(); $("next").onclick = next; $("miniNext").onclick = () => soundsOn() ? Sounds.next() : next(); $("prev").onclick = goBack;
 $("shuffle").onclick = shuffle; $("byNext").onclick = () => nextBy();
 // the ways to play, always on the Now screen: Keep playing and Stay with the artist
 $("keepBtn").onclick = () => setKeep(!keep); $("stayBtn").onclick = () => setStay(!stay);
 $("likeSong").onclick = () => playing && likeSong(songOf(playing)); $("likeGenre").onclick = () => playing && starGenre(playing);
 $("gName").onclick = $("fOpen").onclick = () => playing && openPage(playing);
-$("miniOpen").onclick = () => show("now");
+$("miniOpen").onclick = () => soundsOn() ? Sounds.reveal() : show("now");
 $("sArtist").onclick = () => playing && artistSheet(playing, artistOf(playing));
 $("nowMore").onclick = () => sheet("Playing", body => {
   const g = playing, out = [];
@@ -1221,6 +1229,7 @@ window.goBack = () => {
   if (!$("sheet").hidden) { closeSheet(); return true; }
   if (!$("hits").hidden) { $("hits").hidden = true; return true; }
   if (!$("page").hidden) { closePage(); return true; }
+  if (view === "sounds" && window.Sounds && Sounds.back()) return true;
   if (view !== "now") { show("now"); return true; }
   return false;
 };
@@ -1236,5 +1245,6 @@ const begin = () => {
   $("boot").remove();
 };
 setTimeout(() => { try { begin(); } catch (e) { $("boot").querySelector("small").textContent = "Something went wrong: " + e.message; throw e; } }, S.mode === "explore" || S.mode === "world" ? 0 : 30);
-window.__app = { G, S, results: () => results, playing: () => playing, startGenre, setMode, openPage, show };
+window.__app = { G, S, results: () => results, playing: () => playing, startGenre, setMode, openPage, show,
+  kit: { el, ic, toast, sheet, closeSheet, opt, btn, openOut, store, quietMusic, renderNow, show, keep: () => keep } }; // what sounds.js shares
 })();
