@@ -6,7 +6,11 @@
 
     python scripts/realms/build_instruments.py
 
-Only instruments with a recording that plays here are on the map. Hand fixes live in scripts/realms/hand_picked.json under
+Only instruments with a recording that plays here are on the map. Recordings come from Wikimedia Commons first; then
+up to 3 from Freesound (CC0, CC BY, CC BY-NC) whose title or tags name the instrument and say it is being played, and up to
+2 YouTube videos whose title names it, from a museum's or the player's own channel first (YouTube's own player, never
+downloaded). Also writes need_embed.json, the videos whose embedding fetch_instruments.py's "embeddable" phase checks;
+a video plays here only once YouTube says it may be embedded. Hand fixes live in scripts/realms/hand_picked.json under
 "instruments" (see the "_" note there). Also writes work/realms/instruments/need_history.json, the articles whose History
 section fetch_instruments.py's "history" phase reads; run the build again after it.
 """
@@ -53,6 +57,20 @@ def hs_key(h): return (len(re.sub(r"\D", "", h)), h)  # the most specific number
 
 PRONOUNCE = re.compile(r"^(LL-Q\d+|[A-Za-z]{2,3}(-[a-z]{2,4})?-[^ ]+\.(ogg|oga|mp3|wav|flac)$|.*\bpronunciation\b)", re.I)
 NOT_SOUND = re.compile(r"\b(interview|intervju|lecture|speech|talk|podcast|news|radio show|spoken|narrat|wikipedia|audiobook|librivox)\b", re.I)
+FS_PER, YT_PER = 3, 2
+FS_BAD = re.compile(r"\b(zynaddsubfx|soundfont|vst|plugin|ringtone|notification|alarm|game|glitch|trailer|cinematic|ambien[ct]e?|atmosphere|drone|loop|loops|bpm|beat|beats|remix|dubstep|edm|trap|sfx|\w*sfx|effects?|sound ?effects?|foley|pet|cartoon|crowd|traffic|car|truck|train|siren|kids?|toy|ai|generated|reversed?|in reverse|backwards)\b", re.I)
+FS_SYNTH = re.compile(r"\b(synth\w*|midi|sampled|virtual)\b", re.I)
+FS_GOOD = re.compile(r"\b(instrument|instruments|musical|music|percussion|multisample|single note|notes?|played|playing|plays|melody|tune|solo|folk|traditional|improvisation|improvised|scale|chords?|strum\w*|pluck\w*|bow\w*|recording|vsco\w*)\b", re.I)
+YT_SKIP = re.compile(r"\b(how to|lesson|tutorial|learn|diy|build|building|making|maker|review|unboxing|vs|versus|reaction|kids|cartoon|animation|cover|remix|beat|asmr|relax\w*|sleep|meditation|hours?|compilation|top \d+|shorts|ringtone|price|sale|for sale|buy|bought|ebay|does it work|ai|teaser|trailer|documentary|history|bigger than)\b|#shorts", re.I)
+YT_TRUST = re.compile(r"museum|museo|mus[ée]e|collection|smithsonian|euchmi|university|universit|conservato|philharmon|orchestra|folkways|library|archive|cornell|horniman|metropolitan|\bmet\b|mim\b|instrument", re.I)
+def fs_lic(u):
+    m = re.search(r"/licenses/([a-z-]+)/(\d\.\d)", u or "")
+    if "publicdomain/zero" in (u or ""): return "cc0"
+    return "cc-%s@%s" % (m.group(1), m.group(2)) if m and m.group(1) in ("by", "by-nc") else ""
+def mmss(t):
+    p = [int(x) for x in t.split(":")] if t and re.fullmatch(r"[\d:]+", t) else [0]
+    return sum(v * 60 ** i for i, v in enumerate(reversed(p)))
+
 SHOWCASE = re.compile(r"\b(sound|sample|scale|note|tone|demo|example|tuning|chord|range|glissando|arpeggio|playing|played|solo|riff|melody)\b", re.I)
 
 
@@ -221,6 +239,52 @@ def main():
             if q not in keep[:1]: chosen[q] = [r for r in chosen[q] if r[0] != f]
     chosen = {q: l for q, l in chosen.items() if l}
 
+    # Freesound and YouTube: found by the instrument's name, so the name has to be in the title (or a Freesound tag), and
+    # a sound found under two names goes to the longest name it has ("tin whistle" over "whistle")
+    fsr, ytr, emb = load("freesound.json", {}), load("youtube.json", {}), load("embeddable.json", {})
+    def has(text, name): return " %s " % fold(name) in " %s " % fold(text)
+    cand = defaultdict(list)  # sound -> [(name length, q, row)]
+    for q, l in fsr.items():
+        if q not in wd: continue
+        name, elec = wd[q]["name"], sorted(wd[q]["hs"], key=hs_key)[-1][:1] == "5"
+        for x in l:
+            code, text = fs_lic(x.get("license")), (x.get("name") or "") + " " + " ".join(t.replace("-", " ") for t in x.get("tags") or [])
+            if not allowed(code) or not x.get("mp3") or not has(text, name) or len(fold(name)) < 4: continue  # "se", "ko": too short to search for
+            if elec and not has(x.get("name") or "", name): continue  # electronic: the sound's own title has to name it, not just a tag
+            if "guitar" in fold(text) and "guitar" not in fold(name): continue  # "guitar flageolets": harmonics, not the flute
+            words = text + " " + (x.get("description") or "")[:300]
+            if FS_BAD.search(words) or (FS_SYNTH.search(words) and not elec) or not FS_GOOD.search(words): continue
+            if "url:" + x["mp3"] in DROP: continue
+            title = tidy(re.sub(r"\.(wav|mp3|ogg|flac|aiff?|m4a)$", "", x.get("name") or "", flags=re.I)) or cap(name)
+            note = cut(re.sub(r"<[^>]+>", " ", x.get("description") or ""), 160)
+            ex = {"d": round(x["duration"], 1)} if x.get("duration") else {}
+            if note and fold(note) != fold(title): ex["note"] = note
+            cand["fs" + str(x["id"])].append((len(name), q, ["url:" + x["mp3"], title, (x.get("username") or "Freesound member")[:70], code, x.get("url") or "https://freesound.org/s/%s/" % x["id"], "recorded", ex]))
+    need_embed = set()
+    for q, l in ytr.items():
+        if q not in wd: continue
+        name = wd[q]["name"]
+        if len(fold(name)) < 4: continue
+        ok = [v for v in l if has(v[1], name) and not YT_SKIP.search(v[1]) and 15 <= mmss(v[3]) <= 600]
+        ok.sort(key=lambda v: 0 if YT_TRUST.search(v[2]) else 1)
+        for vid, t, ch, ln in ok[:YT_PER + 1]:
+            need_embed.add(vid)
+            if emb.get(vid) is not True or "yt:" + vid in DROP: continue
+            cand["yt" + vid].append((len(name), q, ["yt:" + vid, tidy(t), ch[:70] or "YouTube", "embed", "https://www.youtube.com/watch?v=" + vid, "recorded", {}]))
+    more = defaultdict(list)
+    for k, l in cand.items():
+        _, q, row = max(l, key=lambda c: c[0])
+        more[q].append(row)
+    for q in list(more):
+        fs = [r for r in more[q] if r[0].startswith("url:")]
+        per_by, keep = Counter(), []
+        for r in fs:
+            if per_by[r[2]] >= 2: continue
+            per_by[r[2]] += 1; keep.append(r)
+        more[q] = keep[:FS_PER] + [r for r in more[q] if r[0].startswith("yt:")][:YT_PER]
+    for q in more:
+        if more[q]: chosen.setdefault(q, [])
+
     # where each comes from
     by_name = {}
     for c, x in countries.items(): by_name.setdefault(x["name"], c)
@@ -311,6 +375,7 @@ def main():
                     if desc and fold(desc) != fold(title): x["note"] = desc
                     if i.get("dur"): x["d"] = i["dur"]
                     rows.append(["wm:" + fn, title, cut(i.get("by", ""), 70) or "Unknown", code, "https://commons.wikimedia.org/wiki/File:" + urllib.parse.quote(fn.replace(" ", "_")), "recorded", x])
+                rows += more.get(q, [])
                 ab = {"q": q, "hs": a["hs"], "fam": fname, "grp": a["grp"]}
                 if o["desc"]: ab["desc"] = o["desc"]
                 if cnames: ab["from"] = cnames; ab["how"] = a["how"]
@@ -343,6 +408,9 @@ def main():
             f.write('(window.EN_REALM_ITEMS = window.EN_REALM_ITEMS || {})["instruments/%d"] = {\n' % i)
             f.write(",\n".join(js(k) + ":" + js(v) for k, v in rows.items())); f.write("\n};\n")
     json.dump(sorted(set(need_hist)), open(os.path.join(RAW, "need_history.json"), "w", encoding="utf-8"), ensure_ascii=False)
+    json.dump(sorted(need_embed), open(os.path.join(RAW, "need_embed.json"), "w", encoding="utf-8"))
+    src = Counter(r[0].split(":")[0] for c in chunks.values() for k, l in c.items() if k[0] != "@" for r in l)
+    print("by source:", dict(src), "| instruments:", sum(1 for c in chunks.values() for k in c if k[0] == "@"), "| videos to check:", len(need_embed) - sum(1 for v in need_embed if v in emb))
 
     n_inst = len(info); fams = Counter(FAMILIES[a["fam"]][0] for a in info.values())
     print("instruments", n_inst, "recordings", total, "chunks", len(chunks), "; files in unmatched categories", unmatched)

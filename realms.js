@@ -12,7 +12,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const ic = n => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", "ic"); s.setAttribute("aria-hidden", "true"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + n); s.append(u); return s; };
 const store = { get: (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const fold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
-const V = "20261207f"; // the version on every realm data file: bump it whenever data/realms changes, so browsers fetch the new files
+const V = "20261207g"; // the version on every realm data file: bump it whenever data/realms changes, so browsers fetch the new files
 const toast = (m, bad) => window.SpotifyLink ? SpotifyLink.toast(m, bad) : null;
 
 // ---------- the realms
@@ -78,6 +78,7 @@ const ADAPT = {
   ia: p => ({ audio: "https://archive.org/download/" + encPath(p), src: "https://archive.org/details/" + enc(p.split("/")[0]), site: "Internet Archive" }),
   url: u => ({ audio: u, site: host(u) }),
   radio: (id, x) => ({ audio: x.u, live: true, site: "Radio Browser" }),
+  sp: (id, x) => ({ audio: "https://p.scdn.co/mp3-preview/" + x.p, src: "https://open.spotify.com/track/" + id, site: "Spotify" }), // its 30-second preview; the whole track is on Spotify
   yt: v => { const [id, span] = v.split("@"), [s, e] = (span || "").split("-").map(n => parseInt(n, 10) || 0); return { yt: id, start: s, end: e, src: "https://www.youtube.com/watch?v=" + id + (s ? "&t=" + s : ""), site: "YouTube" }; },
   ml: a => ({ frame: `https://macaulaylibrary.org/asset/${enc(a)}/embed`, src: `https://macaulaylibrary.org/asset/${enc(a)}`, site: "Macaulay Library", h: 230 }),
   bc: t => ({ frame: `https://bandcamp.com/EmbeddedPlayer/track=${enc(t)}/size=large/bgcol=ffffff/linkcol=0687f5/tracklist=false/artwork=small/transparent=true/`, site: "Bandcamp", h: 120 }),

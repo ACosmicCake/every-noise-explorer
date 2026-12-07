@@ -10,7 +10,8 @@ window.EN_LICENSES = {
     "cc-by-nc-sa": true,
     "cc-by-nd": true,
     "cc-by-nc-nd": true,
-    "embed": true
+    "embed": true,
+    "preview": true
   },
   "decided": {
     "cc-by-nc-nd": "2026-12-05: the user agreed that BY-NC-ND recordings may play in the page, unchanged, with credit and license shown."
@@ -26,6 +27,7 @@ window.EN_LICENSES = {
     "cc-by-nd": "CC BY-ND",
     "cc-by-nc-nd": "CC BY-NC-ND",
     "embed": "Played in the source's own player or live stream",
+    "preview": "Spotify's 30-second preview",
     "arr": "All rights reserved"
   }
 };

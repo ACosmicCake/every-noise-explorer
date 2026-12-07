@@ -330,8 +330,69 @@ def phase_history():
     save("history.json", info); log("history done:", len(info), "with a section:", sum(1 for v in info.values() if v))
 
 
+def searched():
+    """The instruments worth a keyword search: those with an English Wikipedia article (the rest are mostly local names
+    or museum entries that a search can't tell apart), by their English name."""
+    wd = load("wikidata.json", {})
+    return sorted((q, o["name"]) for q, o in wd.items() if o["wiki"] and o["name"] and not re.fullmatch(r"Q\d+", o["name"]))
+
+
+FS_FIELDS = "id,name,username,license,duration,previews,tags,description,url"
+FS_LIC = 'license:("Attribution" OR "Creative Commons 0" OR "Attribution NonCommercial")'
+def phase_freesound():
+    # Freesound's API (the key in work/keys.json, sent in a header, never written anywhere): the best-scored sounds whose
+    # text has the instrument's name, under a license that may be played here. build_instruments.py picks among them.
+    keys = json.loads(open(os.path.join(ROOT, "work", "keys.json"), encoding="utf-8").read(), strict=False)
+    head = {"Authorization": "Token " + re.sub(r"\s", "", keys["freesound"])}
+    got = load("freesound.json", {})
+    todo = [(q, n) for q, n in searched() if q not in got]
+    log("freesound:", len(todo), "instruments to search")
+    for i, (q, name) in enumerate(todo):
+        p = urllib.parse.urlencode({"query": '"%s"' % name if " " in name else name, "filter": "duration:[2 TO 600] " + FS_LIC,
+                                    "fields": FS_FIELDS, "page_size": 15, "sort": "score"})
+        r = get("https://freesound.org/apiv2/search/text/?" + p, headers=head) or {}
+        got[q] = [{k: x.get(k) for k in ("id", "name", "username", "license", "duration", "tags", "url")}
+                  | {"description": (x.get("description") or "")[:500], "mp3": (x.get("previews") or {}).get("preview-hq-mp3", "")} for x in r.get("results", [])]
+        if i % 25 == 0 or i == len(todo) - 1: save("freesound.json", got); log("freesound:", i + 1, "of", len(todo), name, len(got[q]))
+    save("freesound.json", got); log("freesound done:", sum(1 for v in got.values() if v), "of", len(got), "with sounds")
+
+
+def phase_youtube():
+    # YouTube's search page for "<name> instrument sound": the first 20 videos with their channel and length, as
+    # scripts/fetch_youtube.py reads them. No key. build_instruments.py picks among them; nothing is downloaded, ever.
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import fetch_youtube as fy
+    got = load("youtube.json", {})
+    todo = [(q, n) for q, n in searched() if q not in got]
+    log("youtube:", len(todo), "instruments to search")
+    for i, (q, name) in enumerate(todo):
+        for n in range(5):
+            try:
+                found = fy.search(f"{name} instrument sound"); break
+            except Exception as e:
+                log("youtube error", str(e)[:80], "- waiting"); time.sleep(20 * (n + 1)); found = None
+        got[q] = [list(v) for v in found or []]
+        if i % 25 == 0 or i == len(todo) - 1: save("youtube.json", got); log("youtube:", i + 1, "of", len(todo), name, len(got[q]))
+        time.sleep(1.2)
+    save("youtube.json", got); log("youtube done:", len(got))
+
+
+def phase_embeddable():
+    # whether YouTube lets each video build_instruments.py would pick play in another page (its oEmbed answers)
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import fetch_youtube as fy
+    want, got = load("need_embed.json", []), load("embeddable.json", {})
+    todo = [v for v in want if v not in got]
+    log("embeddable:", len(todo), "videos to ask about")
+    for i, v in enumerate(todo):
+        got[v] = fy.embeddable(v)
+        if i % 50 == 0 or i == len(todo) - 1: save("embeddable.json", got)
+        time.sleep(1)
+    save("embeddable.json", got); log("embeddable done:", sum(got.values()), "of", len(got))
+
+
 PHASES = {"wikidata": phase_wikidata, "countries": phase_countries, "commons": phase_commons, "wdcats": phase_wdcats, "depicts": phase_depicts, "files": phase_files,
-          "images": phase_images, "wiki": phase_wiki, "history": phase_history}
+          "images": phase_images, "wiki": phase_wiki, "history": phase_history, "freesound": phase_freesound, "youtube": phase_youtube, "embeddable": phase_embeddable}
 if __name__ == "__main__":
     for p in sys.argv[1:] or list(PHASES):
         log("phase", p); PHASES[p]()

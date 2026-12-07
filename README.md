@@ -151,6 +151,7 @@ Built 2026-12-06: **15,268 species and 39,688 recordings**: 10,096 birds, 2,574 
 | [xeno-canto](https://xeno-canto.org/) | Birds, grasshoppers and crickets, frogs, bats and land mammals. Grade A and B recordings only, 5 seconds to 10 minutes. Read through [GBIF](https://www.gbif.org/)'s copy of xeno-canto's datasets (no key needed); the sound streams from xeno-canto. | Each recording's own Creative Commons license, as the recordist chose it (mostly BY-NC-SA, some BY-NC-ND) |
 | [iNaturalist](https://www.inaturalist.org/) | Research-grade observations with sound, for species xeno-canto has no grade A/B recording of: insects, frogs, mammals, reptiles and more. Read through GBIF's copy; the sound streams from iNaturalist. | Each sound's own license (CC0, BY, BY-NC and others); credit "(c) name" as iNaturalist asks |
 | [NOAA Fisheries](https://www.fisheries.noaa.gov/national/science-data/sounds-ocean-mammals) | Whales, dolphins, seals and fish. Clips that NOAA sped up or slowed down to bring them into hearing range are marked **Converted**. | US government work, public domain |
+| [Spotify](https://open.spotify.com/) | Albums by recordists picked by hand (`animals_spotify` in `scripts/realms/hand_picked.json`): Roger Payne's humpback whale songs, Chris Watson, Jean C. Roché. A track goes to the species its credits or title name. 27 tracks. Only Spotify's own 30-second preview plays here; the row links to the whole track. Fetched by `scripts/realms/fetch_spotify_nature.py` from Spotify's public embed pages | Spotify's preview, linked |
 | GBIF backbone taxonomy | Class, order, family and species, and English names where the recordists give none (the name most of GBIF's checklists use) | CC BY 4.0 |
 
 Fetch: `python scripts/realms/fetch_animals.py` (several hours at one request a second; run it again to carry on). Build: `python scripts/realms/build_animals.py`.
@@ -238,7 +239,7 @@ Fetch: `python scripts/realms/fetch_radio.py` (the countries, then up to 80 stat
 
 ### Instruments
 
-Instruments from all over the world with a recording that plays here: **147 instruments, 401 recordings**, built 2026-12-07, laid out as nested circles by their [Hornbostel–Sachs](https://en.wikipedia.org/wiki/Hornbostel%E2%80%93Sachs) family (idiophones, membranophones, chordophones, aerophones, electrophones) and group (struck idiophones, zithers, lutes, flutes, reeds, brass...).
+Instruments from all over the world with a recording that plays here: **778 instruments, 2,280 recordings** (401 from Wikimedia Commons, 511 from Freesound, 1,368 YouTube videos), built 2026-12-07, laid out as nested circles by their [Hornbostel–Sachs](https://en.wikipedia.org/wiki/Hornbostel%E2%80%93Sachs) family (idiophones, membranophones, chordophones, aerophones, electrophones) and group (struck idiophones, zithers, lutes, flutes, reeds, brass...).
 
 Picking an instrument shows, above its sounds:
 - **a photo** from Wikimedia Commons (Wikidata's image of it), credited with its author and license, linking to its Commons page; 144 have one;
@@ -248,9 +249,11 @@ Picking an instrument shows, above its sounds:
 
 The recordings are Wikimedia Commons audio files (any license that plays here), found four ways: Wikidata's own recording of the instrument (P51); Commons' "Sounds of musical instruments" tree; each instrument's Commons category and its "Sounds of" / "Audio files of" categories, searched many at a time; and files whose Commons description says they depict the instrument. A name is matched to an instrument by its Commons category first, then its Wikipedia title, its name and its other names, so "flute" (another name of 99 instruments) means the flute. Pronunciations of the word, interviews, talks, readings, MIDI files and a few series that aren't the instrument (`instruments.drop` and `drop_titles` in `hand_picked.json`) are left out; up to 8 a instrument, short demonstrations first, at most 4 from one recordist. Whole classes ("string instrument") and items with no English name are left out. Before publishing, every file was checked to exist on Commons and to be audio (all 401 are).
 
+Then, for instruments Commons has little or nothing of: up to 3 [Freesound](https://freesound.org/) recordings (CC0, CC BY or CC BY-NC, played from Freesound's own preview files) whose title or tags name the instrument and say it is being played (no loops, sound effects, synth patches or reversed sounds), at most 2 from one member; and up to 2 YouTube videos whose title names it (no lessons, reviews, unboxings, covers, compilations or trailers; 15 seconds to 10 minutes), a museum's, university's or maker's channel first, played in YouTube's own player and only where YouTube allows embedding (1,911 of the 1,937 videos looked at). A sound found under two names goes to the longer name ("tin whistle" over "whistle").
+
 **Filters** (on the left, as on Earth): family, group, the continent and country it comes from, and when it was first made.
 
-Fetch: `python scripts/realms/fetch_instruments.py` (phases wikidata, countries, commons, wdcats, depicts, files, images, wiki, history). Build: `python scripts/realms/build_instruments.py`; run the `history` phase after a first build (it reads the articles the build lists), then build again.
+Fetch: `python scripts/realms/fetch_instruments.py` (phases wikidata, countries, commons, wdcats, depicts, files, images, wiki, history, freesound, youtube, embeddable; Freesound needs a key in `work/keys.json`). Build: `python scripts/realms/build_instruments.py`; run the `history` phase after a first build (it reads the articles the build lists), then build again.
 
 ## Data
 
