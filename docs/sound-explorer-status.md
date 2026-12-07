@@ -12,7 +12,7 @@ Running status for the plan in `docs/sound-explorer-plan.md`. Any later session 
 |---|---|
 | 0. Survey | **done** (this file) |
 | 1. Groundwork (realm switcher, player adapters, now-playing card) | **done**, see "Step 1" below |
-| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (659 spoken languages). **Radio done** (2,441 live stations in 215 countries, from Radio Browser, with filters). **Earth done** (1,295 recordings in 103 countries, with filters; Space taken out). Human-made not started |
+| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (659 spoken languages). **Radio done** (2,441 live stations in 215 countries, from Radio Browser, with filters). **Earth done** (1,295 recordings in 103 countries, with filters; Space taken out). Instruments being built. Old recordings and Human-made dropped (the user: "no need to do old recordings or human made") |
 | 6. Links between realms | not started |
 | 7. Music gaps | `scripts/fetch_apple.py` and `scripts/fetch_youtube.py` may still be running from the last session; not touched |
 | 8. Audit and publish | not started |
@@ -195,7 +195,7 @@ No account is needed for iNaturalist, GBIF, Radio Browser, the Internet Archive,
 - **University of Iowa Musical Instrument Samples:** about 30 orchestral instruments, free to use without restrictions. Single notes in AIFF/WAV; check browser playback, because Chrome does not play AIFF.
 - The real count of instruments with sound is unknown until the Commons crawl. 800 looks out of reach without YouTube demos.
 
-### Old recordings
+### Old recordings (dropped: not built)
 
 - **Great 78 Project** (`georgeblood` on the Internet Archive):
   - 187,039 items. No license field; public domain in the US by date. **28,176 are dated 1890–1925.**
