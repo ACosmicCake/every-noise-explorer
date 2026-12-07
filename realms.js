@@ -12,7 +12,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const ic = n => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", "ic"); s.setAttribute("aria-hidden", "true"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + n); s.append(u); return s; };
 const store = { get: (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const fold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
-const V = "20261206o"; // the version on every realm data file: bump it whenever data/realms changes, so browsers fetch the new files
+const V = "20261207f"; // the version on every realm data file: bump it whenever data/realms changes, so browsers fetch the new files
 const toast = (m, bad) => window.SpotifyLink ? SpotifyLink.toast(m, bad) : null;
 
 // ---------- the realms
@@ -21,7 +21,7 @@ const REALMS = {
   languages: { name: "Languages and voices", color: "#7a4fc2", browse: "All language families", what: "A speaker of every language with a recording, the sounds of the IPA chart, and ways of using the voice.", from: "Glottolog, Lingua Libre, Wikitongues, Sounds of Language, the UCLA Phonetics Lab Archive, Wikimedia Commons, Tatoeba, PHOIBLE" },
   earth: { name: "Earth", color: "#2f8f9a", lists: true, browse: "All kinds of sound", what: "Rain, thunder, wind, waves, rivers, ice, volcanoes and natural radio, on a world map of where each was recorded, with the conditions it was recorded in.", from: "radio aporee (Internet Archive), Wikimedia Commons, NOAA Fisheries, Yellowstone's sound library, Stephen McGreevy's natural radio, Freesound" },
   places: { name: "Radio", color: "#2f6fb5", lists: true, browse: "All kinds of station", what: "Live radio stations from every country, on a world map: news and talk, sport, faith, and every kind of music.", from: "Radio Browser (radio-browser.info), the open list of internet radio stations; each station streams from its own server" },
-  instruments: { name: "Instruments", color: "#b5862f", what: "Every instrument with a recording, in its Hornbostel–Sachs family.", from: "Wikidata, Wikimedia Commons, University of Iowa Musical Instrument Samples" },
+  instruments: { name: "Instruments", color: "#b5862f", what: "Instruments from all over the world, in their Hornbostel–Sachs families: each with its sounds, a photo, where it comes from and its history.", from: "Wikidata, Wikimedia Commons, English Wikipedia" },
   _test: { name: "Player test", color: "#8a7f99", what: "One real item from each kind of source, for testing the player.", from: "xeno-canto, iNaturalist, Wikimedia Commons, Internet Archive, NOAA, YouTube, Macaulay Library, SoundCloud, Radio Browser", hidden: true },
 };
 const KINDS = { recorded: "Recorded", converted: "Converted", sonified: "Sonified", recreated: "Recreated", live: "Live" };
@@ -424,9 +424,9 @@ function drawPack(d, c) {
       cx.globalAlpha = .5; cx.strokeStyle = n.color; cx.lineWidth = 1; cx.stroke(); cx.globalAlpha = 1;
       if (r > 26 && r < Math.max(W, H) * .9) labels.push([n, a, n.depth === 1 && r > 120 ? b - r + 22 : b, r]);
     } else {
-      const s = Math.max(1.3, r);
-      cx.fillStyle = n.color; cx.beginPath(); cx.arc(a, b, s, 0, 7); cx.fill();
-      if (s >= 5) labels.push([n, a, b + s + 3, s]);
+      const s = Math.max(1.3, r), no = !nodeOk(n);
+      cx.globalAlpha = no ? .1 : 1; cx.fillStyle = n.color; cx.beginPath(); cx.arc(a, b, s, 0, 7); cx.fill(); cx.globalAlpha = 1;
+      if (s >= 5 && !no) labels.push([n, a, b + s + 3, s]);
     }
     if (n === sel || n === hover || n === playingNode) { cx.lineWidth = 2.5; cx.strokeStyle = c.ink; cx.beginPath(); cx.arc(a, b, Math.max(4, r) + 3, 0, 7); cx.stroke(); }
   }
@@ -448,7 +448,7 @@ function nodeAtPack(d, x, y) { // the species under the pointer, else the smalle
   for (const n of d.nodes) {
     if (n.up && n.up.r * cam.k < 3) continue;
     const [a, b] = toScreen(n), q = (a - x) ** 2 + (b - y) ** 2;
-    if (n.items) { const r = Math.max(1.3, n.r * cam.k) + 5; if (q < r * r && q < bd) { bd = q; best = n; } }
+    if (n.items) { if (!nodeOk(n)) continue; const r = Math.max(1.3, n.r * cam.k) + 5; if (q < r * r && q < bd) { bd = q; best = n; } }
     else if (n.depth && q < (n.r * cam.k) ** 2 && (!grp || n.depth > grp.depth)) grp = n;
   }
   return best || grp;
@@ -463,8 +463,9 @@ const off = n => n.r < 0; // a node kept off the map (the IPA chart): reached fr
 // tokens are the union of its recordings', so a dot shows when one of its recordings matches, and its list only those.
 const FILTERS = { earth: [["snd", "Kind of sound"], ["cont", "Continent"], ["set", "Setting"], ["how", "How strong"], ["on", "Falling on"],
   ["time", "Time of day"], ["season", "Season"], ["zone", "Zone"], ["kind", "Recorded or converted"], ["src", "Source"]],
-  places: [["snd", "Kind of station"], ["cont", "Continent"], ["country", "Country"], ["lang", "Language"], ["genre", "Tagged"], ["place", "Where on the map"]] };
-const F_ORDER = { time: ["dawn", "morning", "midday", "afternoon", "evening", "night"], season: ["spring", "summer", "autumn", "winter"], how: ["light", "heavy"] };
+  places: [["snd", "Kind of station"], ["cont", "Continent"], ["country", "Country"], ["lang", "Language"], ["genre", "Tagged"], ["place", "Where on the map"]],
+  instruments: [["fam", "Family"], ["grp", "Group"], ["cont", "Comes from"], ["country", "Country"], ["era", "First made"]] };
+const F_ORDER = { time: ["dawn", "morning", "midday", "afternoon", "evening", "night"], season: ["spring", "summer", "autumn", "winter"], how: ["light", "heavy"], era: ["Before the common era", "Before 1500", "1500 to 1799", "1800s", "1900s", "2000s"] };
 let flt = {}, fOpen = false; // group -> Set of chosen values; whether the filters panel (on the left) is open
 const narrow = () => matchMedia("(max-width: 900px)").matches; // a phone: one panel at a time, at the bottom
 const fOn = () => Object.values(flt).some(v => v.size);
@@ -476,11 +477,11 @@ function nodeOk(n, skip) {
 }
 function itemOk(it) {
   if (!fOn() || !FILTERS[it.node.realm]) return true;
-  const f = it.x.f || [];
+  const f = it.x.f || [...it.node.f]; // an instrument's recordings have no facets of their own: they have the instrument's
   for (const [g, v] of Object.entries(flt)) { if (!v.size) continue; if (g === "snd" ? !v.has(sndOf(it.node)) : ![...v].some(x => f.includes(g + ":" + x))) return false; }
   return true;
 }
-const fLabel = (g, v) => g === "src" || g === "country" ? v : g === "place" ? (v === "own" ? "At the station's own place" : "Placed in its country") : g === "kind" ? KINDS[v] || v : g === "time" ? ({ night: "At night", dawn: "At dawn", midday: "Around midday" }[v] || "In the " + v) : g === "zone" ? (v === "tropics" ? "In the tropics" : "In the " + v) : v[0].toUpperCase() + v.slice(1);
+const fLabel = (g, v) => g === "src" || g === "country" || g === "grp" ? v : g === "place" ? (v === "own" ? "At the station's own place" : "Placed in its country") : g === "kind" ? KINDS[v] || v : g === "time" ? ({ night: "At night", dawn: "At dawn", midday: "Around midday" }[v] || "In the " + v) : g === "zone" ? (v === "tropics" ? "In the tropics" : "In the " + v) : v[0].toUpperCase() + v.slice(1);
 function fSet(g, v, on) { (flt[g] = flt[g] || new Set())[on ? "add" : "delete"](v); fChanged(); }
 function fClear() { flt = {}; fChanged(); }
 function fChanged() {
@@ -497,7 +498,7 @@ function showFilters() {
   const go = el("button", { className: "btn", textContent: "Play from these" }); go.onclick = () => { misses = 0; surprise(); };
   const clear = el("button", { className: "btn", textContent: "Clear all", disabled: !fOn() }); clear.onclick = fClear;
   const face = el("div", { className: "face" }, el("h2", { textContent: "Filters" }),
-    el("p", { textContent: fOn() ? `${onMap.length.toLocaleString("en")} ${onMap.length === 1 ? "place on the map matches" : "places on the map match"}` + (places.length > onMap.length ? `, and ${places.length - onMap.length} lists without a place` : "") : "Pick what to hear: the map, the lists and the dice keep to it." }), close);
+    el("p", { textContent: fOn() ? `${onMap.length.toLocaleString("en")} ${realm === "instruments" ? (onMap.length === 1 ? "instrument matches" : "instruments match") : onMap.length === 1 ? "place on the map matches" : "places on the map match"}` + (places.length > onMap.length ? `, and ${places.length - onMap.length} lists without a place` : "") : "Pick what to hear: the map, the lists and the dice keep to it." }), close);
   const body = el("div", { className: "in filters" }, el("div", { className: "fbtns" }, go, clear));
   for (const [g, name] of groups) {
     const count = new Map(); // places that would match with this value, given the other groups' choices
@@ -588,6 +589,7 @@ async function showNode(n, quiet) {
   if (kids.length && !flat) body.append(el("h3", { textContent: "In it" }), el("div", { className: "kids" }, ...kids.map(k => { const b = el("button", { className: "chip" }, el("i", { style: "background:" + k.color }), k.name, el("b", { textContent: k.total ? k.total.toLocaleString("en") : "–" })); b.onclick = () => { select(k); centre(k); }; return b; })));
   p.replaceChildren(face, body);
   if (n.realm === "animals" && n.id[0] === "s") body.append(about(n));
+  if (n.realm === "instruments" && n.items) body.append(instAbout(n));
   if (flat) { const ls = await Promise.all((d.kids.get(n.id) || []).map(itemsOf)); /* in the build's order: one country after another */ if (panelFor !== n) return; const all = ls.flat(), l = all.filter(itemOk); if (l.length < all.length) body.append(el("p", { className: "quiet", textContent: `${l.length} of ${all.length} match your filters.` })); if (n.note) body.append(el("p", { className: "quiet", textContent: n.note })); body.append(el("h3", { textContent: "Listen" }), ...l.map(it => row(it, l))); return markRows(); }
   if (!n.items) { if (!kids.length || n.note) body.append(el("p", { className: "quiet", textContent: n.note || "Nothing to play here yet." })); return; }
   const wait = el("p", { className: "quiet", textContent: "Loading…" }); body.append(wait);
@@ -654,6 +656,32 @@ function pinNow() { // the pin on an animal's map: where the recording playing w
   pin.hidden = !ll;
   if (ll) { pin.style.left = (ll[1] + 180) / 360 * 100 + "%"; pin.style.top = (90 - ll[0]) / 180 * 100 + "%"; }
   cap.textContent = (it ? (where(it) ? `This recording: ${where(it)}${ll ? ` (${Math.abs(ll[0]).toFixed(1)}° ${ll[0] < 0 ? "S" : "N"}, ${Math.abs(ll[1]).toFixed(1)}° ${ll[1] < 0 ? "W" : "E"})` : ""}, the pin. ` : "") : "") + "Orange: everywhere it has been recorded or seen (GBIF).";
+}
+
+// ---------- an instrument: its photo, where it comes from, when it was first made, its family and its history, beside its
+// sounds. The build put them in the instrument's items file under "@" + its id: the photo from Wikimedia Commons (credited,
+// with its license), the facts from Wikidata, the words from English Wikipedia (CC BY-SA, credited under them).
+function instAbout(n) {
+  const box = el("div", { className: "about inst" });
+  const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener", textContent: text });
+  const paras = t => t.split("\n").filter(Boolean).map(p => el("p", { className: "summary", textContent: p }));
+  itemsOf(n).then(() => {
+    const a = ((window.EN_REALM_ITEMS || {})[`${n.realm}/${n.chunk}`] || {})["@" + n.id];
+    if (panelFor !== n || !a) return;
+    if (a.img) box.append(el("figure", { className: "photo" }, el("img", { src: a.img.u, alt: n.name, loading: "lazy" }),
+      el("figcaption", {}, `Photo: ${a.img.by} · ${licName(a.img.lic)} · `, link("https://commons.wikimedia.org/wiki/File:" + enc(a.img.f.replace(/ /g, "_")), "Wikimedia Commons ↗"))));
+    const facts = [];
+    if (a.from) facts.push(["Comes from", a.from.join(", ") + (a.how === "text" ? " (as its Wikipedia article says)" : "")]);
+    if (a.when) facts.push(["First made", a.when]);
+    facts.push(["Family", a.grp && a.grp !== a.fam ? `${a.fam}: ${a.grp[0].toLowerCase() + a.grp.slice(1)}` : a.fam], ["Hornbostel–Sachs", a.hs]);
+    box.append(el("dl", { className: "facts" }, ...facts.flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v })])));
+    if (a.text) box.append(el("h3", { textContent: "About it" }), ...paras(a.text));
+    else if (a.desc) box.append(el("p", { className: "summary", textContent: a.desc[0].toUpperCase() + a.desc.slice(1) + "." }));
+    if (a.hist) box.append(el("h3", { textContent: "History" }), ...paras(a.hist));
+    box.append(el("p", { className: "credit" }, ...(a.wiki ? ["Words from ", link("https://en.wikipedia.org/wiki/" + enc(a.wiki.replace(/ /g, "_")), "Wikipedia ↗"), " (CC BY-SA 4.0). "] : []),
+      "Facts from ", link("https://www.wikidata.org/wiki/" + a.q, "Wikidata ↗"), "."));
+  });
+  return box;
 }
 
 // ---------- search: the nodes of this realm, with a realm badge on each

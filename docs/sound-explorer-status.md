@@ -12,7 +12,7 @@ Running status for the plan in `docs/sound-explorer-plan.md`. Any later session 
 |---|---|
 | 0. Survey | **done** (this file) |
 | 1. Groundwork (realm switcher, player adapters, now-playing card) | **done**, see "Step 1" below |
-| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (659 spoken languages). **Radio done** (2,441 live stations in 215 countries, from Radio Browser, with filters). **Earth done** (1,295 recordings in 103 countries, with filters; Space taken out). Instruments being built. Old recordings and Human-made dropped (the user: "no need to do old recordings or human made") |
+| 2–5. Realms | **Animals done** (15,268 species). **Languages and voices done** (659 spoken languages). **Radio done** (2,441 live stations in 215 countries, from Radio Browser, with filters). **Earth done** (1,295 recordings in 103 countries, with filters; Space taken out). **Instruments done** (147 instruments, 401 recordings, each with a photo, where it comes from and its history). Old recordings and Human-made dropped (the user: "no need to do old recordings or human made") |
 | 6. Links between realms | not started |
 | 7. Music gaps | `scripts/fetch_apple.py` and `scripts/fetch_youtube.py` may still be running from the last session; not touched |
 | 8. Audit and publish | not started |
@@ -194,6 +194,12 @@ No account is needed for iNaturalist, GBIF, Radio Browser, the Internet Archive,
 - **Commons:** a full-text search for "instrument" finds 21,245 audio files (noisy). A per-instrument category crawl is needed and slow at 10 a minute.
 - **University of Iowa Musical Instrument Samples:** about 30 orchestral instruments, free to use without restrictions. Single notes in AIFF/WAV; check browser playback, because Chrome does not play AIFF.
 - The real count of instruments with sound is unknown until the Commons crawl. 800 looks out of reach without YouTube demos.
+- **Built 2026-12-07** (the user: "include where the instrument is from, its history, and the picture of it too", then "go"): 147 instruments with a recording that plays here, 401 recordings. Of 3,515 Commons audio files looked at, most fell to a few instruments (piano, organ, flute, violin) and are capped at 8 each; 168 sat in categories that name no one instrument and whose title names none either.
+  - Photos for 144 (Wikidata P18, credited), origin for 60 (35 from Wikidata P495/P17, 23 from the article's first sentence, 2 by hand: the charango and the djembe; the xylophone's "Greece" from Wikidata is taken off by hand), dates for 10, History sections for 92.
+  - The Wikidata Query Service asked for 1,000-second pauses after each heavy query, and Commons for long gaps; the fetch waits as asked and resumes.
+  - The University of Iowa samples were not used: AIFF, which most browsers don't play.
+  - Checked by hand and dropped: recordings of a metal bench, passing trains and their whistles, a pot-banging protest, interviews about the psalmodicon, Sanskrit recitations filed under the tambura, a brass band under a Romanian violin, a synth patch under the organ, a science paper's clip under the violin, a MIDI file. "Anvil" had collected other instruments' demos and is left out.
+  - The play check (`check.py`) stalls: Commons answers 429 to this machine's direct file requests. Instead every file was looked up through the Commons API (all exist and are audio), and the page's own player played them (Koto, checked in the browser pane).
 
 ### Old recordings (dropped: not built)
 
