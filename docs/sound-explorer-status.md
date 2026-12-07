@@ -271,6 +271,9 @@ No account is needed for iNaturalist, GBIF, Radio Browser, the Internet Archive,
 
 **Not done in step 1:** the phone app (`build_phone.py` has its own page). It gets the realms later.
 
+**Phone app, 2026-12-07:** a fifth tab, **Sounds** (`android/app/src/main/assets/sounds.js`), with Animals, Languages and voices, Earth, Radio and Instruments as lists instead of maps: the realm's groups with how many sounds each holds, a search over the realm's names, a page for each node (an animal's iNaturalist photo and summary, an instrument's photo, origin, family, About it and History), and its sounds. Earth and Radio show every place's or station's sounds under a kind, as the website's panel does. Rows that can't play here (license, YouTube, Bandcamp, SoundCloud, Macaulay) open at their source. The realm data is not in the app: it loads from the website (GitHub Pages) when the tab opens, so the app grew by about 20 KB. Sounds play on the phone's own player: the next one in the list is handed to it straight away, so it goes on with the screen off; at the end of a list Keep playing goes to a neighbouring node. The small player shows a playing sound and opens its list. Starting a song stops the sound and starting a sound pauses the song. The Filters panel and the maps are left out on the phone.
+  - Checked in the browser at the phone's width (Instruments: Koto with its photo and facts, played; Earth: Rain's 100 recordings, played; Radio: a jazz station, played live; Animals: search, a species with its iNaturalist photo, the dice, next; back steps up the tree; a song pauses the sound and the other way round). Installed on the Jelly Star; the phone was locked, so it was not tried by hand there.
+
 ## Blocked, and why
 
 | What | Why | Unblock |
@@ -306,7 +309,7 @@ Decision 4 is settled (BY-NC-ND plays). Step 2 (Animals) can start.
 - 15,268 species, 39,688 recordings (up to 3 a species): birds 10,096, insects 2,574, amphibians 1,518, mammals 822, reptiles 134, ray-finned fish 41, others 83.
 - Against the targets: birds and insects and frogs met; mammals 822 of the hoped-for 900; reptiles 134 (≥ 100); marine: 32 NOAA mammal clips and 8 fish and invertebrate clips, plus iNaturalist.
 - Left out: iNaturalist sounds filed under plants, fungi, lichens and flatworms (they record the place). GBIF's backbone now gives ray-finned fish no class and reptiles no order; the build files the first under Actinopterygii and uses the class as the order for the second.
-- Size: nodes.js 1.4 MB, items 8 MB in 44 chunks, loaded only when the realm opens. The phone app does not build Animals in; it would load from the website.
+- Size: nodes.js 1.4 MB, items 8 MB in 44 chunks, loaded only when the realm opens. The phone app does not build Animals in; it loads from the website (the Sounds tab).
 - Checks: `python scripts/realms/check.py animals` (sample of 300) and `work/review/animals_listen.md` (30 random items to listen to).
 
 ## Earth and space, built 2026-12-06

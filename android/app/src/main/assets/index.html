@@ -83,6 +83,16 @@
     <p id="empty" class="empty" hidden>Nothing matches. Loosen the filters or the search.</p>
   </section>
 
+  <!-- Sounds: the website's realms, as lists (sounds.js; the data comes from the website) -->
+  <section id="v-sounds" class="view" aria-label="Sounds" hidden>
+    <div class="bar">
+      <button id="sRealm" class="modeBtn"><span class="ml"><span id="sRealmLbl">Animals</span><svg class="ic"><use href="#i-down"/></svg></span><small id="sCount" class="count"></small></button>
+      <button id="sDice" class="iconBtn" aria-label="A sound at random"><svg class="ic"><use href="#i-dice"/></svg></button>
+    </div>
+    <label class="find"><svg class="ic"><use href="#i-search"/></svg><input id="sq" type="search" placeholder="Search these sounds" autocomplete="off" enterkeyhint="search"><button id="sqClear" class="clr" aria-label="Clear" hidden><svg class="ic"><use href="#i-x"/></svg></button></label>
+    <div id="sBody" class="scroll"></div>
+  </section>
+
   <!-- Library: favorites and history -->
   <section id="v-library" class="view" aria-label="Library" hidden>
     <div class="seg" role="group" aria-label="Show">
@@ -135,6 +145,7 @@
 <nav>
   <button id="t-now" aria-pressed="true"><svg class="ic"><use href="#i-wave"/></svg><span>Now</span></button>
   <button id="t-explore" aria-pressed="false"><svg class="ic"><use href="#i-compass"/></svg><span>Explore</span></button>
+  <button id="t-sounds" aria-pressed="false"><svg class="ic"><use href="#i-globe"/></svg><span>Sounds</span></button>
   <button id="t-library" aria-pressed="false"><svg class="ic"><use href="#i-library"/></svg><span>Library</span></button>
   <button id="t-more" aria-pressed="false"><svg class="ic"><use href="#i-gear"/></svg><span>Settings</span></button>
 </nav>
@@ -155,5 +166,6 @@
 <script src="lib/sync.js"></script>
 <script src="sp.js"></script>
 <script src="app.js"></script>
+<script src="sounds.js"></script>
 </body>
 </html>
