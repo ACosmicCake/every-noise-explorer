@@ -77,6 +77,7 @@ const E = window.SpotifyEmbed = {
   on: () => enabled && !broken && E.supported, enabled: () => enabled, broken: () => broken, asking: () => asking,
   set(v) { enabled = v; broken = ""; try { v ? localStorage.setItem(KEY, "1") : localStorage.removeItem(KEY); } catch {} if (v) load().catch(() => {}); else reset(); },
   warm() { if (E.on()) load().catch(() => {}); },
+  api: load, // Spotify's script, shared with RYM mode's album player (it allows one loader per page)
   start, reset, paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000,
   pause() { clearTimeout(watch); if (!want && st.paused) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; if (ctl) ctl.pause(); tell("onchange"); },
   resume() { if (!want) return; if (!ctl) return start(want).catch(() => tell("onfail")); st = { ...st, paused: false, at: Date.now() }; if (over) { over = begun = false; st.pos = 0; ctl.loadUri(uri(want)); } begun ? ctl.resume() : ctl.play(); if (!begun) { const id = want; clearTimeout(watch); watch = setTimeout(() => late(id), 9000); } tell("onchange"); },
