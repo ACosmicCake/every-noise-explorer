@@ -203,6 +203,16 @@ async function searchAlbum(artist, album, year) {
   return null;
 }
 
-Object.assign(S, { link, unlink, status, setPlay, save, isSaved, byArtist, okId, player, redirect: REDIRECT, openApp: id => openOut(okId(id) ? "https://open.spotify.com/track/" + id : "spotify:"), searchAlbum });
+// RYM mode: a whole album from its first song, in this phone's Spotify app. Every Noise's own song stops first.
+async function playAlbum(id) {
+  if (!okId(id)) throw new SpErr("", "id");
+  if (!on()) throw new SpErr("", "off");
+  player.stop(); await new Promise(r => setTimeout(r, 300)); // its pause goes first
+  const go = async () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device || await findDevice() }), { context_uri: "spotify:album:" + id, offset: { position: 0 }, position_ms: 0 });
+  try { await go(); }
+  catch (e) { if (e.kind !== 404 && e.kind !== 502) throw e; device = ""; await findDevice(); await go(); } // the phone's Spotify had gone to sleep
+}
+
+Object.assign(S, { link, unlink, status, setPlay, save, isSaved, byArtist, okId, player, redirect: REDIRECT, playAlbum, openApp: id => openOut(okId(id) ? "https://open.spotify.com/track/" + id : "spotify:"), searchAlbum });
 return S;
 })();

@@ -189,6 +189,7 @@
   function playerBox() { return state.mount && state.mount.player; }
   function stopPlayer() {
     const box = playerBox();
+    if (state.player && state.player.ctl) try { state.player.ctl.destroy(); } catch {}
     state.player = null;
     if (box) { box.replaceChildren(); box.hidden = true; }
     for (const r of document.querySelectorAll(".rymAlbum.on")) r.classList.remove("on");
@@ -207,19 +208,45 @@
       a.spotify && a.spotify.id ? ext("https://open.spotify.com/album/" + a.spotify.id, "Spotify") : null,
       a.youtube && a.youtube.id ? ext("https://www.youtube.com/watch?v=" + a.youtube.id, "YouTube") : null,
       a.rym ? ext(a.rym, "RYM") : null);
-    if (type === "spotify" && IN_APP) {
-      const url = "https://open.spotify.com/album/" + a.spotify.id;
-      say(title, "Opened in Spotify", links);
-      dispatchEvent(new CustomEvent("rym-external", { detail: { url } }));
+    if (type === "spotify" && IN_APP) { // the phone: straight into the Spotify app, from the first song when Spotify is linked
+      const url = "https://open.spotify.com/album/" + a.spotify.id, out = () => dispatchEvent(new CustomEvent("rym-external", { detail: { url } }));
+      mark(g, a, "spotify");
+      if (!(window.Sp && window.Sp.playAlbum)) { say(title, "Opened in Spotify", links); return out(); }
+      say(title, "Starting in Spotify…", links);
+      window.Sp.playAlbum(a.spotify.id).then(
+        () => { if (state.player && state.player.a === a) say(title, "Playing in the Spotify app", links); },
+        e => { if (!state.player || state.player.a !== a) return; say(title, (e && e.message) || "Opened in Spotify", links); out(); });
+      return;
+    }
+    if (type === "spotify" && window.SpotifyEmbed && window.SpotifyEmbed.api && window.SpotifyEmbed.supported) { // the website: Spotify's player, started at the first song
+      const host = el("div", { class: "rymSp" }), spot = el("div");
+      host.append(spot);
+      say(title, "Starting… Whole tracks if you are logged in to Spotify in this browser, else previews", host, links);
+      mark(g, a, "spotify");
+      const mine = state.player;
+      window.SpotifyEmbed.api().then(A => {
+        if (state.player !== mine) return;
+        A.createController(spot, { uri: "spotify:album:" + a.spotify.id, width: "100%", height: 152, theme: "dark" }, c => {
+          if (state.player !== mine) { try { c.destroy(); } catch {} return; }
+          mine.ctl = c;
+          const f = host.querySelector("iframe"); if (f) { f.title = "Spotify album player"; f.loading = "eager"; }
+          const note = t => { const n = playerBox() && playerBox().querySelector(".rymPlayHead small"); if (n && state.player === mine) n.textContent = t; };
+          c.addListener("ready", () => { if (state.player === mine) c.play(); });
+          c.addListener("playback_update", e => { const d = e.data || {}; if (!d.isPaused && d.position > 0) note(d.duration && d.duration <= 30500 ? "Playing 30-second previews: log in to Spotify in this browser for whole tracks" : "Playing"); });
+        });
+      }, () => { if (state.player === mine) say(title, "Couldn't load Spotify's player.", links); });
       return;
     }
     const frame = type === "spotify"
       ? el("iframe", { src: "https://open.spotify.com/embed/album/" + a.spotify.id + "?utm_source=generator&theme=0", height: "152", loading: "eager", allow: "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture", title: "Spotify album player" })
       : el("div", { class: "rymYt" }, el("iframe", { src: "https://www.youtube.com/embed/" + a.youtube.id + "?autoplay=1&rel=0", loading: "eager", allow: "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture", allowfullscreen: true, title: "YouTube player" }));
     say(title, type === "spotify" ? "Whole tracks if you are logged in to Spotify in this browser, else previews" : "If the video won't play, open it on YouTube", frame, links);
+    mark(g, a, type);
+  }
+  function mark(g, a, type) {
     state.player = { g, a, type };
     for (const r of document.querySelectorAll(".rymAlbum")) r.classList.toggle("on", r._a === a);
-    playerBox().scrollIntoView({ block: "nearest" });
+    const box = playerBox(); if (box) box.scrollIntoView({ block: "nearest" });
   }
   async function findSpotify(g, a) {
     const p = spot(), title = (a.artist ? a.artist + " — " : "") + (a.album || "");
