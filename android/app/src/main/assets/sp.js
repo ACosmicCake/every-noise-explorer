@@ -176,6 +176,33 @@ const player = {
 // ---------- settings
 function setPlay(v) { play = v; write(K.play, v); tell("onchange", ""); }
 const status = () => ({ linked: !!token, name: token ? token.name : "", premium: token ? token.premium : null, play, notice, clientId: read(K.id) || "" });
-Object.assign(S, { link, unlink, status, setPlay, save, isSaved, byArtist, okId, player, redirect: REDIRECT, openApp: id => openOut(okId(id) ? "https://open.spotify.com/track/" + id : "spotify:") });
+// RYM mode's "Find on Spotify": the album only when the artist and the title are the same once case, accents, punctuation
+// and words like "remastered" or "(deluxe edition)" are set aside. Never another album by the same artist.
+function albumKey(s) {
+  return String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/&/g, " and ")
+    .replace(/\s*[([][^)\]]*[)\]]/g, " ").replace(/\s+-\s+.*$/, "")
+    .replace(/\b(remaster(ed)?|deluxe|edition|expanded|anniversary|version|bonus)\b/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+async function searchAlbum(artist, album, year) {
+  if (!token) throw new SpErr("Spotify isn't linked.", "unlinked");
+  const want = albumKey(album), who = albumKey(artist);
+  if (!want || !who) return null;
+  const q = `artist:"${String(artist || "").replace(/"/g, "")}" album:"${String(album || "").replace(/"/g, "")}"`;
+  const d = await api("GET", "/search?" + new URLSearchParams({ q, type: "album", limit: "10" }));
+  for (const a of (d && d.albums && d.albums.items) || []) {
+    if (!a || !okId(a.id) || albumKey(a.name) !== want) continue;
+    const names = (a.artists || []).map(x => albumKey(x.name));
+    if (!names.includes(who) && albumKey((a.artists || []).map(x => x.name).join(" and ")) !== who) continue;
+    const y = parseInt((a.release_date || "").slice(0, 4), 10);
+    if (year && y && y < Number(year) - 1) continue; // released before the album: another record with the same name
+    return { id: a.id, name: a.name, artist: (a.artists || []).map(x => x.name).join(", "), year: y || null,
+      art: (a.images && a.images[0] && a.images[0].url) || "", playable: a.is_playable !== false };
+  }
+  return null;
+}
+
+Object.assign(S, { link, unlink, status, setPlay, save, isSaved, byArtist, okId, player, redirect: REDIRECT, openApp: id => openOut(okId(id) ? "https://open.spotify.com/track/" + id : "spotify:"), searchAlbum });
 return S;
 })();

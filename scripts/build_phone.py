@@ -14,7 +14,7 @@ import shutil
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "android", "app", "src", "main", "assets")
 DATA = ["genres.js", "extra.js", "history.js", "artists.js"]
-LIBS = ["weird-metrics.js", "underground.js", "world.js", "apple.js", "archive.js", "yt.js", "sync.js"]
+LIBS = ["weird-metrics.js", "underground.js", "world.js", "apple.js", "archive.js", "yt.js", "sync.js", "rym.js"]
 
 
 def fresh(path):
@@ -39,6 +39,17 @@ def main():
         size += os.path.getsize(os.path.join(songs, name))
     for name in LIBS:
         shutil.copyfile(os.path.join(ROOT, name), os.path.join(lib, name))
+    shutil.copyfile(os.path.join(ROOT, "rym.css"), os.path.join(ASSETS, "rym.css"))
+    pack = os.path.join(ROOT, "data", "rym.js")
+    if os.path.exists(pack):
+        shutil.copyfile(pack, os.path.join(data, "rym.js"))
+        size += os.path.getsize(os.path.join(data, "rym.js"))
+        flag = os.path.join(ROOT, "data", "rym-flag.js")
+        if os.path.exists(flag):
+            shutil.copyfile(flag, os.path.join(data, "rym-flag.js"))
+        print("RYM archive pack copied into the app (personal use only).")
+    else:
+        print("No local data/rym.js; RYM mode will show its install message on the phone.")
     print(f"{len(DATA)} data files, {len(names)} song files ({size / 1e6:.1f} MB) and {len(LIBS)} helpers copied into {ASSETS}")
 
 
