@@ -8,6 +8,7 @@
   document.getElementById("vp").setAttribute("content", "width=" + w + ", user-scalable=no"); })();</script>
 <title>Every Noise</title>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="rym.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -81,6 +82,7 @@
     <div id="hits" class="hits" hidden></div>
     <div id="listWrap" class="vlist"><div id="space"></div></div>
     <p id="empty" class="empty" hidden>Nothing matches. Loosen the filters or the search.</p>
+    <section id="rymWrap" class="rymHost" aria-label="RateYourMusic archive" hidden></section>
   </section>
 
   <!-- Sounds: the website's realms, as lists (sounds.js; the data comes from the website) -->
@@ -157,6 +159,7 @@
 
 <script src="data/genres.js"></script>
 <script src="data/extra.js"></script>
+<script src="data/rym-flag.js"></script>
 <script src="lib/weird-metrics.js"></script>
 <script src="lib/underground.js"></script>
 <script src="lib/world.js"></script>
@@ -165,6 +168,7 @@
 <script src="lib/yt.js"></script>
 <script src="lib/sync.js"></script>
 <script src="sp.js"></script>
+<script src="lib/rym.js"></script>
 <script src="app.js"></script>
 <script src="sounds.js"></script>
 </body>

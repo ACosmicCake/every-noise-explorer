@@ -1,0 +1,71 @@
+/* RYM mode (rym.js). Laid out like the other modes: the website's Filters panel, list and right-hand panel, and the
+   phone's Explore list and genre page (whose layout rules are in the app's app.css). Colours come from the page's own
+   variables, so RYM wears the same light and dark themes as everything else. */
+
+/* ---------- website: the list of genres, where the map or list would be */
+body[data-mode=rym] :is(#mapWrap, #listWrap, #timeWrap, #placeWrap, #empty, #rail, #legend, #chips, #dock, .seg.icons, #boxBtn, #axBtn, .search .tick, #hits) { display: none !important; }
+body[data-mode=rym] { --dock: 0px; }
+body[data-mode=rym] #filters { bottom: var(--gap); }
+body[data-mode=rym] #detail { bottom: var(--gap); }
+#rymWrap.vpanel { bottom: var(--gap); padding: 0; overflow: auto; }
+#rymWrap.vpanel[hidden] { display: none; }
+#rymWrap.vpanel .rymRow { display: grid; grid-template-columns: minmax(180px, 1.6fr) 120px 80px 90px 100px; align-items: center; width: 100%; min-height: 44px; padding: 0 18px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+#rymWrap.vpanel .rymRow > * { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#rymWrap.vpanel .rymRow:hover { background: var(--wash); }
+#rymWrap.vpanel .rymRow[aria-current=true] { background: color-mix(in oklab, var(--accent) 22%, transparent); }
+#rymWrap.vpanel .rymName { font-weight: 600; }
+#rymWrap.vpanel .rymFrom, #rymWrap.vpanel .rymDate { color: var(--ink2); font-size: 13px; }
+#rymWrap.vpanel .rymFrom.k-chart, #rymWrap.vpanel .rymFrom.k-curated { color: var(--ink); }
+#rymWrap.vpanel .rymFrom.k-empty { opacity: .6; }
+#rymWrap.vpanel .rymNum { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink2); font-size: 13px; }
+#rymWrap.vpanel .rymHeadRow { position: sticky; top: 0; z-index: 2; height: 48px; background: var(--panel); cursor: default; }
+#rymWrap.vpanel .rymHeadRow:hover { background: var(--panel); }
+#rymWrap.vpanel .rymCol { height: 40px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; font-weight: 600; font-size: 13px; text-align: left; cursor: pointer; }
+#rymWrap.vpanel .rymCol:hover { background: var(--wash); }
+#rymWrap.vpanel .rymCol[aria-pressed=true] { color: var(--accent); }
+#rymWrap.vpanel .rymCol-count, #rymWrap.vpanel .rymCol-play { text-align: right; }
+.rymNone { padding: 20px 24px; color: var(--ink2); }
+#rymWrap.vpanel .rymEmpty { padding: 20px 24px; }
+@media (max-width: 760px) {
+  #rymWrap.vpanel .rymRow { grid-template-columns: minmax(0, 1fr) 84px 72px; padding: 0 8px; }
+  #rymWrap.vpanel .rymRow > :nth-child(4), #rymWrap.vpanel .rymRow > :nth-child(5) { display: none; }
+}
+
+/* ---------- website: the Filters panel */
+.rymFacet { margin-bottom: 4px; }
+.rymFacet label { cursor: pointer; }
+
+/* ---------- a genre's albums: the website's right-hand panel (#detail) and the phone's page */
+.rymDesc { margin: 0 0 10px; color: var(--ink2); font-size: 13.5px; line-height: 1.45; }
+.rymLinks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; font-size: 13px; }
+.rymLinks .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.rymPlayer { position: sticky; top: 0; z-index: 3; margin: 0 -20px 10px; padding: 10px 20px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.rymPlayer[hidden] { display: none; }
+.rymPlayHead { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.rymPlayHead > div { flex: 1; min-width: 0; }
+.rymPlayHead strong { display: block; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rymPlayHead small { display: block; color: var(--ink2); font-size: 11.5px; line-height: 1.3; }
+.rymPlayer iframe { display: block; width: 100%; border: 0; border-radius: 12px; background: #000; }
+.rymYt { aspect-ratio: 16 / 9; }
+.rymYt iframe { height: 100%; }
+.rymPlayLinks { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 0; font-size: 12px; }
+.rymPlayLinks a { color: var(--ink2); }
+.rymList { border-top: 1px solid var(--line); }
+.rymAlbum { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.rymAlbum.on .rymATitle { color: var(--accent); }
+.rymArt { grid-row: span 2; width: 56px; height: 56px; border-radius: 8px; object-fit: cover; background: var(--rest, var(--line)); display: grid; place-items: center; font-size: 20px; font-weight: 700; color: var(--ink2); overflow: hidden; }
+.rymArt.ph { background: color-mix(in oklab, var(--accent) 16%, var(--rest, var(--line))); }
+.rymAInfo { min-width: 0; }
+.rymAKind { color: var(--accent); font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.rymATitle { margin: 1px 0 0; font-size: 15px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+.rymAArtist { margin: 1px 0 0; color: var(--ink2); font-size: 13px; }
+.rymAMeta, .rymTrack, .rymRating { margin: 2px 0 0; color: var(--ink2); font-size: 11.5px; }
+.rymStar { color: var(--accent); }
+.rymActions { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.rymActions .btn.small { height: 30px; min-height: 30px; padding: 0 11px; font-size: 12.5px; border-radius: 15px; }
+.rymActions .btn.small .ic { width: 14px; height: 14px; }
+.rymActions .link.small { font-size: 12.5px; color: var(--ink2); }
+.rymEmpty h3 { margin: 6px 0; }
+.rymEmpty p { color: var(--ink2); font-size: 13.5px; }
+.rymFoot { font-size: 12px; }
+.rymFoot { color: var(--ink2); }

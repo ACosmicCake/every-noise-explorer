@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="connect-src https://api.github.com https://gist.githubusercontent.com https://accounts.spotify.com https://api.spotify.com https://api.gbif.org https://api.inaturalist.org https://archive.org https://commons.wikimedia.org https://itunes.apple.com https://labs.api.listenbrainz.org https://www.googleapis.com; media-src https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20261205j">
+<link rel="stylesheet" href="style.css?v=20261207k">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -63,6 +63,7 @@
   <div id="listWrap" hidden tabindex="0" aria-label="Genre list"></div>
   <div id="timeWrap" class="vpanel" hidden tabindex="0" aria-label="Timeline of when genres began"></div>
   <div id="placeWrap" class="vpanel" hidden aria-label="Map of where genres began"></div>
+  <div id="rymWrap" class="vpanel" role="region" aria-label="RYM genres" hidden></div>
   <div id="empty" hidden><p>Nothing here. Loosen a filter and it fills back up.</p><button class="btn solid" id="clear2">Clear all filters</button></div>
 </main>
 
@@ -86,6 +87,7 @@
       <button id="mode" aria-pressed="false" title="W"><strong>Weird</strong><span>The genres that fit in least</span></button>
       <button id="mUnder" aria-pressed="false" title="U"><strong>Underground</strong><span>Leaves out music made to sell</span></button>
       <button id="mWorld" aria-pressed="false" title="G"><strong>World</strong><span>Music that belongs to a place</span></button>
+      <button id="mRym" aria-pressed="false" hidden title="Y"><strong>RYM</strong><span>RateYourMusic charts, archived</span></button>
     </div>
   </div>
   <button id="toggleFilters" class="btn" aria-expanded="true" aria-controls="filters" title="Show or hide filters (F)"><svg class="ic"><use href="#i-filter"/></svg><span class="lbl">Filters</span><b id="fCount" hidden></b></button>
@@ -178,6 +180,7 @@
       <div class="switches"><label><span>Hide ones I have played</span><input type="checkbox" role="switch" id="g-unheard"></label></div>
       <p class="note">Kind and place are guessed from each genre's name, so some are wrong and some are missing. Spa, sleep, spoken word and children's music are always left out.</p>
     </div>
+    <div id="rymPanel" hidden></div>
     <div id="explorePanel">
       <details open><summary>Family<b id="famSum"></b></summary><div><p class="hint">Click once to include, twice to leave out.</p><div id="families" class="facet"></div></div></details>
       <details id="regBox"><summary>Region<b id="regSum"></b></summary><div><input id="regionSearch" type="search" placeholder="Find a region" aria-label="Find a region"><div id="regions" class="facet"></div></div></details>
@@ -253,12 +256,13 @@
   <p>In search, a space means and, <code>|</code> means or, <code>-word</code> excludes and <code>"word"</code> matches whole words. Hold Shift and drag on the map to filter by a rectangle. The address bar always holds your current view, so you can bookmark or share it.</p>
   <p>Whole songs: Spotify plays them if you link a Premium account or are logged in to Spotify in this browser. Otherwise, with a free YouTube key of your own, they play from YouTube in a small video window, and the preview is the last resort. Set both up under Settings in the menu at the top right.</p>
   <p>Spotify, in the menu at the top right, connects your account. Anyone can play through Spotify's own player with the login already in their browser, and save with its +. Linking your account instead gives this page its own player and save button. <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
+  <p>RYM mode, when the personal archive pack is installed, browses archived RateYourMusic charts and genre pages from the Wayback Machine. It shows capture dates and only data the archive actually contains; it is not live RYM. Rows filled from verified outside catalogs are labeled Curated; if you link Spotify, rows without a stored link can search for an exact album.</p>
   <p class="note">Data: <a href="https://everynoise.com/" target="_blank" rel="noopener">Every Noise at Once</a> by glenn mcdonald, final map of 6,291 genres (2023-11-19), via the <a href="https://github.com/quint-t/Every-Noise-at-Once" target="_blank" rel="noopener">quint-t archive</a>. The other songs in each genre are from its Every Noise page, via <a href="https://github.com/HoangTran0410/everynoise" target="_blank" rel="noopener">HoangTran0410/everynoise</a>. Free releases: <a href="https://archive.org/details/netlabels" target="_blank" rel="noopener">Internet Archive netlabels</a>. Key artists: ranked here from <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>, Wikipedia, MusicBrainz and hand-picks, with Apple previews where Every Noise has no song. Songs by the same artist: Apple's search, matched to Spotify by <a href="https://listenbrainz.org/" target="_blank" rel="noopener">ListenBrainz</a>. Facts: <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>. Family trees and where each genre began: the fact boxes of <a href="https://en.wikipedia.org/" target="_blank" rel="noopener">Wikipedia</a>'s articles (CC BY-SA) and Wikidata. World map: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a>, via <a href="https://github.com/topojson/world-atlas" target="_blank" rel="noopener">world-atlas</a> (ISC). Related and opposite genres: Every Noise in 2020, via <a href="https://github.com/sofielange98/every-noise-network-analysis" target="_blank" rel="noopener">sofielange98</a>.</p>
 </dialog>
 <div id="toast" role="status" hidden></div>
 
 <script src="embed.js?v=20261205a"></script>
-<script src="spotify.js?v=20261205a"></script>
+<script src="spotify.js?v=20261208c"></script>
 <script src="yt.js?v=20261205d"></script>
 <script src="data/genres.js?v=20261205a"></script>
 <script src="data/extra.js?v=20261205a"></script>
@@ -269,6 +273,6 @@
 <script src="apple.js?v=20261205a"></script>
 <script src="audio-grabber.js?v=20261205a"></script>
 <script src="sync.js?v=20261206a"></script>
-<script src="app.js?v=20261207i"></script>
+<script src="app.js?v=20261208a"></script>
 </body>
 </html>

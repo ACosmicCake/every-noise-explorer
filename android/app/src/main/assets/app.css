@@ -1,7 +1,7 @@
 /* Sized for a 3-inch screen (about 240 x 427 points): one column, big targets, nothing that needs a hover.
    The genre playing lends its colour to the accent. */
 :root { --base: #0d0d10; --panel: #18181d; --panel2: #222229; --line: #2b2b33; --ink: #f2f2f5; --ink2: #a3a3ad; --ink3: #74747e;
-  --accent: #e0b84c; --on: #111; --nav: 50px; --mini: 0px; --r: 14px; }
+  --accent: #e0b84c; --on: #111; --nav: 50px; --mini: 0px; --r: 14px; --panel0: var(--panel); --gap: 8px; --wash: var(--panel2); --rest: var(--line); --grid: var(--line); }
 body.mini { --mini: 46px; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--base); color: var(--ink); font: 14px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; user-select: none; }
@@ -293,3 +293,26 @@ textarea { width: 100%; min-height: 110px; border-radius: 12px; border: 1px soli
 .sAbout dt { color: var(--ink2); } .sAbout dd { margin: 0; }
 .sAbout details { border-top: 1px solid var(--line); }
 .sAbout summary { padding: 8px 0; font-weight: 700; }
+
+/* RYM mode (rym.js, rym.css): its genres where Explore's list is, sorted and narrowed with Order and Filters, searched with
+   the search box; a genre's albums on a page like a genre's page. */
+body[data-mode=rym] #v-explore > :is(#chips, #hits, #listWrap, #empty) { display: none !important; }
+#rymWrap { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -8px; overscroll-behavior: contain; }
+#rymWrap[hidden] { display: none; }
+#rymWrap .rymRow { width: 100%; height: 50px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-bottom: 1px solid var(--line); text-align: left; }
+#rymWrap .rymRow .nm { flex: 1; min-width: 0; }
+#rymWrap .rymRow b, #rymWrap .rymRow small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#rymWrap .rymRow b { font-weight: 600; font-size: 14px; }
+#rymWrap .rymRow small { font-size: 11.5px; color: var(--ink2); }
+#rymWrap .rymRow .sc { flex: none; min-width: 20px; text-align: right; font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+#rymWrap .rymRow[aria-current=true] b { color: var(--accent); }
+#rymWrap .rymNone, #rymWrap .rymEmpty { padding: 12px; }
+.rymPHead { --gc: var(--accent); --gOn: var(--on); }
+.rymPHead h1 { margin-right: 8px; }
+.rymPBody { padding-top: 10px; }
+.rymPBody .rymPlayer { margin: 0 -10px 10px; padding: 8px 10px 10px; }
+.rymPBody .rymAlbum { grid-template-columns: 44px minmax(0, 1fr); gap: 2px 10px; padding: 10px 0; }
+.rymPBody .rymArt { width: 44px; height: 44px; font-size: 16px; border-radius: 6px; }
+.rymPBody .rymATitle { font-size: 14px; }
+.rymPBody .rymDesc { font-size: 12.5px; }
+.rymPBody .rymLinks { font-size: 12.5px; }

@@ -47,7 +47,7 @@ G.forEach((g, i) => {
 const S = {
   q: "", qArtist: false, fam: new Set(), reg: new Set(), famX: new Set(), regX: new Set(), range: {},
   ax: "bouncy", ay: "electric", ac: "original", fade: true, view: "map", sel: null,
-  sort: "popularity", dir: -1, mode: "explore", artist: null,
+  sort: "popularity", dir: -1, mode: "explore", artist: null, rymGenre: null,
 };
 let match = new Uint8Array(N).fill(1), results = G.slice();
 
@@ -195,10 +195,10 @@ function readable(hex, min = 3) {
   return c;
 }
 let colors = [], labelCol = [], accentNow = "rgb(255,122,92)", accentKey = "";
-const IDLE = { explore: ["#cf3a1e", "#ff7a5c"], weird: ["#c4124f", "#ff7fa6"], underground: ["#14693f", "#8fdca6"], world: ["#8a5200", "#f5b94e"] };
+const IDLE = { explore: ["#cf3a1e", "#ff7a5c"], weird: ["#c4124f", "#ff7fa6"], underground: ["#14693f", "#8fdca6"], world: ["#8a5200", "#f5b94e"], rym: ["#2d5f8a", "#6aa7cf"] };
 // The interface wears the colour of the genre in hand.
 function setAccent() {
-  const css = getCSS(), g = S.sel || (playing && !isPaused() ? playing : null);
+  const css = getCSS(), g = isRym() ? rymTint : (S.sel || (playing && !isPaused() ? playing : null)); // RYM: the colour of Every Noise's genre of the same name
   const c = g ? readable(g.color, 4.5) : rgb(IDLE[S.mode][+css.dark]);
   const key = css3(c); if (key === accentKey) return;
   accentKey = accentNow = css.accent = key;
@@ -1682,6 +1682,8 @@ function reasons(g) {
 }
 
 function setMode(m, animate) {
+  if (m === "rym") { if (S.mode !== "rym") enterRym(); else if (window.RYMMode && RYMMode.loaded()) RYMMode.select(S.rymGenre); saveHash(); return; }
+  if (S.mode === "rym") leaveRym();
   S.mode = m; if (m === "weird") ensureMetrics();
   const w = m === "weird", u = m === "underground", o = m === "world"; document.body.dataset.mode = m; cssCache = null; accentKey = "";
   S.sort = w ? "score" : u ? "uscore" : "popularity"; S.dir = -1;
@@ -1697,11 +1699,54 @@ function setMode(m, animate) {
   if (animate) animateTo(); else { setPositions(); draw(); }
 }
 const toMode = m => { if (S.mode === m) return; setMode(m, true); };
-$("mode").onclick = () => toMode("weird"); $("mUnder").onclick = () => toMode("underground"); $("mWorld").onclick = () => toMode("world"); $("mExplore").onclick = () => toMode("explore");
+$("mode").onclick = () => toMode("weird"); $("mUnder").onclick = () => toMode("underground"); $("mWorld").onclick = () => toMode("world"); $("mExplore").onclick = () => toMode("explore"); $("mRym").onclick = () => toMode("rym");
 
 // ---------- underground mode: take out what was made to sell, let in what shows signs of being made for its own sake
 function isUnder() { return S.mode === "underground"; }
 function isExplore() { return S.mode === "explore"; }
+function isRym() { return S.mode === "rym"; }
+// ---------- RYM mode (rym.js, rym.css): RateYourMusic's charts and genre pages as the Wayback Machine archived them. Its
+// archive (data/rym.js) is made locally and never published, so the mode is offered only where data/rym-flag.js says the
+// archive is there, and its code loads only then. Laid out like the other modes: its choices in the Filters panel, the
+// genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
+let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
+const Q_PLACE = $("q").placeholder, RYM_V = "20261208g";
+const loadRym = () => rymAsked ||= new Promise((ok, no) => {
+  if (window.RYMMode) return ok();
+  const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
+  s.onload = () => ok(); s.onerror = () => { rymAsked = null; s.remove(); css.remove(); no(); };
+  document.head.append(css, s);
+});
+function enterRym() {
+  if (S.sel) select(null);
+  S.mode = "rym"; document.body.dataset.mode = "rym"; cssCache = null; accentKey = ""; rymTint = null;
+  setBox(false); setHover(null); stopCam(); closeAxes(); hideHits();
+  for (const id of ["explorePanel", "weirdPanel", "underPanel", "worldPanel"]) $(id).hidden = true;
+  $("rymPanel").hidden = false; $("fScroll").scrollTop = 0; $("fTitle").textContent = "RYM archive"; $("clear").hidden = true;
+  $("modeLbl").textContent = "RYM";
+  for (const [id, on] of [["mExplore", false], ["mode", false], ["mUnder", false], ["mWorld", false], ["mRym", true]]) $(id).setAttribute("aria-pressed", on);
+  $("q").value = rymQ; $("q").placeholder = "Search RYM genres";
+  setAccent(); syncPlay();
+  loadRym().then(() => { if (isRym() && !document.body.dataset.realm) RYMMode.open({ genre: S.rymGenre, q: rymQ }); },
+    () => { SpotifyLink.toast("Couldn't load RYM mode.", true); setMode("explore", false); });
+}
+function leaveRym() {
+  if (window.RYMMode) RYMMode.close();
+  $("rymPanel").hidden = true; $("mRym").setAttribute("aria-pressed", false);
+  rymQ = $("q").value; $("q").value = S.q; $("q").placeholder = Q_PLACE; rymTint = null;
+}
+addEventListener("rym-select", e => {
+  if (!isRym() || !e.detail) return;
+  S.rymGenre = e.detail.slug; rymTint = e.detail.color ? { color: e.detail.color } : null; accentKey = ""; cssCache = null; setAccent(); saveHash();
+});
+window.EN_GENRES = (() => { // Every Noise's genre of the same name as a RYM genre, and a way to go to it
+  const key = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, "");
+  let by = null;
+  return {
+    byName: n => { if (!by) { by = new Map(); for (const g of G) if (!by.has(key(g.genre))) by.set(key(g.genre), g); } return by.get(key(n)) || null; },
+    show: g => { toMode("explore"); select(g, true); centre(g); },
+  };
+})();
 const UG = window.Underground, UM = [
   { k: "uName", name: "Its name says so", short: "Name" }, { k: "uKin", name: "The company it keeps", short: "Company" }, { k: "uObs", name: "How few know it", short: "Obscure" },
 ];
@@ -1922,6 +1967,8 @@ function pickArtist(a) { // shows only this artist's genres, and plays them
   select(g, false); fit(); playArtist(g, a.n);
 }
 const autofilled = el => { try { return el.matches(":autofill"); } catch { try { return el.matches(":-webkit-autofill"); } catch { return false; } } };
+$("q").addEventListener("input", e => { if (isRym()) { e.stopImmediatePropagation(); if (window.RYMMode) RYMMode.search(e.target.value); } }); // RYM mode: the box searches its genres
+$("q").addEventListener("focus", e => { if (isRym()) e.stopImmediatePropagation(); });
 $("q").addEventListener("input", e => { if (autofilled(e.target)) { e.stopImmediatePropagation(); e.target.value = S.q; } });
 $("q").addEventListener("input", showHits); $("q").addEventListener("focus", showHits);
 $("q").addEventListener("keydown", e => { if (e.key === "ArrowDown" && !$("hits").hidden) { e.preventDefault(); $("hits").querySelector("button").focus(); } });
@@ -1991,14 +2038,27 @@ function toRealm(k, p) {
     if (!document.body.dataset.realm) return;
     if (window.EN_REALM) EN_REALM.close();
     $("realmLbl").textContent = "Music"; document.querySelectorAll("#realmMenu button").forEach(b => b.setAttribute("aria-pressed", b.dataset.realm === "music"));
+    if (isRym() && window.RYMMode) RYMMode.open({ genre: S.rymGenre, q: $("q").value });
     resize(); syncPlay(); saveHash(); return;
   }
+  if (window.RYMMode) RYMMode.close(); // an album player does not keep playing behind another realm
   loadRealms().then(() => EN_REALM.open(k, p), () => SpotifyLink.toast("Couldn't load that part of the page. Try again in a moment.", true));
 }
 $("realmMenu").addEventListener("click", e => { const b = e.target.closest("button[data-realm]"); if (b) toRealm(b.dataset.realm); });
 document.addEventListener("keydown", e => {
   if (document.body.dataset.realm) { if (e.key === "Escape" && menuOpen()) closeMenus(true); return; } // a realm has its own keys (realms.js)
   if (document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (isRym()) { // RYM: the same keys as the other modes, where they mean something here
+    const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox|radio)$/.test(t.type);
+    if (e.key === "Escape") {
+      if (menuOpen()) closeMenus(true); else if (field && t.value) return; else if (field) t.blur(); else if (window.RYMMode && RYMMode.escape()) return; else if (!wide() && filtersOpen()) setFilters(false);
+      return;
+    }
+    if (field || e.repeat) return;
+    if (e.key === "/") { e.preventDefault(); $("q").focus(); return; }
+    ({ n: () => window.RYMMode && RYMMode.dig(), f: () => setFilters(!filtersOpen()), w: () => toMode("weird"), u: () => toMode("underground"), g: () => toMode("world"), y: () => toMode("explore") }[e.key.toLowerCase()] || (() => {}))();
+    return;
+  }
   const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
   if (e.key === "Escape") {
     if (menuOpen()) closeMenus(true); else if (!$("hits").hidden) { if ($("hits").contains(t)) $("q").focus(); hideHits(); } else if (!$("axes").hidden) closeAxes(); else if (boxMode) setBox(false); else if (field && t.value) return; else if (field) t.blur(); else if (!wide() && filtersOpen()) setFilters(false); else if (S.sel) select(null);
@@ -2007,7 +2067,7 @@ document.addEventListener("keydown", e => {
   if (field) return;
   if (e.key === "/") { e.preventDefault(); $("q").focus(); }
   else if (e.key === " " && !press) { e.preventDefault(); toggle(); }
-  else if (!e.repeat) ({ n: () => results.length && surprise(), p: goBack, j: () => nextSong(), a: () => nextBy(), r: () => $("keep").click(), f: () => setFilters(!filtersOpen()), w: () => toMode(isWeird() ? "explore" : "weird"), u: () => toMode(isUnder() ? "explore" : "underground"), g: () => toMode(isWorld() ? "explore" : "world") }[e.key.toLowerCase()] || (() => {}))();
+  else if (!e.repeat) ({ n: () => results.length && surprise(), p: goBack, j: () => nextSong(), a: () => nextBy(), r: () => $("keep").click(), f: () => setFilters(!filtersOpen()), w: () => toMode(isWeird() ? "explore" : "weird"), u: () => toMode(isUnder() ? "explore" : "underground"), g: () => toMode(isWorld() ? "explore" : "world"), y: () => { if (!$("mRym").hidden) toMode("rym"); } }[e.key.toLowerCase()] || (() => {}))();
 });
 
 // ---------- history: family trees, the timeline, where genres began, a genre's history in songs (data/history.js, data/worldmap.js)
@@ -2209,6 +2269,13 @@ $("vTime").onclick = () => setView("time"); $("vPlace").onclick = () => setView(
 function saveHash() {
   if (document.body.dataset.realm) return; // a realm keeps its own place in the address (realms.js)
   const p = new URLSearchParams();
+  if (isRym()) {
+    p.set("mode", "rym");
+    if (S.rymGenre) p.set("rym", S.rymGenre);
+    const s = p.toString();
+    if (location.hash.slice(1) !== s) history.replaceState(null, "", s ? "#" + s : location.pathname + location.search);
+    return;
+  }
   if (S.q.trim()) p.set("q", S.q.trim());
   if (S.qArtist) p.set("artists", 1);
   if (S.fam.size) p.set("family", [...S.fam].join("~"));
@@ -2281,11 +2348,21 @@ function loadHash() {
   }
   { const n = p.get("artist"); S.artist = n ? { n, set: null } : null; // the list is still to come
     if (n) loadArtists().then(() => { if (!S.artist || S.artist.n !== n) return; S.artist = findArtist(n) || null; if (isExplore()) applyFilters(); }, () => {}); }
-  setMode(["weird", "underground", "world"].includes(p.get("mode")) ? p.get("mode") : "explore", false); setView(view);
-  select(g || null, false); if (g) centre(g);
+  let mode = ["weird", "underground", "world", "rym"].includes(p.get("mode")) ? p.get("mode") : "explore";
+  S.rymGenre = p.get("rym") || null;
+  if (mode === "rym" && !window.RYM_PACK) { rymWant = true; mode = "explore"; } // until the flag says the archive is here
+  setMode(mode, false);
+  if (mode !== "rym") { setView(view); select(g || null, false); if (g) centre(g); }
   if (p.get("realm")) toRealm(p.get("realm"), p); else if (document.body.dataset.realm) toRealm("music");
 }
 addEventListener("hashchange", loadHash);
+// RYM mode's flag: only where the archive can be (never the public site on GitHub Pages, which would only get a 404)
+if (!/(^|\.)github\.io$/.test(location.hostname)) {
+  const f = el("script", { src: "data/rym-flag.js?v=" + Date.now() });
+  f.onload = () => { if (!window.RYM_PACK) return; $("mRym").hidden = false; if (rymWant) { rymWant = false; setMode("rym"); } };
+  f.onerror = () => f.remove();
+  document.head.append(f);
+}
 
 if (innerWidth >= 1180) document.body.dataset.filters = "open"; else $("toggleFilters").setAttribute("aria-expanded", "false");
 setIc("themeIc", getCSS().dark ? "sun" : "moon");
