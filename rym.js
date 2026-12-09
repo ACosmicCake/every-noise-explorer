@@ -35,10 +35,10 @@
   };
   const plural = (n, w) => fmt(n) + " " + w + (n === 1 ? "" : "s");
 
-  const TIERS = [["all", "Every genre"], ["chart", "RYM charts"], ["page", "Genre pages"], ["seed", "Featured album"], ["curated", "Curated"], ["playable", "Plays here"], ["none", "Empty"]];
-  const TIER_SAY = { chart: "The genre's top albums chart, ranked and rated", page: "Albums shown on the genre's own page, unranked", seed: "One album RYM featured for the genre", curated: "An album picked by hand where the archive had none", playable: "At least one album plays in this app", none: "Nothing archived for the genre" };
+  const TIERS = [["all", "Every genre"], ["chart", "RYM charts"], ["page", "Genre pages"], ["seed", "Featured album"], ["curated", "Curated"], ["added", "Added albums"], ["playable", "Plays here"], ["none", "Empty"]];
+  const TIER_SAY = { chart: "The genre's top albums chart, ranked and rated", page: "Albums shown on the genre's own page, unranked", seed: "One album RYM featured for the genre", curated: "An album picked by hand where the archive had none", added: "Thin or empty in the archive, so albums were added from Wikidata or Every Noise, each labelled", playable: "At least one album plays in this app", none: "Nothing archived for the genre" };
   const SORTS = [["tier", "Charts first"], ["az", "A to Z"], ["count", "Most albums"], ["play", "Most that play here"], ["date", "Newest capture"]];
-  const state = { pack: null, loading: null, genre: null, q: "", tier: "all", sort: "tier", open: false, player: null, built: false, list: [] };
+  const state = { pack: null, loading: null, genre: null, q: "", tier: "all", sort: "tier", open: false, player: null, last: null, now: null, flash: "", tab: "albums", built: false, list: [] };
   let searchTimer = 0;
 
   // ---------- the pack
@@ -55,8 +55,9 @@
         for (const g of state.pack.genres) {
           for (const a of g.albums) if (a.artist) a.artist = a.artist.replace(/\s*[&/,+]\s*$/, ""); // "Fela Kuti &": the archive's markup lost the second act
           g._curated = g.albums.some(a => a.curated);
+          g._added = g.albums.some(a => a.filled);
           g._play = g.albums.filter(canPlay).length;
-          g._kind = !g.albums.length ? "Empty" : g._curated ? "Curated" : g.tier === "chart" ? "Chart" : g.tier === "page" ? "Genre page" : g.tier === "seed" ? "Featured" : "Archived";
+          g._kind = !g.albums.length ? "Empty" : g._curated ? "Curated" : g.albums.every(a => a.filled) ? "Added" : g.tier === "chart" ? "Chart" : g.tier === "page" ? "Genre page" : g.tier === "seed" ? "Featured" : "Archived";
           g._find = ((g.name || "") + " " + (g.slug || "")).toLowerCase();
         }
         ok(state.pack);
@@ -66,13 +67,16 @@
     });
     return state.loading;
   }
-  const canPlay = a => !!(a.spotify && a.spotify.id && a.spotify_playable !== false) || !!(a.youtube && a.youtube.id);
+  const ytOf = a => a.youtube && (a.youtube.id || a.youtube.list) ? a.youtube : null;
+  const ytUrl = y => y.list ? "https://www.youtube.com/playlist?list=" + y.list : "https://www.youtube.com/watch?v=" + y.id;
+  const canPlay = a => !!(a.spotify && a.spotify.id && a.spotify_playable !== false) || !!ytOf(a) || !!(a.deezer && a.deezer.id);
   const genreUrl = g => g.rym || "https://rateyourmusic.com/genre/" + g.slug + "/";
   const enGenre = g => (window.EN_GENRES && window.EN_GENRES.byName(g.name)) || null; // Every Noise's genre of the same name
 
   function inTier(g, t) {
     if (t === "all") return true;
     if (t === "curated") return g._curated;
+    if (t === "added") return g._added;
     if (t === "playable") return g._play > 0;
     if (t === "none") return !g.albums.length;
     return g.tier === t && g.albums.length > 0 && !g._curated;
@@ -160,6 +164,8 @@
   const spotLinked = p => !!p && (p.linked ? p.linked() : p.status ? !!p.status().linked : false);
   function kindOf(g, a) {
     if (a.curated) return "Curated";
+    if (a.source === "everynoise") return "From Every Noise";
+    if (a.filled) return "Added from Wikidata";
     if (a.featured) return "Featured";
     if (a.rank) return (g.tier === "chart" ? "Chart #" : "Genre page #") + a.rank;
     if (a.source === "discography") return "Discography";
@@ -169,139 +175,258 @@
     const meta = [a.year, a.type].filter(Boolean);
     if (a.credit && a.credit !== a.artist) meta.push("on Spotify as " + a.credit);
     if (a.curated) meta.push("from " + (a.curated_source || "another source"));
+    if (a.filled) meta.push(a.filled);
     const info = el("div", { class: "rymAInfo" },
       el("div", { class: "rymAKind" }, kindOf(g, a)),
       el("h4", { class: "rymATitle" }, a.album || "Untitled"),
       el("p", { class: "rymAArtist" }, a.artist || "Unknown artist"),
       meta.length ? el("p", { class: "rymAMeta" }, meta.join(" · ")) : null);
     if (a.rating != null) info.append(el("p", { class: "rymRating" }, el("span", { class: "rymStar" }, "★"), " " + Number(a.rating).toFixed(2), a.ratings != null ? el("span", { class: "rymRatings" }, " · " + plural(a.ratings, "rating")) : null));
+    const via = a.via ? Object.entries(a.via).map(([k, v]) => ({ artist: "full credit", year: "year", spotify: "Spotify link", youtube: "YouTube link", deezer: "Deezer link", bandcamp: "Bandcamp link" }[k] || k) + " from " + v) : [];
+    if (via.length) info.append(el("p", { class: "rymVia" }, "Not from RYM: " + via.join(", ")));
     if (a.track) info.append(el("p", { class: "rymTrack" }, "Featured track: " + a.track + " ", a.video ? ext("https://www.youtube.com/watch?v=" + a.video, "video") : null));
     const acts = el("div", { class: "rymActions" });
-    const sp = a.spotify && a.spotify.id && a.spotify_playable !== false, yt = a.youtube && a.youtube.id;
+    const sp = a.spotify && a.spotify.id && a.spotify_playable !== false, yt = ytOf(a), dz = a.deezer && a.deezer.id;
     if (sp) acts.append(el("button", { class: "btn small solid primary", type: "button", onclick: () => play(g, a, "spotify") }, ic("play"), IN_APP ? "Spotify" : "Play"));
     if (yt) acts.append(el("button", { class: "btn small" + (sp ? "" : " solid primary"), type: "button", onclick: () => play(g, a, "youtube") }, sp ? null : ic("play"), "YouTube"));
-    if (!sp && !yt) acts.append(el("button", { class: "btn small", type: "button", onclick: () => findSpotify(g, a) }, "Find on Spotify"));
+    if (dz) acts.append(el("button", { class: "btn small" + (sp || yt ? "" : " solid primary"), type: "button", onclick: () => play(g, a, "deezer") }, sp || yt ? null : ic("play"), "Deezer"));
+    if (!sp) acts.append(el("button", { class: "btn small", type: "button", onclick: () => findSpotify(g, a) }, "Find on Spotify"));
+    if (a.bandcamp) acts.append(ext(a.bandcamp, "Bandcamp", "link small"));
     if (a.rym) acts.append(ext(a.rym, a.rym_search ? "Search RYM" : "RYM", "link small"));
     return el("article", { class: "rymAlbum" + (state.player && state.player.a === a ? " on" : "") }, artNode(a), info, acts);
   }
 
-  // ---------- the album player: Spotify's album player or YouTube's, at the top of the genre's albums
-  function playerBox() { return state.mount && state.mount.player; }
-  function stopPlayer() {
-    const box = playerBox();
-    if (state.player && state.player.ctl) try { state.player.ctl.destroy(); } catch {}
-    state.player = null;
-    if (box) { box.replaceChildren(); box.hidden = true; }
-    for (const r of document.querySelectorAll(".rymAlbum.on")) r.classList.remove("on");
+  // ---------- the album player. Website: in the player bar at the bottom, like every other mode's songs: Spotify's or
+  // Deezer's player as the bar's card, YouTube's video at the bar's left; its buttons step through the genre's albums.
+  // Phone: at the top of the genre's page, and Spotify albums go straight to the Spotify app.
+  const pick = a => a.spotify && a.spotify.id && a.spotify_playable !== false ? "spotify" : ytOf(a) ? "youtube" : a.deezer && a.deezer.id ? "deezer" : null;
+  const playableIn = g => g ? g.albums.filter(canPlay) : [];
+  const dock = () => (window.EN_DOCK && !PHONE ? window.EN_DOCK : null);
+  function playerBox() { return PHONE ? state.mount && state.mount.player : $("rymCard"); }
+  function clearDock() {
+    const d = dock(); if (!d) return;
+    const c = $("rymCard"); if (c) { c.replaceChildren(); c.className = ""; }
+    const v = $("ytCard"); if (v) { const x = v.querySelector(".rymYtv"); if (x) x.remove(); v.hidden = true; }
+    d.card(false);
   }
-  function say(title, note, ...rest) {
+  function stopPlayer(quiet) {
+    if (state.player && state.player.ctl) try { state.player.ctl.destroy(); } catch {}
+    if (state.player) state.last = { g: state.player.g, a: state.player.a, type: state.player.type };
+    state.player = null;
+    if (PHONE) { const box = playerBox(); if (box) { box.replaceChildren(); box.hidden = true; } }
+    else clearDock();
+    for (const r of document.querySelectorAll(".rymAlbum.on")) r.classList.remove("on");
+    if (!quiet) announce();
+  }
+  function announce() { // tells the player bar (app.js) and the genre's panel what is playing
+    const p = state.player, l = p || state.last, g = l && l.g, list = playableIn(g), i = l ? list.indexOf(l.a) : -1;
+    const now = l && l.g ? { slug: g.slug, genre: g.name, album: l.a.album || "", artist: l.a.artist || "", type: l.type, playing: !!(p && p.playing), msg: (p && p.msg) || state.flash || "",
+      color: (enGenre(g) || {}).color || "", prev: i > 0, next: i >= 0 && i < list.length - 1 } : null;
+    state.now = now;
+    dispatchEvent(new CustomEvent("rym-now", { detail: now }));
+    syncFace();
+  }
+  function say(title, note, ...rest) { // phone: a line at the top of the genre's page
     const box = playerBox(); if (!box) return;
-    const stop = el("button", { class: "btn icon bare rymStop", type: "button", "aria-label": "Stop", title: "Stop", onclick: stopPlayer }, ic("x"));
+    const stop = el("button", { class: "btn icon bare rymStop", type: "button", "aria-label": "Stop", title: "Stop", onclick: () => stopPlayer() }, ic("x"));
     box.replaceChildren(el("div", { class: "rymPlayHead" }, el("div", {}, el("strong", {}, title), note ? el("small", {}, note) : null), stop), ...rest);
     box.hidden = false;
   }
+  function note(p, msg) { if (state.player === p) { p.msg = msg; announce(); } }
   function play(g, a, type) {
-    stopPlayer();
+    type = type || pick(a); if (!type) return;
+    stopPlayer(true);
     if (window.EN_MUSIC) window.EN_MUSIC.pause();
     const title = (a.artist ? a.artist + " — " : "") + (a.album || "");
     const links = el("p", { class: "rymPlayLinks" },
       a.spotify && a.spotify.id ? ext("https://open.spotify.com/album/" + a.spotify.id, "Spotify") : null,
-      a.youtube && a.youtube.id ? ext("https://www.youtube.com/watch?v=" + a.youtube.id, "YouTube") : null,
+      ytOf(a) ? ext(ytUrl(a.youtube), "YouTube") : null,
+      a.deezer && a.deezer.id ? ext("https://www.deezer.com/album/" + a.deezer.id, "Deezer") : null,
+      a.bandcamp ? ext(a.bandcamp, "Bandcamp") : null,
       a.rym ? ext(a.rym, "RYM") : null);
+    const p = mark(g, a, type);
+    const allow = "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture";
     if (type === "spotify" && IN_APP) { // the phone: straight into the Spotify app, from the first song when Spotify is linked
       const url = "https://open.spotify.com/album/" + a.spotify.id, out = () => dispatchEvent(new CustomEvent("rym-external", { detail: { url } }));
-      mark(g, a, "spotify");
       if (!(window.Sp && window.Sp.playAlbum)) { say(title, "Opened in Spotify", links); return out(); }
       say(title, "Starting in Spotify…", links);
       window.Sp.playAlbum(a.spotify.id).then(
-        () => { if (state.player && state.player.a === a) say(title, "Playing in the Spotify app", links); },
-        e => { if (!state.player || state.player.a !== a) return; say(title, (e && e.message) || "Opened in Spotify", links); out(); });
+        () => { if (state.player === p) say(title, "Playing in the Spotify app", links); },
+        e => { if (state.player !== p) return; say(title, (e && e.message) || "Opened in Spotify", links); out(); });
       return;
     }
-    if (type === "spotify" && window.SpotifyEmbed && window.SpotifyEmbed.api && window.SpotifyEmbed.supported) { // the website: Spotify's player, started at the first song
-      const host = el("div", { class: "rymSp" }), spot = el("div");
-      host.append(spot);
-      say(title, "Starting… Whole tracks if you are logged in to Spotify in this browser, else previews", host, links);
-      mark(g, a, "spotify");
-      const mine = state.player;
-      window.SpotifyEmbed.api().then(A => {
-        if (state.player !== mine) return;
-        A.createController(spot, { uri: "spotify:album:" + a.spotify.id, width: "100%", height: 152, theme: "dark" }, c => {
-          if (state.player !== mine) { try { c.destroy(); } catch {} return; }
-          mine.ctl = c;
-          const f = host.querySelector("iframe"); if (f) { f.title = "Spotify album player"; f.loading = "eager"; }
-          const note = t => { const n = playerBox() && playerBox().querySelector(".rymPlayHead small"); if (n && state.player === mine) n.textContent = t; };
-          c.addListener("ready", () => { if (state.player === mine) c.play(); });
-          c.addListener("playback_update", e => { const d = e.data || {}; if (!d.isPaused && d.position > 0) note(d.duration && d.duration <= 30500 ? "Playing 30-second previews: log in to Spotify in this browser for whole tracks" : "Playing"); });
+    const ytSrc = () => (a.youtube.list ? "https://www.youtube.com/embed/videoseries?list=" + a.youtube.list + "&" : "https://www.youtube.com/embed/" + a.youtube.id + "?") + "autoplay=1&rel=0&enablejsapi=1";
+    if (type === "youtube") {
+      const frame = el("iframe", { src: ytSrc(), loading: "eager", allow, allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin", title: "YouTube player" }); // YouTube refuses to play without knowing the site
+      p.frame = frame;
+      if (PHONE) say(title, a.youtube.list ? "The album's playlist on YouTube" : "If the video won't play, open it on YouTube", el("div", { class: "rymYt" }, frame), links);
+      else { const v = $("ytCard"); v.append(el("div", { class: "rymYtv" }, frame)); v.hidden = false; }
+      return;
+    }
+    if (type === "deezer") {
+      const frame = el("iframe", { src: "https://widget.deezer.com/widget/auto/album/" + a.deezer.id + "?autoplay=true&tracklist=" + (PHONE ? "true" : "false"), height: PHONE ? "300" : "80", loading: "eager", allow, title: "Deezer album player" });
+      p.msg = "Deezer: whole tracks when logged in to Deezer here, else previews";
+      if (PHONE) say(title, p.msg, frame, links);
+      else { const c = $("rymCard"); c.className = "on"; c.replaceChildren(frame); dock().card(true); }
+      announce();
+      return;
+    }
+    // Spotify: its player made with Spotify's iFrame API and told to play from the first song once ready
+    const host = PHONE ? el("div", { class: "rymSp" }) : $("rymCard"), spot = el("div");
+    host.replaceChildren(spot);
+    if (PHONE) say(title, "Starting… Whole tracks if you are logged in to Spotify here, else previews", host, links);
+    else { host.className = "on"; dock().card(true); }
+    if (!(window.SpotifyEmbed && window.SpotifyEmbed.api && window.SpotifyEmbed.supported)) {
+      host.replaceChildren(el("iframe", { src: "https://open.spotify.com/embed/album/" + a.spotify.id + "?utm_source=generator&theme=0", height: PHONE ? "152" : "80", loading: "eager", allow, title: "Spotify album player" }));
+      return;
+    }
+    note(p, "Starting…");
+    window.SpotifyEmbed.api().then(A => {
+      if (state.player !== p) return;
+      A.createController(spot, { uri: "spotify:album:" + a.spotify.id, width: "100%", height: PHONE ? 152 : 80, theme: "dark" }, c => {
+        if (state.player !== p) { try { c.destroy(); } catch {} return; }
+        p.ctl = c;
+        const f = host.querySelector("iframe"); if (f) { f.title = "Spotify album player"; f.loading = "eager"; }
+        c.addListener("ready", () => { if (state.player === p) c.play(); });
+        c.addListener("playback_update", e => {
+          const d = e.data || {}; if (state.player !== p) return;
+          const on = !d.isPaused, msg = on && d.position > 0 ? (d.duration && d.duration <= 30500 ? "30-second previews: log in to Spotify in this browser for whole tracks" : "") : p.msg;
+          if (on !== p.playing || msg !== p.msg) { p.playing = on; p.msg = msg; announce(); if (PHONE) { const n = playerBox() && playerBox().querySelector(".rymPlayHead small"); if (n) n.textContent = msg || "Playing"; } }
         });
-      }, () => { if (state.player === mine) say(title, "Couldn't load Spotify's player.", links); });
-      return;
-    }
-    const frame = type === "spotify"
-      ? el("iframe", { src: "https://open.spotify.com/embed/album/" + a.spotify.id + "?utm_source=generator&theme=0", height: "152", loading: "eager", allow: "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture", title: "Spotify album player" })
-      : el("div", { class: "rymYt" }, el("iframe", { src: "https://www.youtube.com/embed/" + a.youtube.id + "?autoplay=1&rel=0", loading: "eager", allow: "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture", allowfullscreen: true, title: "YouTube player" }));
-    say(title, type === "spotify" ? "Whole tracks if you are logged in to Spotify in this browser, else previews" : "If the video won't play, open it on YouTube", frame, links);
-    mark(g, a, type);
+      });
+    }, () => note(p, "Couldn't load Spotify's player."));
   }
   function mark(g, a, type) {
-    state.player = { g, a, type };
+    const p = state.player = { g, a, type, playing: true, msg: "" };
     for (const r of document.querySelectorAll(".rymAlbum")) r.classList.toggle("on", r._a === a);
-    const box = playerBox(); if (box) box.scrollIntoView({ block: "nearest" });
+    if (PHONE) { const box = playerBox(); if (box) box.scrollIntoView({ block: "nearest" }); }
+    announce();
+    return p;
+  }
+  function playGenre(g) { // its top album that plays here
+    const a = playableIn(g)[0];
+    if (!a) return false;
+    if (state.genre !== g.slug) select(g.slug);
+    play(g, a);
+    return true;
+  }
+  function toggle() { // the player bar's play button, Space
+    const p = state.player;
+    if (!p) {
+      const l = state.last, g = state.genre && state.pack.genres.find(x => x.slug === state.genre);
+      if (l && (!g || l.g === g)) return play(l.g, l.a, l.type);
+      if (g && playGenre(g)) return;
+      return shuffle();
+    }
+    if (p.ctl) { p.ctl.togglePlay(); p.playing = !p.playing; announce(); return; }
+    if (p.type === "youtube" && p.frame && p.frame.contentWindow) {
+      p.frame.contentWindow.postMessage(JSON.stringify({ event: "command", func: p.playing ? "pauseVideo" : "playVideo", args: [] }), "*");
+      p.playing = !p.playing; announce(); return;
+    }
+    stopPlayer(); // Deezer's player can't be paused from outside: stop, and play again from the start
+  }
+  function step(d) { // the previous or next album in the genre that plays here
+    const l = state.player || state.last; if (!l) return;
+    const list = playableIn(l.g), a = list[list.indexOf(l.a) + d];
+    if (a) play(l.g, a);
+  }
+  function shuffle() { // a random genre from the list, and its top album
+    const pool = (state.list.length ? state.list : results()).filter(g => g._play > 0 && g.slug !== state.genre);
+    if (!pool.length) return;
+    const g = pool[Math.floor(Math.random() * pool.length)];
+    playGenre(g);
+    const row = state.mount && state.mount.list.querySelector(`[data-slug="${CSS.escape(g.slug)}"]`);
+    if (row) row.scrollIntoView({ block: "nearest" });
+  }
+  function tellFind(title, msg, extra) { // phone: on the page; website: in the player bar
+    if (PHONE) return say(title, msg, extra);
+    state.flash = msg; announce(); state.flash = "";
   }
   async function findSpotify(g, a) {
     const p = spot(), title = (a.artist ? a.artist + " — " : "") + (a.album || "");
-    stopPlayer();
-    if (!p) return say(title, "Spotify search isn't in this build.");
-    if (!spotLinked(p)) return say(title, PHONE ? "Link Spotify in Settings, then try again." : "Link Spotify in the menu at the top right, then try again.");
-    say(title, "Looking on Spotify for this exact album…");
+    stopPlayer(true); state.last = { g, a, type: null };
+    if (!p) return tellFind(title, "Spotify search isn't in this build.");
+    if (!spotLinked(p)) return tellFind(title, PHONE ? "Link Spotify in Settings, then try again." : "Link Spotify in the menu at the top right, then try again.");
+    tellFind(title, "Looking on Spotify for this exact album…");
     try {
       const hit = await p.searchAlbum(a.artist, a.album, a.year);
-      if (!hit || hit.playable === false) return say(title, hit ? "Spotify has it, but not playable here." : "Spotify has no album with this exact artist and title.", a.rym ? el("p", { class: "rymPlayLinks" }, ext(a.rym, a.rym_search ? "Search RYM" : "Open on RYM")) : null);
+      if (!hit || hit.playable === false) return tellFind(title, hit ? "Spotify has it, but not playable here." : "Spotify has no album with this exact artist and title.", a.rym ? el("p", { class: "rymPlayLinks" }, ext(a.rym, a.rym_search ? "Search RYM" : "Open on RYM")) : null);
       Object.assign(a, { spotify: { id: hit.id, type: "album" }, spotify_playable: hit.playable, spotify_name: hit.name, spotify_artist: hit.artist, spotify_year: hit.year });
       if (!a.art && hit.art) a.art = hit.art;
       g._play = g.albums.filter(canPlay).length;
       renderAlbums(g);
       play(g, a, "spotify");
-    } catch (e) { say(title, e.message || "Spotify search failed."); }
+    } catch (e) { tellFind(title, e.message || "Spotify search failed."); }
   }
 
-  // ---------- a genre's albums: the website's right-hand panel, or the phone's page
+  // ---------- a genre's albums: the website's right-hand panel (the same face, play button and tabs as any genre's
+  // panel), or the phone's page
   function renderAlbums(g) {
     const m = state.mount; if (!m) return;
     const en = enGenre(g);
     const sub = [g._kind === "Chart" ? "RYM chart" : g._kind, g.capture ? "archived " + fmtDate(g.capture) : "", g.albums.length ? plural(g.albums.length, "album") : "", g._play ? fmt(g._play) + " play here" : ""].filter(Boolean).join(" · ");
     const close = el("button", { class: PHONE ? "iconBtn" : "btn icon bare close", type: "button", "aria-label": PHONE ? "Back" : "Close", onclick: () => PHONE ? (window.goBack && window.goBack()) : closeGenre() }, ic(PHONE ? "back" : "x"));
-    const head = PHONE
-      ? el("div", { class: "pHead rymPHead" }, el("div", { class: "pTop" }, close), el("h1", {}, g.name), el("p", {}, sub))
-      : el("div", { class: "face" }, el("p", {}, sub), el("h2", {}, g.name), close);
-    const color = en ? en.color : "";
-    if (PHONE && color) { head.style.setProperty("--gc", color); head.style.setProperty("--gOn", onColor(color)); }
     const links = el("p", { class: "rymLinks" }, ext(genreUrl(g), "The genre on RYM", "link"),
       en && window.EN_GENRES.show ? el("button", { class: "link", type: "button", onclick: () => window.EN_GENRES.show(en) }, "Every Noise's " + en.genre) : null);
-    const body = el("div", { class: PHONE ? "pBody rymPBody" : "in rymIn" });
-    if (g.desc) body.append(el("p", { class: "rymDesc" }, g.desc));
-    body.append(links);
-    const player = el("div", { class: "rymPlayer", hidden: true });
-    m.player = player;
-    body.append(player);
-    if (!g.albums.length) {
-      body.append(el("div", { class: "rymEmpty" }, el("h3", {}, "Nothing archived for this genre"),
-        el("p", {}, g.note || "The Wayback Machine has no chart, genre page or featured album for it."),
-        ext(genreUrl(g), "Open it on RYM", "btn")));
-    } else {
-      const list = el("div", { class: "rymList" });
-      for (const a of g.albums) { const r = albumRow(g, a); r._a = a; list.append(r); }
-      body.append(list, el("p", { class: "note rymFoot" }, "As archived: titles, ranks, ratings and links from the Wayback Machine's copy of RYM. A rating is shown only where the archived page had one; none is filled in from elsewhere. Curated albums carry no RYM rank or rating."));
-    }
-    if (state.player && state.player.g === g) { const p = state.player; state.player = null; queueMicrotask(() => play(p.g, p.a, p.type)); }
+    const foot = el("p", { class: "note rymFoot" }, "As archived: titles, ranks, ratings and links from the Wayback Machine's copy of RYM. Ratings are only ever RYM's own. Anything from elsewhere says so: Curated, Added, or Not from RYM with its source.");
+    const list = el("div", { class: "rymList" });
+    for (const a of g.albums) { const r = albumRow(g, a); r._a = a; list.append(r); }
+    const empty = el("div", { class: "rymEmpty" }, el("h3", {}, "Nothing archived for this genre"),
+      el("p", {}, g.note || "The Wayback Machine has no chart, genre page or featured album for it."),
+      ext(genreUrl(g), "Open it on RYM", "btn"));
     if (PHONE) {
+      const head = el("div", { class: "pHead rymPHead" }, el("div", { class: "pTop" }, close), el("h1", {}, g.name), el("p", {}, sub));
+      if (en) { head.style.setProperty("--gc", en.color); head.style.setProperty("--gOn", onColor(en.color)); }
+      const body = el("div", { class: "pBody rymPBody" });
+      if (g.desc) body.append(el("p", { class: "rymDesc" }, g.desc));
+      body.append(links);
+      const player = el("div", { class: "rymPlayer", hidden: true });
+      m.player = player;
+      body.append(player, ...(g.albums.length ? [list, foot] : [empty]));
+      if (state.player && state.player.g === g) { const p = state.player; state.player = null; queueMicrotask(() => play(p.g, p.a, p.type)); }
       const page = $("page");
       page.replaceChildren(head, body); page.hidden = false; page.scrollTop = 0; page.dataset.rym = g.slug;
-    } else {
-      const d = $("detail");
-      d.replaceChildren(head, body); d.hidden = false; d.scrollTop = 0; d.dataset.rym = g.slug;
-      document.body.dataset.detail = "";
+      return;
     }
+    // website: the face (what it is, its name, a big play button with the album it plays), then Albums and About tabs
+    const go = el("button", { class: "go", type: "button", "aria-label": "Play", onclick: () => faceGo(g) }, ic("play"));
+    const what = el("strong", {}), who = el("span", {});
+    const song = el("div", { class: "song" }, go, el("div", {}, what, who));
+    m.face = { g, go, what, who, song };
+    const panes = { albums: el("div", { class: "pane", id: "rymPane-albums", role: "tabpanel" }, ...(g.albums.length ? [list, foot] : [empty])),
+      about: el("div", { class: "pane", id: "rymPane-about", role: "tabpanel" },
+        g.desc ? el("p", { class: "rymDesc" }, g.desc) : null, links,
+        el("h3", {}, "Where this comes from"),
+        el("p", { class: "rymDesc" }, g.tier === "chart" ? "RYM's chart of the genre's top albums, as the Wayback Machine saved it" + (g.capture ? " on " + fmtDate(g.capture) : "") + "."
+          : g.tier === "page" ? "The albums shown on the genre's own RYM page, as the Wayback Machine saved it" + (g.capture ? " on " + fmtDate(g.capture) : "") + "."
+          : g.tier === "seed" ? "One album RYM featured for the genre." : "The archive has nothing of RYM's own for this genre."),
+        g._added ? el("p", { class: "rymDesc" }, "Albums marked Added come from Wikidata (filed under the genre with this RYM genre ID) or from Every Noise's genre of the same name, because the archive had fewer than ten.") : null) };
+    const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "About this genre" }, ...[["albums", "Albums"], ["about", "About"]].map(([k, t]) =>
+      el("button", { role: "tab", type: "button", id: "rymTab-" + k, "aria-controls": "rymPane-" + k, onclick: () => { state.tab = k; showTab(); } }, t)));
+    function showTab() {
+      for (const k of Object.keys(panes)) { panes[k].hidden = state.tab !== k; $("rymTab-" + k) && $("rymTab-" + k).setAttribute("aria-selected", String(state.tab === k)); }
+    }
+    const d = $("detail");
+    d.replaceChildren(el("div", { class: "face" }, el("p", {}, sub), close, el("h2", {}, g.name), song), tabs, el("div", { class: "in rymIn" }, panes.albums, panes.about));
+    d.hidden = false; d.scrollTop = 0; d.dataset.rym = g.slug;
+    document.body.dataset.detail = "";
+    showTab(); syncFace();
+  }
+  function faceGo(g) {
+    const p = state.player;
+    if (p && p.g === g) return toggle();
+    const l = state.last;
+    if (l && l.g === g && !p) return play(l.g, l.a, l.type);
+    playGenre(g);
+  }
+  function syncFace() { // the panel's play button shows what the genre plays, and whether it is playing
+    const f = state.mount && state.mount.face; if (!f || !f.go.isConnected) return;
+    const p = state.player, l = p || state.last, mine = l && l.g === f.g ? l.a : null, a = mine || playableIn(f.g)[0];
+    const on = !!(p && p.g === f.g && p.playing);
+    f.song.hidden = !a;
+    if (!a) return;
+    f.go.replaceChildren(ic(on ? "pause" : "play")); f.go.setAttribute("aria-label", on ? "Pause" : "Play " + a.album);
+    f.what.textContent = a.album || "Untitled"; f.who.textContent = a.artist || "";
   }
   function onColor(hex) { // black or white text on a colour, as the app does
     const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex || ""); if (!m) return "#111";
@@ -309,7 +434,8 @@
     return .2126 * r + .7152 * g + .0722 * b > .3 ? "#111" : "#fff";
   }
   function closeGenre(quiet) { // quiet: leaving the mode, which keeps the genre for coming back
-    stopPlayer();
+    if (PHONE || quiet) stopPlayer(); // on the website the album plays on in the bar, as songs do in the other modes
+    if (state.mount) state.mount.face = null;
     state.genre = null;
     if (PHONE) { const p = $("page"); if (p.dataset.rym) { delete p.dataset.rym; p.hidden = true; p.replaceChildren(); } }
     else { const d = $("detail"); if (d.dataset.rym) { delete d.dataset.rym; d.hidden = true; d.replaceChildren(); delete document.body.dataset.detail; } }
@@ -323,33 +449,42 @@
     if (!g) return closeGenre();
     const host = PHONE ? $("page") : $("detail");
     if (state.genre === g.slug && host && !host.hidden && host.dataset.rym === g.slug) return; // already open: keep its player going
-    if (state.player && state.player.g !== g) stopPlayer();
+    if (PHONE && state.player && state.player.g !== g) stopPlayer();
     state.genre = g.slug;
     renderAlbums(g);
     markList();
     tell(g);
   }
 
-  // ---------- the genres: the website's list in the middle, the phone's list in Explore
-  const COLS = [["az", "Genre"], ["tier", "From"], ["count", "Albums"], ["play", "Play here"], ["date", "Archived"]];
+  // ---------- the genres: the website's list in the middle, with the same rows as every other mode's list (a play button
+  // in the genre's colour, its name, its facts, and bars for the numbers); the phone's list in Explore
+  const COLS = [["az", "Genre"], ["tier", "From"], ["date", "Archived"], ["count", "Albums", "num"], ["play", "Play here", "num"]];
   function renderList() {
     const m = state.mount; if (!m || !state.pack) return;
     const list = state.list = results();
     if (m.count) m.count.textContent = plural(list.length, "genre");
     const rows = [];
     if (!PHONE) {
-      rows.push(el("div", { class: "rymRow rymHeadRow", role: "row" }, ...COLS.map(([k, t]) =>
-        el("button", { type: "button", class: "rymCol rymCol-" + k, "aria-pressed": String(state.sort === k), onclick: () => setSort(k) }, t))));
+      rows.push(el("div", { class: "row head rymHead", role: "row" }, el("span"), ...COLS.map(([k, t, c]) =>
+        el("button", { type: "button", class: c || "", "aria-pressed": String(state.sort === k), onclick: () => setSort(k) }, t + (state.sort === k && k !== "az" ? " ↓" : "")))));
     }
     if (!list.length) rows.push(el("p", { class: "rymNone" }, state.q ? "No RYM genre matches “" + state.q.trim() + "”." : "No genres here."));
+    const bar = (n, of) => { const i = el("i"); i.style.width = Math.min(100, of ? n / of * 100 : 0) + "%"; return el("u", {}, i); };
     for (const g of list) {
-      const sub = [g._kind, g.albums.length ? plural(g.albums.length, "album") : "", g.capture ? fmtDate(g.capture) : ""].filter(Boolean).join(" · ");
-      const row = PHONE
-        ? el("button", { type: "button", class: "rymRow", "data-slug": g.slug }, el("span", { class: "nm" }, el("b", {}, g.name), el("small", {}, sub)), el("span", { class: "sc" }, g._play ? fmt(g._play) : ""))
-        : el("button", { type: "button", class: "rymRow", "data-slug": g.slug, title: g.desc || g.name },
-          el("span", { class: "rymName" }, g.name), el("span", { class: "rymFrom k-" + g._kind.replace(/\s.*/, "").toLowerCase() }, g._kind),
-          el("span", { class: "rymNum" }, g.albums.length ? fmt(g.albums.length) : "–"), el("span", { class: "rymNum" }, g._play ? fmt(g._play) : "–"),
-          el("span", { class: "rymDate" }, fmtDate(g.capture)));
+      if (PHONE) {
+        const sub = [g._kind, g.albums.length ? plural(g.albums.length, "album") : "", g.capture ? fmtDate(g.capture) : ""].filter(Boolean).join(" · ");
+        rows.push(el("button", { type: "button", class: "rymRow", "data-slug": g.slug }, el("span", { class: "nm" }, el("b", {}, g.name), el("small", {}, sub)), el("span", { class: "sc" }, g._play ? fmt(g._play) : "")));
+        continue;
+      }
+      const en = enGenre(g);
+      const row = el("div", { class: "row rymBody", "data-slug": g.slug, title: g.desc || g.name },
+        el("button", { class: "play", type: "button", "aria-label": g._play ? "Play " + g.name : g.name + ": nothing plays here", disabled: !g._play }, ic("play")),
+        el("button", { class: "name", type: "button" }, g.name),
+        el("span", { class: "tags" }, g._kind),
+        el("span", { class: "tags" }, fmtDate(g.capture) || "–"),
+        el("span", { class: "num" }, bar(g.albums.length, 40), el("span", {}, g.albums.length ? fmt(g.albums.length) : "–")),
+        el("span", { class: "num" }, bar(g._play, g.albums.length), el("span", {}, g._play ? fmt(g._play) : "–")));
+      if (en) row.style.setProperty("--c", en.color);
       rows.push(row);
     }
     m.list.replaceChildren(...rows);
@@ -357,7 +492,10 @@
   }
   function markList() {
     const m = state.mount; if (!m) return;
-    for (const b of m.list.querySelectorAll(".rymRow[data-slug]")) b.setAttribute("aria-current", String(b.dataset.slug === state.genre));
+    for (const b of m.list.querySelectorAll("[data-slug]")) {
+      const on = b.dataset.slug === state.genre;
+      if (PHONE) b.setAttribute("aria-current", String(on)); else b.classList.toggle("sel", on);
+    }
   }
   function renderPanel() { // website: the Filters panel
     const p = state.mount && state.mount.panel; if (!p) return;
@@ -370,10 +508,10 @@
     const pk = state.pack, withAlbums = pk ? pk.genres.filter(g => g.albums.length).length : 0, ten = pk ? pk.genres.filter(g => g.albums.length >= 10).length : 0;
     p.replaceChildren(
       el("p", { class: "lead" }, "RateYourMusic's charts and genre pages, as the Wayback Machine archived them. Not live."),
-      el("button", { class: "btn solid big", type: "button", title: "A random genre with albums from the list (N)", onclick: dig }, ic("dig"), "Open a random genre"),
+      el("button", { class: "btn solid big", type: "button", title: "A random genre from the list, playing its top album (N)", onclick: shuffle }, ic("dig"), "Play a random genre"),
       el("h3", {}, "Which genres"), tier,
       el("h3", {}, "Order"), order,
-      el("p", { class: "note" }, pk ? `${plural(pk.genres.length, "genre")}: ${fmt(withAlbums)} with an album, ${fmt(ten)} with 10 or more. The archive is a snapshot: capture dates are on every genre, and nothing is filled in from elsewhere unless it says Curated.` : "Loading the archive…"));
+      el("p", { class: "note" }, pk ? `${plural(pk.genres.length, "genre")}: ${fmt(withAlbums)} with an album, ${fmt(ten)} with 10 or more. The archive is a snapshot: capture dates are on every genre. Anything from elsewhere is labelled: Curated, Added, or Not from RYM.` : "Loading the archive…"));
   }
 
   // ---------- actions
@@ -388,12 +526,12 @@
     if (!pool.length) return;
     const g = pool[Math.floor(Math.random() * pool.length)];
     select(g.slug);
-    const row = state.mount && state.mount.list.querySelector(`.rymRow[data-slug="${CSS.escape(g.slug)}"]`);
+    const row = state.mount && state.mount.list.querySelector(`[data-slug="${CSS.escape(g.slug)}"]`);
     if (row) row.scrollIntoView({ block: "nearest" });
   }
-  function escape() { // true when it closed something
-    if (state.player) { stopPlayer(); return true; }
+  function escape() { // true when it closed something: the genre's panel, as in the other modes
     if (!PHONE && state.genre) { closeGenre(); return true; }
+    if (PHONE && state.player) { stopPlayer(); return true; }
     return false;
   }
 
@@ -410,7 +548,11 @@
     if (window.EN_MUSIC) window.EN_MUSIC.pause();
     if (!state.built) {
       state.built = true;
-      m.list.addEventListener("click", e => { const b = e.target.closest(".rymRow[data-slug]"); if (b) select(b.dataset.slug); });
+      m.list.addEventListener("click", e => {
+        const b = e.target.closest("[data-slug]"); if (!b) return;
+        const g = state.pack && state.pack.genres.find(x => x.slug === b.dataset.slug); if (!g) return;
+        if (e.target.closest(".play")) { const p = state.player; if (p && p.g === g) toggle(); else playGenre(g); } else select(g.slug);
+      });
     }
     m.list.hidden = false;
     renderPanel();
@@ -429,6 +571,7 @@
   function close() {
     state.open = false;
     closeGenre(true);
+    state.last = null; announce();
     const m = state.mount;
     if (m && m.list) { m.list.hidden = true; }
     state.mount = null;
@@ -438,7 +581,8 @@
     open, close, search, setTier, setSort, dig, escape,
     select: slug => (slug ? select(slug) : closeGenre()),
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
-    stop: stopPlayer,
+    stop: () => stopPlayer(),
+    toggle, next: () => step(1), prev: () => step(-1), shuffle, now: () => state.now,
     genre: () => state.genre,
     available: () => !!window.RYM_PACK,
     loaded: () => !!state.pack,
