@@ -6,7 +6,7 @@
 body[data-mode=rym] :is(#listWrap, #timeWrap, #placeWrap, #empty, #legend, #chips, #vTime, #vPlace, #boxBtn, #axBtn, #axes, .search .tick, #hits) { display: none !important; }
 /* the map (RYM's genres by Every Noise's, app.js) or RYM's own list */
 body[data-mode=rym][data-view=list] :is(#mapWrap, #rail) { display: none !important; }
-body[data-mode=rym]:not([data-view=list]) #rymWrap { display: none !important; }
+body[data-mode=rym]:not([data-view=list]) #rymWrap.vpanel { display: none !important; } /* website only: the phone has no map */
 #rymWrap.vpanel { padding: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rest) transparent; }
 #rymWrap.vpanel[hidden] { display: none; }
 #rymWrap .row { --nums: 2; }
@@ -25,7 +25,7 @@ body[data-mode=rym]:not([data-view=list]) #rymWrap { display: none !important; }
 /* ---------- website: the player bar plays RYM's albums: Spotify's or Deezer's player as the bar's card, YouTube's video
    at its left, as the other modes' songs do. What only belongs to songs is put away. */
 body[data-mode=rym] #dock :is(#dBy, #keep, #dSave, .wave, .vol, #ytNote, #spCard, #ytFold) { display: none !important; }
-body[data-mode=rym] #ytCard .yt { display: none; }
+body[data-mode=rym] #dock #ytCard .yt { display: none; }
 #ytCard .rymYtv, #ytCard .rymYtv iframe { display: block; width: 100%; height: 100%; border: 0; }
 #rymCard { display: none; height: 80px; min-width: 280px; }
 body[data-mode=rym][data-card] #rymCard.on { display: block; }
@@ -39,7 +39,7 @@ body[data-mode=rym][data-card] #rymCard.on { display: block; }
 /* ---------- a genre's albums: the website's right-hand panel (#detail) and the phone's page */
 .rymDesc { margin: 0 0 10px; color: var(--ink2); font-size: 13.5px; line-height: 1.45; }
 .rymLinks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; font-size: 13px; }
-.rymLinks .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.rymLinks .link { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .rymPlayer { position: sticky; top: 0; z-index: 3; margin: 0 -20px 10px; padding: 10px 20px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .rymPlayer[hidden] { display: none; }
 .rymPlayHead { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
