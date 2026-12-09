@@ -72,7 +72,8 @@
   const ytUrl = y => y.list ? "https://www.youtube.com/playlist?list=" + y.list : "https://www.youtube.com/watch?v=" + y.id;
   const canPlay = a => !!(a.spotify && a.spotify.id && a.spotify_playable !== false) || !!ytOf(a) || !!(a.deezer && a.deezer.id);
   const genreUrl = g => g.rym || "https://rateyourmusic.com/genre/" + g.slug + "/";
-  const enGenre = g => (window.EN_GENRES && window.EN_GENRES.byName(g.name)) || null; // Every Noise's genre of the same name
+  // Every Noise's genre for a RYM genre: the one it was placed by hand next to, else the one of the same name
+  const enGenre = g => (window.EN_GENRES && ((g.near && window.EN_GENRES.byName(g.near)) || window.EN_GENRES.byName(g.name))) || null;
 
   function inTier(g, t) {
     if (t === "all") return true;
@@ -225,6 +226,7 @@
       color: (enGenre(g) || {}).color || "", prev: i > 0, next: i >= 0 && i < list.length - 1 } : null;
     state.now = now;
     dispatchEvent(new CustomEvent("rym-now", { detail: now }));
+    if (PHONE) markList();
     syncFace();
   }
   function say(title, note, ...rest) { // phone: a line at the top of the genre's page
@@ -474,7 +476,13 @@
     for (const g of list) {
       if (PHONE) {
         const sub = [g._kind, g.albums.length ? plural(g.albums.length, "album") : "", g.capture ? fmtDate(g.capture) : ""].filter(Boolean).join(" · ");
-        rows.push(el("button", { type: "button", class: "rymRow", "data-slug": g.slug }, el("span", { class: "nm" }, el("b", {}, g.name), el("small", {}, sub)), el("span", { class: "sc" }, g._play ? fmt(g._play) : "")));
+        const en = enGenre(g); // the same row as the other modes': its play button in its genre's colour, the name, a number
+        const row = el("div", { class: "row rymRow", "data-slug": g.slug },
+          el("button", { type: "button", class: "pl play", "aria-label": g._play ? "Play " + g.name : g.name + ": nothing plays here", disabled: !g._play }, el("i", {}, ic("play"))),
+          el("button", { type: "button", class: "nm" }, el("b", {}, g.name), el("small", {}, sub)),
+          el("span", { class: "sc", title: "Albums that play here" }, g._play ? fmt(g._play) : ""));
+        if (en) { row.style.setProperty("--c", en.color); row.style.setProperty("--cOn", onColor(en.color)); }
+        rows.push(row);
         continue;
       }
       const en = enGenre(g);
@@ -497,6 +505,12 @@
     for (const b of m.list.querySelectorAll("[data-slug]")) {
       const on = b.dataset.slug === state.genre;
       if (PHONE) b.setAttribute("aria-current", String(on)); else b.classList.toggle("sel", on);
+      const pl = PHONE && b.querySelector(".pl"), p = state.player;
+      if (pl && !pl.disabled) { // pause on the genre that is playing, as in the other modes
+        const now = !!(p && p.playing && p.g.slug === b.dataset.slug);
+        if (pl.dataset.now !== String(now)) { pl.dataset.now = String(now); pl.firstChild.replaceChildren(ic(now ? "pause" : "play")); pl.setAttribute("aria-label", (now ? "Pause " : "Play ") + b.querySelector("b").textContent); }
+        b.classList.toggle("on", now);
+      }
     }
   }
   function renderPanel() { // website: the Filters panel

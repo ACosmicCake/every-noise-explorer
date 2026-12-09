@@ -9,7 +9,7 @@ body[data-mode=rym][data-view=list] :is(#mapWrap, #rail) { display: none !import
 body[data-mode=rym]:not([data-view=list]) #rymWrap.vpanel { display: none !important; } /* website only: the phone has no map */
 #rymWrap.vpanel { padding: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rest) transparent; }
 #rymWrap.vpanel[hidden] { display: none; }
-#rymWrap .row { --nums: 2; }
+#rymWrap.vpanel .row { --nums: 2; }
 #rymWrap .rymBody { --c: var(--accent); cursor: pointer; }
 #rymWrap .rymBody:hover { background: var(--wash); }
 #rymWrap .rymBody.sel { background: color-mix(in oklab, var(--c, var(--accent)) 22%, transparent); }
@@ -18,8 +18,8 @@ body[data-mode=rym]:not([data-view=list]) #rymWrap.vpanel { display: none !impor
 .rymNone { padding: 20px 24px; color: var(--ink2); }
 #rymWrap.vpanel .rymEmpty { padding: 20px 24px; }
 @media (max-width: 760px) {
-  #rymWrap .row { grid-template-columns: 48px minmax(0, 1fr) 112px; min-width: 0; }
-  #rymWrap .row > :is(:nth-child(3), :nth-child(4), :nth-child(5)) { display: none; }
+  #rymWrap.vpanel .row { grid-template-columns: 48px minmax(0, 1fr) 112px; min-width: 0; }
+  #rymWrap.vpanel .row > :is(:nth-child(3), :nth-child(4), :nth-child(5)) { display: none; }
 }
 
 /* ---------- website: the player bar plays RYM's albums: Spotify's or Deezer's player as the bar's card, YouTube's video
