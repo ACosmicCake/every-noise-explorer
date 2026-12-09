@@ -330,7 +330,7 @@
   }
   let vol = null;
   function volume(v) { vol = Math.round(Math.max(0, Math.min(1, v)) * 100); const p = state.player; if (p && p.type === "youtube" && p.frame) ytSend(p, "setVolume", [vol]); }
-  const bare = t => String(t || "").replace(/^\s*\d{1,2}\s*[.)\-–—:]\s*/, "").trim(); // "01. Song": the bar numbers it
+  const bare = t => String(t || "").replace(/^\s*\d{1,2}\s*(?:[.)\-–—:]\s*)+/, "").trim().replace(/^"(.+)"$/, "$1"); // "01. Song": the bar numbers it
   function songList(p) { // the phone: a line for the album, as the website's bar has, and its songs, each a press away
     const box = el("ol", { class: "rymSongs" }), seekr = el("input", { type: "range", min: 0, max: 1000, value: 0, class: "rymSeek", "aria-label": "Position in the album" }), time = el("span", { class: "rymTime" });
     let dragging = false;
