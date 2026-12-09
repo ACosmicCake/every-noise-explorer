@@ -234,6 +234,124 @@
     return row;
   }
 
+
+  // ---------- YouTube albums: where the player is, through the messages YouTube's embedded player sends (its iframe
+  // API, without its script), and where each song starts: the video's chapters, or the playlist's songs one after
+  // another (data/rym-yt.js, made by work/rym-pilot/ytmarks.py, loaded the first time an album plays from YouTube).
+  const ytParts = {}, ytAsked = {}, YT_SHARDS = 32, YT_V = "20261209a"; // YT_V: change it when ytmarks.py writes new marks
+  const ytKey = a => a.youtube.list || a.youtube.id;
+  const ytShard = k => [...k].reduce((n, c) => n + c.charCodeAt(0), 0) % YT_SHARDS; // as ytmarks.py splits them
+  function loadYtMarks(a) { // the one small file this album's marks are in
+    const n = ytShard(ytKey(a));
+    if (ytParts[n]) return Promise.resolve(ytParts[n]);
+    return ytAsked[n] || (ytAsked[n] = new Promise(ok => {
+      const s = document.createElement("script"), done = () => { ytParts[n] = (window.RYM_YT || {})[n] || { v: {}, l: {} }; ok(ytParts[n]); };
+      s.src = "data/rym-yt/" + String(n).padStart(2, "0") + ".js" + (location.protocol === "file:" ? "" : "?v=" + YT_V);
+      s.async = true; s.onload = done; s.onerror = () => { s.remove(); done(); };
+      document.head.append(s);
+    }));
+  }
+  const ytSend = (p, func, args = []) => { try { p.frame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*"); } catch {} };
+  function ytListen(p) { // asks the player to report, again until it does
+    let n = 0;
+    const ask = () => {
+      if (state.player !== p || p.yt.heard || n++ > 40) return;
+      try { p.frame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "rym", channel: "widget" }), "*"); } catch {}
+      setTimeout(ask, 250);
+    };
+    p.frame.addEventListener("load", () => { n = 0; ask(); });
+    if (vol != null) setTimeout(() => ytSend(p, "setVolume", [vol]), 1200);
+  }
+  addEventListener("message", e => {
+    const p = state.player;
+    if (!p || p.type !== "youtube" || !p.frame || e.source !== p.frame.contentWindow) return;
+    let d; try { d = typeof e.data === "string" ? JSON.parse(e.data) : e.data; } catch { return; }
+    if (!d || typeof d !== "object") return;
+    const y = p.yt; y.heard = true;
+    const i = d.info;
+    if (d.event === "onReady") ytSend(p, "playVideo");
+    if (!i || typeof i !== "object") return;
+    if (typeof i.currentTime === "number") { y.t = i.currentTime; y.at = performance.now(); }
+    if (typeof i.duration === "number" && i.duration > 0) y.d = i.duration;
+    if (Array.isArray(i.playlist) && i.playlist.length) y.ids = i.playlist;
+    if (typeof i.playlistIndex === "number" && i.playlistIndex >= 0 && i.playlistIndex !== y.idx) { y.idx = i.playlistIndex; y.d = 0; y.t = typeof i.currentTime === "number" ? i.currentTime : 0; y.at = performance.now(); }
+    if (i.videoData && i.videoData.title) y.title = i.videoData.title;
+    if (typeof i.playerState === "number") {
+      y.state = i.playerState;
+      const on = i.playerState === 1 || i.playerState === 3;
+      if (i.playerState !== -1 && on !== p.playing) { p.playing = on; announce(); }
+    }
+    if (y.want != null && y.idx === y.want.i && y.d > 0) { ytSend(p, "seekTo", [y.want.t, true]); y.t = y.want.t; y.at = performance.now(); y.want = null; }
+    const s = songNow(p); if (s && s.key !== y.song) { y.song = s.key; announce(); }
+  });
+  function ytTimeline(p) { // the album as one line: { songs: [{ at, title }], total, pos } in seconds
+    const a = p.a, y = p.yt, m = ytParts[ytShard(ytKey(a))] || { v: {}, l: {} };
+    const live = y.t + (p.playing && y.state === 1 && y.at ? (performance.now() - y.at) / 1000 : 0);
+    if (a.youtube.list) {
+      const songs = m.l[a.youtube.list];
+      if (songs && songs.length > 1 && (!y.ids || y.ids.length === songs.length)) {
+        let at = 0; const out = songs.map(([len, title]) => { const s = { at, title: bare(title), len }; at += len || 0; return s; });
+        const idx = y.idx || 0, start = out[idx] ? out[idx].at : 0, len = y.d || (out[idx] && out[idx].len) || 0;
+        return { songs: out, total: at, pos: start + Math.min(live, len || live), whole: true };
+      }
+      const n = y.ids ? y.ids.length : 0; // no list of songs: the song playing is the line, and the bar says which
+      return { songs: [], total: y.d || 0, pos: Math.min(live, y.d || live), of: n, idx: y.idx || 0 };
+    }
+    const marks = m.v[a.youtube.id] || [];
+    return { songs: marks.map(([at, title]) => ({ at, title: bare(title) })), total: y.d || 0, pos: Math.min(live, y.d || live) };
+  }
+  function songNow(p) { // the song playing: { n, of, title, key }
+    if (!p || p.type !== "youtube" || !p.yt) return null;
+    const tl = ytTimeline(p);
+    if (tl.songs.length) {
+      let i = 0; while (i + 1 < tl.songs.length && tl.songs[i + 1].at <= tl.pos + .25) i++;
+      return { n: i + 1, of: tl.songs.length, title: tl.songs[i].title, key: i };
+    }
+    if (tl.of > 1) return { n: tl.idx + 1, of: tl.of, title: p.yt.title || "", key: tl.idx + "|" + (p.yt.title || "") };
+    return null;
+  }
+  function progress() { // for the website's bar: where the album is, its songs, and seeking
+    const p = state.player;
+    if (!p || p.type !== "youtube" || !p.yt || !p.yt.heard) return null;
+    const tl = ytTimeline(p);
+    if (!(tl.total > 0)) return null;
+    return { pos: Math.max(0, Math.min(tl.total, tl.pos)), dur: tl.total, marks: tl.songs.slice(1).map(s => s.at), songs: tl.songs, song: songNow(p) };
+  }
+  function seek(sec) {
+    const p = state.player; if (!p || p.type !== "youtube" || !p.yt) return;
+    const tl = ytTimeline(p);
+    if (tl.whole) { // a playlist as one line: to the song, then into it
+      let i = 0; while (i + 1 < tl.songs.length && tl.songs[i + 1].at <= sec) i++;
+      const into = Math.max(0, sec - tl.songs[i].at);
+      if (i === (p.yt.idx || 0)) { ytSend(p, "seekTo", [into, true]); p.yt.t = into; p.yt.at = performance.now(); }
+      else { p.yt.want = { i, t: into }; ytSend(p, "playVideoAt", [i]); }
+    } else { ytSend(p, "seekTo", [sec, true]); p.yt.t = sec; p.yt.at = performance.now(); }
+    announce();
+  }
+  let vol = null;
+  function volume(v) { vol = Math.round(Math.max(0, Math.min(1, v)) * 100); const p = state.player; if (p && p.type === "youtube" && p.frame) ytSend(p, "setVolume", [vol]); }
+  const bare = t => String(t || "").replace(/^\s*\d{1,2}\s*[.)\-–—:]\s*/, "").trim(); // "01. Song": the bar numbers it
+  function songList(p) { // the phone: a line for the album, as the website's bar has, and its songs, each a press away
+    const box = el("ol", { class: "rymSongs" }), seekr = el("input", { type: "range", min: 0, max: 1000, value: 0, class: "rymSeek", "aria-label": "Position in the album" }), time = el("span", { class: "rymTime" });
+    let dragging = false;
+    seekr.addEventListener("input", () => { dragging = true; });
+    seekr.addEventListener("change", () => { dragging = false; const pr = progress(); if (pr) seek(seekr.value / 1000 * pr.dur); });
+    const bar = el("div", { class: "rymYtBar", hidden: true }, seekr, time), wrap = el("div", {}, bar, box);
+    const fill = () => {
+      if (state.player !== p) return;
+      const pr = progress(); bar.hidden = !pr;
+      if (pr) { if (!dragging) seekr.value = Math.round(pr.pos / pr.dur * 1000); time.textContent = clock(pr.pos) + " / " + clock(pr.dur); seekr.style.setProperty("--at", (pr.pos / pr.dur * 100).toFixed(2) + "%"); seekr.style.setProperty("--marks", pr.marks.map(m => `linear-gradient(var(--base),var(--base)) ${(m / pr.dur * 100).toFixed(2)}% 50% / 2px 100% no-repeat`).join(",") || "none"); }
+      const tl = ytTimeline(p), now = songNow(p);
+      if (!tl.songs.length) { box.hidden = true; return; }
+      box.hidden = false;
+      if (box.childElementCount !== tl.songs.length) box.replaceChildren(...tl.songs.map((s, i) => el("li", {}, el("button", { type: "button", onclick: () => seek(s.at) }, el("span", { class: "n" }, String(i + 1)), el("span", { class: "t" }, s.title || "Song " + (i + 1)), el("span", { class: "d" }, clock(s.at))))));
+      [...box.children].forEach((li, i) => li.classList.toggle("on", !!now && now.n === i + 1));
+    };
+    p.fill = fill;
+    return wrap;
+  }
+  const clock = s => Math.floor(s / 3600) ? Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0") : Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+
   // ---------- the album player. Website: in the player bar at the bottom, like every other mode's songs: Spotify's or
   // Deezer's player as the bar's card, YouTube's video at the bar's left; its buttons step through the genre's albums.
   // Phone: at the top of the genre's page, and Spotify albums go straight to the Spotify app.
@@ -249,6 +367,7 @@
   }
   function stopPlayer(quiet) {
     if (state.player && state.player.ctl) try { state.player.ctl.destroy(); } catch {}
+    if (state.player && state.player.tick) clearInterval(state.player.tick);
     if (state.player) state.last = { g: state.player.g, a: state.player.a, type: state.player.type };
     state.player = null;
     if (PHONE) { const box = playerBox(); if (box) { box.replaceChildren(); box.hidden = true; } }
@@ -259,7 +378,7 @@
   function announce() { // tells the player bar (app.js) and the genre's panel what is playing
     const p = state.player, l = p || state.last, g = l && l.g, list = playableIn(g), i = l ? list.indexOf(l.a) : -1;
     const now = l && l.g ? { slug: g.slug, genre: g.name, album: l.a.album || "", artist: l.a.artist || "", type: l.type, playing: !!(p && p.playing), msg: (p && p.msg) || state.flash || "",
-      color: (enGenre(g) || {}).color || "", prev: i > 0, next: i >= 0 && i < list.length - 1 } : null;
+      color: (enGenre(g) || {}).color || "", prev: i > 0, next: i >= 0 && i < list.length - 1, song: p ? songNow(p) : null } : null;
     state.now = now;
     dispatchEvent(new CustomEvent("rym-now", { detail: now }));
     if (PHONE) markList();
@@ -297,8 +416,10 @@
     const ytSrc = () => (a.youtube.list ? "https://www.youtube.com/embed/videoseries?list=" + a.youtube.list + "&" : "https://www.youtube.com/embed/" + a.youtube.id + "?") + "autoplay=1&rel=0&enablejsapi=1";
     if (type === "youtube") {
       const frame = el("iframe", { src: ytSrc(), loading: "eager", allow, allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin", title: "YouTube player" }); // YouTube refuses to play without knowing the site
-      p.frame = frame;
-      if (PHONE) say(title, a.youtube.list ? "The album's playlist on YouTube" : "If the video won't play, open it on YouTube", el("div", { class: "rymYt" }, frame), links);
+      p.frame = frame; p.yt = { t: 0, d: 0, at: 0, idx: 0, state: -1, heard: false };
+      ytListen(p);
+      loadYtMarks(a).then(() => { if (state.player === p) { announce(); if (p.fill) p.fill(); } });
+      if (PHONE) { say(title, a.youtube.list ? "The album's playlist on YouTube" : "If the video won't play, open it on YouTube", el("div", { class: "rymYt" }, frame), songList(p), links); p.tick = setInterval(() => p.fill && p.fill(), 1000); }
       else { const v = $("ytCard"); v.append(el("div", { class: "rymYtv" }, frame)); v.hidden = false; }
       return;
     }
@@ -653,7 +774,7 @@
   window.RYMMode = {
     open, close, search, setTier, setSort, dig, escape,
     select: slug => (slug ? select(slug) : closeGenre()),
-    want,
+    want, progress, seek, volume,
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
     list: () => state.list || [],
     stop: () => stopPlayer(),
