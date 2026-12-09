@@ -2,34 +2,32 @@
    phone's Explore list and genre page (whose layout rules are in the app's app.css). Colours come from the page's own
    variables, so RYM wears the same light and dark themes as everything else. */
 
-/* ---------- website: the list of genres, where the map or list would be */
-body[data-mode=rym] :is(#mapWrap, #listWrap, #timeWrap, #placeWrap, #empty, #rail, #legend, #chips, #dock, .seg.icons, #boxBtn, #axBtn, .search .tick, #hits) { display: none !important; }
-body[data-mode=rym] { --dock: 0px; }
-body[data-mode=rym] #filters { bottom: var(--gap); }
-body[data-mode=rym] #detail { bottom: var(--gap); }
-#rymWrap.vpanel { bottom: var(--gap); padding: 0; overflow: auto; }
+/* ---------- website: the list of genres, where the map or list would be, with the list view's own rows (.row) */
+body[data-mode=rym] :is(#mapWrap, #listWrap, #timeWrap, #placeWrap, #empty, #rail, #legend, #chips, .seg.icons, #boxBtn, #axBtn, .search .tick, #hits) { display: none !important; }
+#rymWrap.vpanel { padding: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rest) transparent; }
 #rymWrap.vpanel[hidden] { display: none; }
-#rymWrap.vpanel .rymRow { display: grid; grid-template-columns: minmax(180px, 1.6fr) 120px 80px 90px 100px; align-items: center; width: 100%; min-height: 44px; padding: 0 18px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-#rymWrap.vpanel .rymRow > * { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#rymWrap.vpanel .rymRow:hover { background: var(--wash); }
-#rymWrap.vpanel .rymRow[aria-current=true] { background: color-mix(in oklab, var(--accent) 22%, transparent); }
-#rymWrap.vpanel .rymName { font-weight: 600; }
-#rymWrap.vpanel .rymFrom, #rymWrap.vpanel .rymDate { color: var(--ink2); font-size: 13px; }
-#rymWrap.vpanel .rymFrom.k-chart, #rymWrap.vpanel .rymFrom.k-curated { color: var(--ink); }
-#rymWrap.vpanel .rymFrom.k-empty { opacity: .6; }
-#rymWrap.vpanel .rymNum { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink2); font-size: 13px; }
-#rymWrap.vpanel .rymHeadRow { position: sticky; top: 0; z-index: 2; height: 48px; background: var(--panel); cursor: default; }
-#rymWrap.vpanel .rymHeadRow:hover { background: var(--panel); }
-#rymWrap.vpanel .rymCol { height: 40px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; font-weight: 600; font-size: 13px; text-align: left; cursor: pointer; }
-#rymWrap.vpanel .rymCol:hover { background: var(--wash); }
-#rymWrap.vpanel .rymCol[aria-pressed=true] { color: var(--accent); }
-#rymWrap.vpanel .rymCol-count, #rymWrap.vpanel .rymCol-play { text-align: right; }
+#rymWrap .row { --nums: 2; }
+#rymWrap .rymBody { --c: var(--accent); cursor: pointer; }
+#rymWrap .rymBody:hover { background: var(--wash); }
+#rymWrap .rymBody.sel { background: color-mix(in oklab, var(--c, var(--accent)) 22%, transparent); }
+#rymWrap .rymBody .play:disabled { opacity: .25; cursor: default; }
+#rymWrap .rymHead button[aria-pressed=true] { color: var(--accent); }
 .rymNone { padding: 20px 24px; color: var(--ink2); }
 #rymWrap.vpanel .rymEmpty { padding: 20px 24px; }
 @media (max-width: 760px) {
-  #rymWrap.vpanel .rymRow { grid-template-columns: minmax(0, 1fr) 84px 72px; padding: 0 8px; }
-  #rymWrap.vpanel .rymRow > :nth-child(4), #rymWrap.vpanel .rymRow > :nth-child(5) { display: none; }
+  #rymWrap .row { grid-template-columns: 48px minmax(0, 1fr) 112px; min-width: 0; }
+  #rymWrap .row > :is(:nth-child(3), :nth-child(4), :nth-child(5)) { display: none; }
 }
+
+/* ---------- website: the player bar plays RYM's albums: Spotify's or Deezer's player as the bar's card, YouTube's video
+   at its left, as the other modes' songs do. What only belongs to songs is put away. */
+body[data-mode=rym] #dock :is(#dBy, #keep, #dSave, .wave, .vol, #ytNote, #spCard, #ytFold) { display: none !important; }
+body[data-mode=rym] #ytCard .yt { display: none; }
+#ytCard .rymYtv, #ytCard .rymYtv iframe { display: block; width: 100%; height: 100%; border: 0; }
+#rymCard { display: none; height: 80px; min-width: 280px; }
+body[data-mode=rym][data-card] #rymCard.on { display: block; }
+#rymCard iframe { display: block; width: 100%; height: 80px; border: 0; border-radius: 12px; color-scheme: light; }
+@media (max-width: 760px) { #rymCard { grid-area: 1 / 1 / 2 / -1; margin-left: 4px; min-width: 0; } }
 
 /* ---------- website: the Filters panel */
 .rymFacet { margin-bottom: 4px; }
@@ -59,7 +57,8 @@ body[data-mode=rym] #detail { bottom: var(--gap); }
 .rymAKind { color: var(--accent); font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .rymATitle { margin: 1px 0 0; font-size: 15px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
 .rymAArtist { margin: 1px 0 0; color: var(--ink2); font-size: 13px; }
-.rymAMeta, .rymTrack, .rymRating { margin: 2px 0 0; color: var(--ink2); font-size: 11.5px; }
+.rymAMeta, .rymTrack, .rymRating, .rymVia { margin: 2px 0 0; color: var(--ink2); font-size: 11.5px; }
+.rymVia { opacity: .8; font-style: italic; }
 .rymStar { color: var(--accent); }
 .rymActions { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .rymActions .btn.small { height: 30px; min-height: 30px; padding: 0 11px; font-size: 12.5px; border-radius: 15px; }
