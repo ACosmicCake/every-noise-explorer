@@ -265,7 +265,7 @@
       return;
     }
     if (type === "deezer") {
-      const frame = el("iframe", { src: "https://widget.deezer.com/widget/auto/album/" + a.deezer.id + "?autoplay=true&tracklist=" + (PHONE ? "true" : "false"), height: PHONE ? "300" : "80", loading: "eager", allow, title: "Deezer album player" });
+      const frame = el("iframe", { src: "https://widget.deezer.com/widget/auto/album/" + a.deezer.id + "?autoplay=true&tracklist=false", height: PHONE ? "152" : "80", loading: "eager", allow, title: "Deezer album player" });
       p.msg = "Deezer: whole tracks when logged in to Deezer here, else previews";
       if (PHONE) say(title, p.msg, frame, links);
       else { const c = $("rymCard"); c.className = "on"; c.replaceChildren(frame); dock().card(true); }
