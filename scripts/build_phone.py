@@ -47,6 +47,10 @@ def main():
         flag = os.path.join(ROOT, "data", "rym-flag.js")
         if os.path.exists(flag):
             shutil.copyfile(flag, os.path.join(data, "rym-flag.js"))
+        marks = os.path.join(ROOT, "data", "rym-yt")  # where each song starts in RYM's YouTube albums
+        if os.path.isdir(marks):
+            shutil.rmtree(os.path.join(data, "rym-yt"), ignore_errors=True)
+            shutil.copytree(marks, os.path.join(data, "rym-yt"))
         print("RYM archive pack copied into the app (personal use only).")
     else:
         print("No local data/rym.js; RYM mode will show its install message on the phone.")

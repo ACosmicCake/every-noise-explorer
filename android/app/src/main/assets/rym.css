@@ -24,7 +24,15 @@ body[data-mode=rym]:not([data-view=list]) #rymWrap.vpanel { display: none !impor
 
 /* ---------- website: the player bar plays RYM's albums: Spotify's or Deezer's player as the bar's card, YouTube's video
    at its left, as the other modes' songs do. What only belongs to songs is put away. */
-body[data-mode=rym] #dock :is(#dBy, #keep, #dSave, .wave, .vol, #ytNote, #spCard, #ytFold) { display: none !important; }
+body[data-mode=rym] #dock :is(#dBy, #keep, #dSave, #ytNote, #spCard) { display: none !important; }
+/* an album from YouTube keeps the bar's line, times and volume, as a song does: the line is the whole album, a taller step where each song starts */
+body[data-mode=rym]:not([data-yt]) #dock :is(.wave, .vol) { display: none !important; }
+/* the phone: the album's songs under YouTube's player, each a press away */
+.rymSongs { list-style: none; margin: 8px 0 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.rymSongs button { display: flex; gap: 10px; align-items: baseline; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.rymSongs .n, .rymSongs .d { color: var(--ink2); font-size: 12.5px; font-variant-numeric: tabular-nums; flex: none; }
+.rymSongs .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rymSongs li.on button { background: var(--panel0); font-weight: 600; } .rymSongs li.on .n { color: var(--accent); }
 body[data-mode=rym] #dock #ytCard .yt { display: none; }
 #ytCard .rymYtv, #ytCard .rymYtv iframe { display: block; width: 100%; height: 100%; border: 0; }
 #rymCard { display: none; height: 80px; min-width: 280px; }
@@ -75,3 +83,10 @@ body[data-mode=rym][data-card] #rymCard.on { display: block; }
 .rymEmpty p { color: var(--ink2); font-size: 13.5px; }
 .rymFoot { font-size: 12px; }
 .rymFoot { color: var(--ink2); }
+.rymYtBar { display: flex; align-items: center; gap: 10px; margin: 10px 0 2px; } .rymYtBar[hidden] { display: none; }
+.rymYtBar input.rymSeek { flex: 1; min-width: 0; height: 28px; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.rymYtBar input.rymSeek::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--marks), linear-gradient(90deg, var(--accent) var(--at, 0%), var(--rest) var(--at, 0%)); }
+.rymYtBar input.rymSeek::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: var(--accent); border: 0; }
+.rymYtBar input.rymSeek::-moz-range-track { height: 6px; border-radius: 3px; background: var(--marks), linear-gradient(90deg, var(--accent) var(--at, 0%), var(--rest) var(--at, 0%)); }
+.rymYtBar input.rymSeek::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 0; }
+.rymTime { flex: none; font-size: 12.5px; color: var(--ink2); font-variant-numeric: tabular-nums; }

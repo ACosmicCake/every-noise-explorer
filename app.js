@@ -625,7 +625,7 @@ const BARS = 84, peaks = new Float32Array(BARS);
 try { const v = localStorage.getItem("en-vol"); audio.volume = v === null ? .8 : Math.min(1, Math.max(0, +v || 0)); } catch { audio.volume = .8; }
 $("vol").value = audio.volume * 100;
 window.YouTubePlayer.volume(audio.volume);
-$("vol").oninput = e => { audio.volume = e.target.value / 100; SP.volume(audio.volume); YTP.volume(audio.volume); try { localStorage.setItem("en-vol", audio.volume); } catch {} };
+$("vol").oninput = e => { audio.volume = e.target.value / 100; SP.volume(audio.volume); YTP.volume(audio.volume); if (window.RYMMode && RYMMode.volume) RYMMode.volume(audio.volume); try { localStorage.setItem("en-vol", audio.volume); } catch {} };
 function wake() { // lets the page see the sound; playback works without it
   try {
     if (!actx) {
@@ -1040,7 +1040,26 @@ const wc = $("wave").getContext("2d");
 function sizeWave() { const c = $("wave"), r = devicePixelRatio || 1; c.width = Math.round(c.clientWidth * r); c.height = Math.round(c.clientHeight * r); drawWave(); }
 const mmss = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 let seeking = false;
+function drawRymWave() { // RYM mode, an album from YouTube: the whole album as one line, a mark where each song starts
+  const c = $("wave"), w = c.width, h = c.height, css = getCSS(), pr = window.RYMMode && RYMMode.progress && RYMMode.progress();
+  wc.clearRect(0, 0, w, h);
+  $("time").textContent = pr ? `${rymClock(pr.pos)} / ${rymClock(pr.dur)}` : "";
+  $("seek").disabled = !pr;
+  if (!w) return;
+  const at = pr ? pr.pos / pr.dur : 0, bw = w / BARS, slim = c.clientHeight < 10, cuts = pr ? pr.marks.map(m => m / pr.dur) : [];
+  if (slim) { wc.fillStyle = css.rest; wc.fillRect(0, 0, w, h); wc.fillStyle = css.accent; wc.fillRect(0, 0, w * at, h); }
+  else for (let i = 0; i < BARS; i++) { // a bar a step, taller where a song starts
+    const lo = i / BARS, hi = (i + 1) / BARS, cut = cuts.some(m => m >= lo && m < hi), on = (i + .5) / BARS <= at, H2 = cut ? h * .9 : bw * .5;
+    wc.fillStyle = on ? css.accent : css.rest; wc.beginPath(); wc.roundRect(i * bw + bw * .22, (h - H2) / 2, bw * .56, H2, bw * .28); wc.fill();
+  }
+  if (slim && cuts.length) { wc.fillStyle = css.base || "#000"; for (const m of cuts) wc.fillRect(Math.round(m * w) - 1, 0, 2, h); }
+  if (!seeking) $("seek").value = at * 1000;
+  const s = pr && pr.song; $("seek").setAttribute("aria-valuetext", pr ? rymClock(pr.pos) + (s ? `, song ${s.n} of ${s.of}` : "") : "");
+}
+const rymClock = s => (s >= 3600 ? Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") : Math.floor(s / 60)) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+setInterval(() => { if (isRym() && document.body.hasAttribute("data-yt") && !document.hidden) drawWave(); }, 500);
 function drawWave() { // the preview's own waveform, drawn as it is heard
+  if (isRym()) return drawRymWave();
   const c = $("wave"), w = c.width, h = c.height, css = getCSS(), live = dockG() === playing && dur(), at = live ? Math.min(1, pos() / dur()) : 0;
   wc.clearRect(0, 0, w, h);
   if (!w) return;
@@ -1055,7 +1074,7 @@ function drawWave() { // the preview's own waveform, drawn as it is heard
 }
 audio.addEventListener("timeupdate", () => { if (!beat) drawWave(); });
 $("seek").oninput = e => { seeking = true; if (!full && audio.duration && dockG() === playing) audio.currentTime = e.target.value / 1000 * audio.duration; drawWave(); };
-$("seek").onchange = e => { seeking = false; if (full && dur() && dockG() === playing) eng.seek(e.target.value / 1000 * dur()); drawWave(); };
+$("seek").onchange = e => { seeking = false; if (isRym()) { const pr = window.RYMMode && RYMMode.progress && RYMMode.progress(); if (pr) RYMMode.seek(e.target.value / 1000 * pr.dur); return drawWave(); } if (full && dur() && dockG() === playing) eng.seek(e.target.value / 1000 * dur()); drawWave(); };
 
 function showCard(on) { // Spotify's player must be seen whole while it is the one playing
   if (on === document.body.hasAttribute("data-card")) return;
@@ -1788,7 +1807,7 @@ function isRym() { return S.mode === "rym"; }
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261209j";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261209k";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -1819,7 +1838,8 @@ function rymDock() { // RYM mode: the bar shows the album playing, and its butto
   const n = window.RYMMode && RYMMode.now();
   setIc("dPlayIc", n && n.playing ? "pause" : "play"); $("dPlay").setAttribute("aria-label", n && n.playing ? "Pause" : "Play");
   $("dGenre").textContent = n ? n.album : "Pick a genre, any genre";
-  $("dTrack").textContent = n ? n.msg || [n.artist, n.genre].filter(Boolean).join(" · ") : "or press play for a surprise";
+  $("dTrack").textContent = n ? n.msg || [n.song ? `${n.song.n}/${n.song.of}${n.song.title ? " " + n.song.title : ""}` : "", n.artist, n.genre].filter(Boolean).join(" · ") : "or press play for a surprise";
+  drawWave();
   $("dName").disabled = !n; $("dName").setAttribute("aria-label", n ? "Show " + n.genre : "Nothing playing");
   $("prev").disabled = !(n && n.prev); $("skip").disabled = !(n && n.next);
   for (const [id, t] of [["prev", "Previous album in this genre"], ["skip", "Next album in this genre"], ["random", "Shuffle: a random genre from the list"]]) { $(id).setAttribute("aria-label", t); $(id).title = t + " (" + { prev: "P", skip: "J", random: "N" }[id] + ")"; }
