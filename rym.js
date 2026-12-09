@@ -489,6 +489,7 @@
     }
     m.list.replaceChildren(...rows);
     markList();
+    dispatchEvent(new CustomEvent("rym-list")); // the website's map shows the same genres
   }
   function markList() {
     const m = state.mount; if (!m) return;
@@ -581,6 +582,7 @@
     open, close, search, setTier, setSort, dig, escape,
     select: slug => (slug ? select(slug) : closeGenre()),
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
+    list: () => state.list || [],
     stop: () => stopPlayer(),
     toggle, next: () => step(1), prev: () => step(-1), shuffle, now: () => state.now,
     genre: () => state.genre,

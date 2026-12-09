@@ -330,10 +330,11 @@ function buildHaze() {
   hazeDirty = false; hazePad = { ...PAD }; hazeAt = performance.now();
   const s = Math.min(1, 240 / W), w = Math.ceil(W * s), h = Math.ceil(H * s); // a soft blur: a small canvas is enough
   if (hz.width !== w || hz.height !== h) { hz.width = w; hz.height = h; } else hc.clearRect(0, 0, w, h);
-  const n = Math.max(1, results.length), d = (n > 2000 ? 34 : n > 400 ? 46 : 60) * 240 / 420;
+  const src = isRym() ? rymDots.map(o => o.g) : results; // RYM: a cloud of the RYM genres' places
+  const n = Math.max(1, src.length), d = (n > 2000 ? 34 : n > 400 ? 46 : 60) * 240 / 420;
   const a = Math.min(.4, .035 + 2.6 / Math.sqrt(n)), cell = Math.max(3, d / 4), cells = new Map();
   // genres close together share one puff of their mixed colour, as thick as all of theirs: the same cloud from far fewer drawings
-  for (const g of results) {
+  for (const g of src) {
     const x = bx(posX[g.i]) * s, y = by(posY[g.i]) * s, key = Math.floor(x / cell) * 65536 + Math.floor(y / cell), c = rgbOf[g.i] || [128, 128, 128];
     const o = cells.get(key); if (o) { o[0] += x; o[1] += y; o[2] += c[0]; o[3] += c[1]; o[4] += c[2]; o[5]++; } else cells.set(key, [x, y, c[0], c[1], c[2], 1]);
   }
@@ -362,9 +363,10 @@ function paint() {
   ctx.globalAlpha = 1;
   if (isWeird()) paintRings(css);
   const inView = [];
-  if (S.fade && results.length < N) {
+  const rym = isRym(); // RYM: Every Noise's genres faint, RYM's drawn over them
+  if (rym || S.fade && results.length < N) {
     ctx.fillStyle = css.rest; ctx.beginPath();
-    for (let i = N - 1; i >= 0; i--) if (!match[i] && !(isWeird() && gone[i])) {
+    for (let i = N - 1; i >= 0; i--) if ((rym || !match[i]) && !(isWeird() && gone[i])) {
       const X = sx(posX[i]), Y = sy(posY[i]);
       if (X < -10 || Y < -10 || X > W + 10 || Y > H + 10) continue;
       const R = Math.max(1.1, radius(G[i]) * .5); ctx.moveTo(X + R, Y); ctx.arc(X, Y, R, 0, 7);
@@ -372,7 +374,7 @@ function paint() {
     ctx.fill();
   }
   ctx.strokeStyle = css.base; ctx.lineWidth = 1.25;
-  for (let i = N - 1; i >= 0; i--) if (match[i]) {
+  if (!rym) for (let i = N - 1; i >= 0; i--) if (match[i]) {
     const X = sx(posX[i]), Y = sy(posY[i]);
     if (X < -14 || Y < -14 || X > W + 14 || Y > H + 14) continue;
     const R = radius(G[i]);
@@ -381,6 +383,7 @@ function paint() {
     inView.push(i);
   }
   paintLabels(css, inView);
+  if (rym) paintRym(css);
   paintWords(css);
   paintFx();
 }
@@ -505,9 +508,10 @@ function fly(nk, nx, ny, ms = 560) {
 function zoomTo(px, py, f) { const nk = Math.max(1, Math.min(60, k * f)); return nk === 1 ? [1, 0, 0] : [nk, px - (px - tx) * nk / k, py - (py - ty) * nk / k]; }
 function zoomAt(px, py, f) { stopCam(); [k, tx, ty] = zoomTo(px, py, f); clamp(); draw(); }
 function fit() {
-  if (!results.length || results.length === N || isWeird() && results.length > 100) return fly(1, 0, 0);
+  const R = isRym() ? rymDots.map(o => o.g) : results;
+  if (!R.length || !isRym() && (results.length === N || isWeird() && results.length > 100)) return fly(1, 0, 0);
   let a = 1e9, b = -1e9, c = 1e9, d = -1e9; const v = openArea();
-  for (const g of results) { const x = bx(tX(g.i)), y = by(tY(g.i)); a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); }
+  for (const g of R) { const x = bx(tX(g.i)), y = by(tY(g.i)); a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); }
   const nk = Math.max(1, Math.min(20, (v.r - v.l - 170) / Math.max(b - a, 1), (v.b - v.t - 90) / Math.max(d - c, 1)));
   fly(nk, (v.l + v.r - 80) / 2 - (a + b) / 2 * nk, (v.t + v.b) / 2 - (c + d) / 2 * nk);
 }
@@ -561,7 +565,7 @@ cv.addEventListener("pointerdown", e => {
 const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
 cv.addEventListener("pointermove", e => {
   const p = at(e);
-  if (!pts.has(e.pointerId)) return setHover(nearest(p[0], p[1], 16), ...p);
+  if (!pts.has(e.pointerId)) return isRym() ? rymTip(rymNear(p[0], p[1], 12), ...p) : setHover(nearest(p[0], p[1], 16), ...p);
   pts.set(e.pointerId, p);
   if (pts.size === 2) {
     const d = dist(), [a, b] = [...pts.values()];
@@ -571,7 +575,7 @@ cv.addEventListener("pointermove", e => {
   if (!down) return;
   if (Math.hypot(p[0] - down.p[0], p[1] - down.p[1]) > 4) down.moved = true;
   if (!down.moved) return;
-  setHover(null);
+  setHover(null); if (isRym()) rymTip(null);
   if (down.box) {
     const b = $("box"); b.hidden = false;
     b.style.left = Math.min(p[0], down.p[0]) + "px"; b.style.top = Math.min(p[1], down.p[1]) + "px";
@@ -585,6 +589,13 @@ function up(e) {
   const p = at(e), d = down; down = null; cv.classList.remove("drag"); $("box").hidden = true;
   if (!d || e.type === "pointercancel") return;
   if (!d.moved) {
+    if (isRym()) { // RYM: a dot opens its genre
+      const o = rymNear(p[0], p[1], e.pointerType === "touch" ? 22 : 12);
+      if (!wide() && filtersOpen()) setFilters(false);
+      if (!window.RYMMode) return;
+      if (o) { rymTip(null); RYMMode.select(o.r.slug); } else if (RYMMode.genre()) RYMMode.select(null);
+      return;
+    }
     const g = nearest(p[0], p[1], e.pointerType === "touch" ? 26 : 16);
     if (!wide() && filtersOpen()) setFilters(false);
     if (g) { setHover(null); select(g, true); centre(g); } else if (S.sel) select(null);
@@ -598,7 +609,7 @@ function up(e) {
   }
 }
 cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-cv.addEventListener("pointerleave", () => setHover(null));
+cv.addEventListener("pointerleave", () => { setHover(null); if (isRym()) rymTip(null); });
 cv.addEventListener("wheel", e => { e.preventDefault(); const p = at(e); zoomAt(p[0], p[1], Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016))); }, { passive: false });
 cv.addEventListener("keydown", e => {
   const mv = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
@@ -1524,8 +1535,10 @@ function renderList(top) {
 LW.addEventListener("scroll", () => renderList());
 const VIEWS = ["map", "list", "time", "place"];
 function setView(v) {
+  if (isRym() && v !== "map" && v !== "list") return;
   S.view = v; document.body.dataset.view = v; $("mapWrap").hidden = v !== "map"; LW.hidden = v !== "list"; $("timeWrap").hidden = v !== "time"; $("placeWrap").hidden = v !== "place"; closeAxes();
   for (const [id, w] of [["vMap", "map"], ["vList", "list"], ["vTime", "time"], ["vPlace", "place"]]) $(id).setAttribute("aria-pressed", v === w);
+  if (isRym()) { rymView(); saveHash(); return; } // RYM: its own list, or its genres on the map
   if (v === "list") { buildHead(); renderList(); } else if (v === "time") renderTimeline(); else if (v === "place") renderOrigins(); else resize();
   saveHash();
 }
@@ -1712,7 +1725,7 @@ function isRym() { return S.mode === "rym"; }
 // archive is there, and its code loads only then. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261209d";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261209e";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -1728,6 +1741,7 @@ function enterRym() {
   $("modeLbl").textContent = "RYM";
   for (const [id, on] of [["mExplore", false], ["mode", false], ["mUnder", false], ["mWorld", false], ["mRym", true]]) $(id).setAttribute("aria-pressed", on);
   $("q").value = rymQ; $("q").placeholder = "Search RYM genres";
+  if (S.view !== "map" && S.view !== "list") setView("map"); else rymView();
   setAccent(); syncPlay();
   loadRym().then(() => { if (isRym() && !document.body.dataset.realm) RYMMode.open({ genre: S.rymGenre, q: rymQ }); },
     () => { SpotifyLink.toast("Couldn't load RYM mode.", true); setMode("explore", false); });
@@ -1748,7 +1762,8 @@ function rymDock() { // RYM mode: the bar shows the album playing, and its butto
   for (const [id, t] of [["prev", "Previous album in this genre"], ["skip", "Next album in this genre"], ["random", "Shuffle: a random genre from the list"]]) { $(id).setAttribute("aria-label", t); $(id).title = t + " (" + { prev: "P", skip: "J", random: "N" }[id] + ")"; }
   petals($("dPetal"), [70, 45, 85, 55, 65], n && n.color ? css3(readable(n.color)) : "var(--rest)");
 }
-addEventListener("rym-now", () => { if (isRym()) syncPlay(); });
+addEventListener("rym-now", () => { if (isRym()) { syncPlay(); draw(); } });
+addEventListener("rym-list", () => { if (isRym()) rymBuild(); });
 $("dock").addEventListener("click", e => { // RYM mode: the bar's buttons act on RYM's albums
   if (!isRym() || !window.RYMMode) return;
   const b = e.target.closest("button"), n = RYMMode.now();
@@ -1758,8 +1773,108 @@ $("dock").addEventListener("click", e => { // RYM mode: the bar's buttons act on
 }, true);
 addEventListener("rym-select", e => {
   if (!isRym() || !e.detail) return;
-  S.rymGenre = e.detail.slug; rymTint = e.detail.color ? { color: e.detail.color } : null; accentKey = ""; cssCache = null; setAccent(); saveHash();
+  const o = e.detail.slug && rymAt.get(e.detail.slug), color = e.detail.color || (o && o.g && o.g.color);
+  S.rymGenre = e.detail.slug; rymTint = color ? { color } : null; accentKey = ""; cssCache = null; setAccent(); saveHash();
+  if (S.view === "map") { chromeDirty = true; layout(true); if (o && o.g) setTimeout(() => isRym() && centre(o.g), 340); }
 });
+// ---------- RYM on the map: each RYM genre by the Every Noise genre most like it. Placed by, in turn: the same name; the
+// end of its name ("Acoustic Texas Blues" by texas blues); where most of its albums' artists are (data/artists.js); the
+// first genre its description names; where a few of its artists are. What none of these place stays in the list.
+const rymAt = new Map(); let rymDots = [], rymHov = null, rymReady = null, rymOk = false;
+const RYM_HOW = { same: "Same name as Every Noise's", name: "Placed by its name, near", artists: "Placed where most of its artists are, near", desc: "Placed by its description, near", few: "Placed where a few of its artists are, near" };
+const RYM_SKIP = new Set(["tone", "poetry", "sound", "music", "vocal", "vocals", "song", "songs", "voice", "dance", "band", "bands", "piano", "guitar"]);
+function rymPlace(r) {
+  if (rymAt.has(r.slug)) return rymAt.get(r.slug);
+  const by = EN_GENRES.byName, at = (g, how) => { const o = g ? { r, g, how } : null; rymAt.set(r.slug, o); return o; };
+  let g = by(r.name); if (g) return at(g, "same");
+  const w = r.name.replace(/\bmusic\b/gi, " ").trim().split(/[\s-]+/).filter(Boolean);
+  for (let s = 0; s < w.length; s++) if (w.length - s >= 2 || s === 0) { g = by(w.slice(s).join(" ")); if (g) return at(g, "name"); }
+  const votes = new Map(); let hit = 0, top = null, most = 0;
+  for (const a of r.albums || []) for (const n of String(a.artist || "").split(/\s+(?:&|\/|and)\s+|,\s*/)) {
+    const x = n.trim() && findArtist(n.trim()); if (!x) continue;
+    hit++; for (const i of x.set) { const c = (votes.get(i) || 0) + 1; votes.set(i, c); if (c > most) { most = c; top = G[i]; } }
+  }
+  if (hit >= 3 && most >= 2) return at(top, "artists");
+  const t = fold(r.desc || "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  for (let i = 0; i < t.length; i++) for (let n = Math.min(4, t.length - i); n >= 1; n--) {
+    const name = t.slice(i, i + n).join(" "); if (n === 1 && (name.length < 4 || RYM_SKIP.has(name))) continue;
+    g = by(name); if (g) return at(g, "desc");
+  }
+  return at(hit >= 2 ? top : null, "few");
+}
+function rymBuild() { // the dots for the genres in RYM's list, each by its Every Noise genre; several by one spiral out from it
+  if (!window.RYMMode) return;
+  if (!rymReady) rymReady = loadArtists().catch(() => {}).then(() => { rymOk = true; rymAt.clear(); if (isRym()) rymBuild(); });
+  const list = RYMMode.list(), by = new Map();
+  rymDots = [];
+  if (rymOk) for (const r of list) { const o = rymPlace(r); if (o) { (by.get(o.g.i) || by.set(o.g.i, []).get(o.g.i)).push(o); } }
+  for (const group of by.values()) {
+    group.sort((a, b) => (b.how === "same") - (a.how === "same") || b.r.albums.length - a.r.albums.length);
+    group.forEach((o, j) => { const a = j * 2.39996, d = j ? 9 * Math.sqrt(j) : 0; o.dx = Math.cos(a) * d; o.dy = Math.sin(a) * d; o.R = o.r.albums.length ? 2.6 + Math.min(4, Math.sqrt(o.r.albums.length) * .6) : 3; rymDots.push(o); });
+  }
+  if (S.view === "map") $("count").textContent = !rymDots.length && list.length ? "Placing RYM's genres on the map…" : `${rymDots.length.toLocaleString("en")} of ${list.length.toLocaleString("en")} genres on the map`;
+  rymHov = null; hazeDirty = chromeDirty = true; draw();
+}
+function rymView() { // map or list
+  if (S.view === "map") { resize(); rymBuild(); }
+  else if (window.RYMMode && RYMMode.loaded()) { const n = RYMMode.list().length; $("count").textContent = `${n.toLocaleString("en")} genre${n === 1 ? "" : "s"}`; }
+}
+function paintRym(css) {
+  const sel = window.RYMMode && RYMMode.genre(), now = window.RYMMode && RYMMode.now(), on = now && now.playing ? now.slug : null;
+  const shown = [];
+  ctx.lineWidth = 1.25;
+  for (const o of rymDots) {
+    const X = sx(posX[o.g.i]) + o.dx, Y = sy(posY[o.g.i]) + o.dy; o.X = X; o.Y = Y;
+    if (X < -14 || Y < -14 || X > W + 14 || Y > H + 14) { o.X = NaN; continue; }
+    ctx.beginPath(); ctx.arc(X, Y, o.R, 0, 7);
+    if (o.r.albums.length) { ctx.fillStyle = colors[o.g.i]; ctx.fill(); ctx.strokeStyle = css.base; ctx.stroke(); }
+    else { ctx.strokeStyle = colors[o.g.i]; ctx.stroke(); } // no albums: a ring
+    shown.push(o);
+  }
+  const marked = shown.filter(o => o.r.slug === sel || o.r.slug === on || o === rymHov);
+  ctx.strokeStyle = css.ink; ctx.lineWidth = 2;
+  for (const o of marked) { ctx.beginPath(); ctx.arc(o.X, o.Y, o.R + 3.5, 0, 7); ctx.stroke(); }
+  // names: the marked ones first, then the genres with most albums, skipping collisions and the panels
+  const cell = 60, grid = new Map(), cap = Math.max(24, W * H / 9000), placed = [];
+  const each = (b, fn) => { for (let gx = Math.floor(b[0] / cell); gx <= Math.floor(b[2] / cell); gx++) for (let gy = Math.floor(b[1] / cell); gy <= Math.floor(b[3] / cell); gy++) if (fn(gx * 4096 + gy)) return true; return false; };
+  const clash = b => each(b, key => (grid.get(key) || []).some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]));
+  const put = b => { each(b, key => { (grid.get(key) || grid.set(key, []).get(key)).push(b); }); };
+  chrome.forEach(put);
+  const order = marked.concat(shown.filter(o => !marked.includes(o)).sort((a, b) => b.r.albums.length - a.r.albums.length));
+  for (const o of order) {
+    if (placed.length > cap) break;
+    const big = marked.includes(o), f = big ? 15 : 12.5;
+    ctx.font = `${big ? 600 : 400} ${f}px ${FONT}`;
+    const w = ctx.measureText(o.r.name).width, left = o.X + o.R + 5 + w > W - 6, x0 = left ? o.X - o.R - 5 - w : o.X + o.R + 5;
+    const b = [x0 - 4, o.Y - f * .62 - 1, x0 + w + 4, o.Y + f * .62 + 1];
+    if (!big && clash(b)) continue;
+    put(b); placed.push([o, x0, f, big]);
+  }
+  ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.lineJoin = "round";
+  for (const [o, x0, f, big] of placed.reverse()) {
+    ctx.font = `${big ? 600 : 400} ${f}px ${FONT}`;
+    ctx.globalAlpha = .85; ctx.strokeStyle = css.base; ctx.lineWidth = 3.5; ctx.strokeText(o.r.name, x0, o.Y); ctx.globalAlpha = 1;
+    ctx.fillStyle = big ? css.ink : labelCol[o.g.i]; ctx.fillText(o.r.name, x0, o.Y);
+  }
+}
+function rymNear(px, py, reach) {
+  let best = null, bd = 1e9;
+  for (const o of rymDots) if (o.X === o.X) { const d = Math.hypot(o.X - px, o.Y - py) - o.R; if (d < reach && d < bd) { bd = d; best = o; } }
+  return best;
+}
+function rymTip(o, px, py) {
+  const tip = $("tip");
+  if (o !== rymHov) {
+    rymHov = o; cv.classList.toggle("hit", !!o); draw();
+    if (o) { const n = o.r.albums.length; tip.replaceChildren(el("strong", { textContent: o.r.name }), el("div", { textContent: n ? `${n} album${n === 1 ? "" : "s"} archived` : "No albums archived" }), el("div", { textContent: `${RYM_HOW[o.how]} ${o.g.genre}` })); }
+  }
+  tip.hidden = !o;
+  if (o) {
+    const w = tip.offsetWidth, h = tip.offsetHeight, top = py + 30;
+    tip.style.left = Math.max(4, px + 18 + w > W ? px - w - 14 : px + 18) + "px";
+    tip.style.top = Math.max(4, top + h > H - 110 ? py - h - 26 : top) + "px";
+  }
+}
 window.EN_GENRES = (() => { // Every Noise's genre of the same name as a RYM genre, and a way to go to it
   const key = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, "");
   let by = null;
@@ -2294,6 +2409,7 @@ function saveHash() {
   if (isRym()) {
     p.set("mode", "rym");
     if (S.rymGenre) p.set("rym", S.rymGenre);
+    if (S.view === "list") p.set("view", "list");
     const s = p.toString();
     if (location.hash.slice(1) !== s) history.replaceState(null, "", s ? "#" + s : location.pathname + location.search);
     return;

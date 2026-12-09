@@ -3,7 +3,10 @@
    variables, so RYM wears the same light and dark themes as everything else. */
 
 /* ---------- website: the list of genres, where the map or list would be, with the list view's own rows (.row) */
-body[data-mode=rym] :is(#mapWrap, #listWrap, #timeWrap, #placeWrap, #empty, #rail, #legend, #chips, .seg.icons, #boxBtn, #axBtn, .search .tick, #hits) { display: none !important; }
+body[data-mode=rym] :is(#listWrap, #timeWrap, #placeWrap, #empty, #legend, #chips, #vTime, #vPlace, #boxBtn, #axBtn, #axes, .search .tick, #hits) { display: none !important; }
+/* the map (RYM's genres by Every Noise's, app.js) or RYM's own list */
+body[data-mode=rym][data-view=list] :is(#mapWrap, #rail) { display: none !important; }
+body[data-mode=rym]:not([data-view=list]) #rymWrap { display: none !important; }
 #rymWrap.vpanel { padding: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rest) transparent; }
 #rymWrap.vpanel[hidden] { display: none; }
 #rymWrap .row { --nums: 2; }
