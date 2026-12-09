@@ -1725,7 +1725,7 @@ function isRym() { return S.mode === "rym"; }
 // archive is there, and its code loads only then. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261209e";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261209f";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -1777,16 +1777,18 @@ addEventListener("rym-select", e => {
   S.rymGenre = e.detail.slug; rymTint = color ? { color } : null; accentKey = ""; cssCache = null; setAccent(); saveHash();
   if (S.view === "map") { chromeDirty = true; layout(true); if (o && o.g) setTimeout(() => isRym() && centre(o.g), 340); }
 });
-// ---------- RYM on the map: each RYM genre by the Every Noise genre most like it. Placed by, in turn: the same name; the
+// ---------- RYM on the map: each RYM genre by the Every Noise genre most like it. Placed by, in turn: a choice made by hand
+// for genres the rules below miss or misplace; the same name; the
 // end of its name ("Acoustic Texas Blues" by texas blues); where most of its albums' artists are (data/artists.js); the
 // first genre its description names; where a few of its artists are. What none of these place stays in the list.
 const rymAt = new Map(); let rymDots = [], rymHov = null, rymReady = null, rymOk = false;
-const RYM_HOW = { same: "Same name as Every Noise's", name: "Placed by its name, near", artists: "Placed where most of its artists are, near", desc: "Placed by its description, near", few: "Placed where a few of its artists are, near" };
+const RYM_HOW = { hand: "Placed by hand, near", same: "Same name as Every Noise's", name: "Placed by its name, near", artists: "Placed where most of its artists are, near", desc: "Placed by its description, near", few: "Placed where a few of its artists are, near" };
 const RYM_SKIP = new Set(["tone", "poetry", "sound", "music", "vocal", "vocals", "song", "songs", "voice", "dance", "band", "bands", "piano", "guitar"]);
 function rymPlace(r) {
   if (rymAt.has(r.slug)) return rymAt.get(r.slug);
   const by = EN_GENRES.byName, at = (g, how) => { const o = g ? { r, g, how } : null; rymAt.set(r.slug, o); return o; };
-  let g = by(r.name); if (g) return at(g, "same");
+  let g = r.near && by(r.near); if (g) return at(g, "hand"); // chosen by hand (the archive's "near", work/rym-pilot/places.txt)
+  g = by(r.name); if (g) return at(g, "same");
   const w = r.name.replace(/\bmusic\b/gi, " ").trim().split(/[\s-]+/).filter(Boolean);
   for (let s = 0; s < w.length; s++) if (w.length - s >= 2 || s === 0) { g = by(w.slice(s).join(" ")); if (g) return at(g, "name"); }
   const votes = new Map(); let hit = 0, top = null, most = 0;
