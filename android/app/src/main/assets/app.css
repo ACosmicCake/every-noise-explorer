@@ -303,6 +303,9 @@ body[data-mode=rym] #v-explore > :is(#chips, #hits, #listWrap, #empty) { display
 #rymWrap .rymRow .nm { text-align: left; }
 #rymWrap .rymRow .pl:disabled { opacity: .35; }
 #rymWrap .rymRow[aria-current=true] b { color: var(--accent); }
+.libFind { margin: 8px 8px 8px; } .libKinds { margin: 0 8px 4px; } .libKinds button { display: inline-flex; align-items: center; }
+.libHead { margin: 14px 12px 4px; font-size: 13px; color: var(--ink2); font-weight: 650; }
+#libList .list .tog[aria-pressed=true] .ic, .sStar[aria-pressed=true] .ic { fill: currentColor; }
 #rymWrap .rymNone, #rymWrap .rymEmpty { padding: 12px; }
 .rymPHead { --gc: var(--accent); --gOn: var(--on); }
 .rymPHead h1 { margin-right: 8px; }

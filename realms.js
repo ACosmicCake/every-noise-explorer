@@ -359,7 +359,7 @@ function toggleFavN(n) {
   store.set("en-realm-favs", favs); if (sel === n) showNode(n); if (window.GistSync) GistSync.changed();
 }
 async function openFav(f) {
-  if (f.r !== realm) await open(f.r);
+  if (f.r !== realm || !document.body.dataset.realm) await open(f.r); // also from the music, where no realm is open
   const d = R[f.r], n = d && d.byId.get(f.node); if (!n) return toast("That one isn't in the realm any more.", true);
   select(n); centre(n);
   if (f.play) { const l = await itemsOf(n), it = l.find(x => x.play === f.play); if (it) playItem(it, l); else toast("That recording isn't in the realm any more.", true); }
@@ -720,7 +720,7 @@ function build() {
   const search_ = el("div", { className: "search", id: "rSearch" }, ic("search"), el("input", { id: "rQ", type: "search", autocomplete: "off", spellcheck: false, ariaLabel: "Search this realm", placeholder: "Search this realm" }), el("div", { id: "rHits", className: "panel", hidden: true }));
   const favB = el("button", { id: "rFavs", className: "btn icon", ariaLabel: "Your favorites from every realm", title: "Your favorites from every realm" }, ic("star"));
   $("realmWrap").after(search_, favB);
-  favB.onclick = () => panelFor === "favs" ? select(null) : showFavs();
+  favB.onclick = () => window.EN_FAVS ? window.EN_FAVS.show("sounds") : panelFor === "favs" ? select(null) : showFavs(); // the site's one Favorites page
   $("rQ").addEventListener("input", e => search(e.target.value));
   $("rQ").addEventListener("keydown", e => { if (e.key === "Enter") { const b = $("rHits").querySelector("button"); if (b) b.click(); } if (e.key === "Escape") { $("rHits").hidden = true; e.target.blur(); } });
   $("rPlay").onclick = toggle; $("rNext").onclick = () => next(); $("rAny").onclick = () => { misses = 0; surprise(); };
@@ -777,5 +777,5 @@ function close() { // back to music: what plays here goes on until music starts
   realm = ""; sel = null; delete document.body.dataset.realm; document.body.style.removeProperty("--realm");
   $("rPanel") && ($("rPanel").hidden = true); document.body.removeAttribute("data-rpanel"); hideFilters();
 }
-window.EN_REALM = { open, close, pause, REALMS, playing: () => !!cur && !isPaused() };
+window.EN_REALM = { open, close, pause, REALMS, openFav, playing: () => !!cur && !isPaused() };
 })();
