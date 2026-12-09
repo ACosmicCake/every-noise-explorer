@@ -1131,9 +1131,21 @@ function similarTab(g, body) {
   if (tags.length) body.append(el("h3", { textContent: "Its tags" }), el("div", { className: "pills" }, ...tags.map(([t, fn]) => btn("", t, () => { if (!isExplore()) setMode("explore"); S.artist = null; fn(); applyFilters(); closePage(true); show("explore"); LW.scrollTop = 0; renderList(); }))));
 }
 
-// ---------- library: your genres, your songs and what you've heard
-let libTab = "genres";
-for (const k of ["genres", "songs", "history"]) $("lib-" + k).onclick = () => { libTab = k; renderLibrary(); };
+// ---------- library: one Favorites list (genres, songs, RYM's genres and albums, and sounds, with a filter and a search)
+// and what you've heard. RYM's favorites are kept by lib/rym.js ("en-rym-favs"), the sounds' by sounds.js ("en-realm-favs").
+let libTab = "favs", libKind = "all", libQ = "";
+for (const k of ["favs", "history"]) $("lib-" + k).onclick = () => { libTab = k; renderLibrary(); };
+const LIB_KINDS = [["all", "All"], ["genres", "Genres"], ["songs", "Songs"], ["rym", "RYM"], ["sounds", "Sounds"]];
+const REALM_NAME = { animals: ["Animals", "#3f8f5a"], languages: ["Languages and voices", "#7a4fc2"], earth: ["Earth", "#2f8f9a"], places: ["Radio", "#2f6fb5"], instruments: ["Instruments", "#b5862f"] };
+const libFold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
+function dropKept(key, k) { store.set(key, store.get(key, []).filter(f => f.k !== k)); GistSync.changed(); dispatchEvent(new CustomEvent("en-favs", { detail: { from: "library" } })); renderLibList(); }
+addEventListener("en-favs", e => { if (view === "library" && !(e.detail && e.detail.from === "library")) renderLibrary(); });
+function openRymFav(f) { // its genre's page in RYM mode, and the album if it was one
+  if (!window.RYMMode) return toast("RYM is not installed in this build.");
+  RYMMode.want(f.slug, f.album != null ? f.k : null);
+  setMode("rym"); show("explore");
+}
+function openSoundFav(f) { show("sounds"); if (window.Sounds && Sounds.openFav) Sounds.openFav(f); }
 const dayName = t => { const d = new Date(t), now = new Date(), day = 864e5, z = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), n = Math.round((z(now) - z(d)) / day); return n === 0 ? "Today" : n === 1 ? "Yesterday" : n < 7 ? d.toLocaleDateString("en", { weekday: "long" }) : d.toLocaleDateString("en", { day: "numeric", month: "long", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" }); };
 function songRow(s, onPlay, tog) {
   const g = bySlug.get(s.g), on = !!playing && songKey(songOf(playing)) === songKey(s);
@@ -1142,41 +1154,79 @@ function songRow(s, onPlay, tog) {
   return el("li", { className: on ? "on" : "" }, main, tog);
 }
 function renderLibrary() {
-  for (const k of ["genres", "songs", "history"]) $("lib-" + k).setAttribute("aria-pressed", k === libTab);
-  const box = $("libBody"), ul = el("ul", { className: "list" }), y = box.scrollTop; box.replaceChildren();
-  if (libTab === "genres") {
-    const mine = favGenres();
-    if (mine.length) box.append(btn("big slim", "Shuffle my genres", () => { setFrom("mine"); shuffle(); show("now"); }, "shuffle"));
-    else box.append(el("p", { className: "empty", textContent: "No genres yet. Press the star while one plays, or on a genre's page." }));
-    for (const g of mine) {
-      const on = playing === g, main = el("button", { className: "main" }, el("i", { className: "dot" }), el("span", {}, el("b", { textContent: g.genre }), el("small", { textContent: g.families.join(", ") || "Number " + num(g.rank) })));
-      main.firstChild.style.background = g.color; main.onclick = () => openPage(g);
-      const p = el("button", { className: "tog", ariaLabel: "Play " + g.genre }, ic(on && !isPaused() ? "pause" : "play")); p.onclick = () => { on ? play(g) : startGenre(g); renderLibrary(); };
-      ul.append(el("li", { className: on ? "on" : "" }, main, p));
-    }
-  } else if (libTab === "songs") {
-    if (favS.length) box.append(btn("big slim", "Shuffle my songs", () => { playList("My songs", favS.slice().sort(() => Math.random() - .5), 0); show("now"); }, "shuffle"));
-    else box.append(el("p", { className: "empty", textContent: "No songs yet. Press the heart while one plays." }));
-    favS.forEach((s, n) => { const t = el("button", { className: "tog", ariaLabel: `Take “${s.t}” out` }, ic("heart")); t.setAttribute("aria-pressed", "true"); t.onclick = () => { likeSong(s); renderLibrary(); }; ul.append(songRow(s, () => playList("My songs", favS.slice(), n), t)); });
-  } else {
-    if (!hist.length) box.append(el("p", { className: "empty", textContent: "Nothing yet. Songs show up here after five seconds of playing." }));
-    else {
-      const count = new Map(); for (const h of hist) count.set(h.g, (count.get(h.g) || 0) + 1);
-      const most = [...count].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => bySlug.get(k)).filter(Boolean);
-      box.append(el("h3", { textContent: "Heard most" }), el("div", { className: "pills" }, ...most.map(g => btn("", `${g.genre} ${count.get(g.slug)}`, () => openPage(g)))));
-      let day = "";
-      hist.slice(0, 300).forEach((s, n) => {
-        const d = dayName(s.at); if (d !== day) { day = d; ul.append(el("li", { className: "head", textContent: d })); }
-        const t = el("button", { className: "tog", ariaLabel: isFavS(s) ? "In your songs" : "Save this song" }, ic("heart")); t.setAttribute("aria-pressed", isFavS(s));
-        t.onclick = () => { const { at, ...song } = s; likeSong(song); renderLibrary(); };
-        ul.append(songRow(s, () => playList("History", hist.slice(n).map(({ at, ...x }) => x), 0), t));
-      });
-    }
+  for (const k of ["favs", "history"]) $("lib-" + k).setAttribute("aria-pressed", k === libTab);
+  const box = $("libBody"), y = box.scrollTop;
+  if (libTab === "favs") {
+    const q = el("input", { type: "search", placeholder: "Search your favorites", value: libQ, autocomplete: "off", enterkeyhint: "search" });
+    q.oninput = () => { libQ = q.value; renderLibList(); };
+    box.replaceChildren(el("label", { className: "find libFind" }, ic("search"), q), el("div", { id: "libKinds", className: "pills libKinds" }), el("div", { id: "libList" }),
+      btn("link", "Bring favorites over from the website", importSheet));
+    renderLibList();
+    box.scrollTop = y;
+    return;
+  }
+  const ul = el("ul", { className: "list" }); box.replaceChildren();
+  if (!hist.length) box.append(el("p", { className: "empty", textContent: "Nothing yet. Songs show up here after five seconds of playing." }));
+  else {
+    const count = new Map(); for (const h of hist) count.set(h.g, (count.get(h.g) || 0) + 1);
+    const most = [...count].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => bySlug.get(k)).filter(Boolean);
+    box.append(el("h3", { textContent: "Heard most" }), el("div", { className: "pills" }, ...most.map(g => btn("", `${g.genre} ${count.get(g.slug)}`, () => openPage(g)))));
+    let day = "";
+    hist.slice(0, 300).forEach((s, n) => {
+      const d = dayName(s.at); if (d !== day) { day = d; ul.append(el("li", { className: "head", textContent: d })); }
+      const t = el("button", { className: "tog", ariaLabel: isFavS(s) ? "In your songs" : "Save this song" }, ic("heart")); t.setAttribute("aria-pressed", isFavS(s));
+      t.onclick = () => { const { at, ...song } = s; likeSong(song); renderLibrary(); };
+      ul.append(songRow(s, () => playList("History", hist.slice(n).map(({ at, ...x }) => x), 0), t));
+    });
   }
   box.append(ul);
   if (libTab === "history" && hist.length) box.append(btn("link", "Clear the history", () => sheet("Clear the history?", b => b.append(el("p", { className: "quiet", textContent: `Forgets all ${plural(hist.length, "song")} heard. Your saved songs and genres stay.` }), el("div", { className: "pair" }, btn("btn", "Keep it", closeSheet), btn("btn primary", "Clear it", () => { hist = []; store.set("en-hist", hist); closeSheet(); renderLibrary(); }))))));
-  if (libTab !== "history") box.append(btn("link", "Bring favorites over from the website", importSheet));
   box.scrollTop = y;
+}
+function renderLibList() {
+  const box = $("libList"), kinds = $("libKinds"); if (!box) return;
+  const t = libFold(libQ.trim()), hit = (...s) => !t || libFold(s.join(" ")).includes(t);
+  const mine = favGenres(), rym = store.get("en-rym-favs", []), snd = store.get("en-realm-favs", []);
+  const all = { genres: mine.length, songs: favS.length, rym: rym.length, sounds: snd.length };
+  kinds.replaceChildren(...LIB_KINDS.map(([k, name]) => {
+    const b = el("button", {}, name, el("span", { className: "n", textContent: num(k === "all" ? Object.values(all).reduce((a, b) => a + b, 0) : all[k]) }));
+    b.setAttribute("aria-pressed", libKind === k); b.onclick = () => { libKind = k; renderLibList(); }; return b;
+  }));
+  const out = [], want = k => libKind === "all" || libKind === k;
+  const section = (k, title, rows, none, extra) => {
+    if (!want(k)) return;
+    if (libKind === "all" && !rows.length && (t || !all[k])) return; // All: only the kinds with something to show
+    out.push(el("h3", { className: "libHead", textContent: `${title} (${num(rows.length)})` }));
+    if (extra && rows.length && !t) out.push(extra);
+    out.push(rows.length ? el("ul", { className: "list" }, ...rows) : el("p", { className: "empty", textContent: t ? "None match." : none }));
+  };
+  const star = (label, fn) => { const b = el("button", { className: "tog", ariaLabel: label }, ic("star")); b.setAttribute("aria-pressed", "true"); b.onclick = fn; return b; };
+  section("genres", "Genres", mine.filter(g => hit(g.genre, ...g.families)).map(g => {
+    const on = playing === g, main = el("button", { className: "main" }, el("i", { className: "dot" }), el("span", {}, el("b", { textContent: g.genre }), el("small", { textContent: g.families.join(", ") || "Number " + num(g.rank) })));
+    main.firstChild.style.background = g.color; main.onclick = () => openPage(g);
+    const p = el("button", { className: "tog", ariaLabel: "Play " + g.genre }, ic(on && !isPaused() ? "pause" : "play")); p.onclick = () => { on ? play(g) : startGenre(g); renderLibList(); };
+    return el("li", { className: on ? "on" : "" }, main, p);
+  }), "No genres yet. Press the star while one plays, or on a genre's page.", libKind === "genres" ? btn("big slim", "Shuffle my genres", () => { setFrom("mine"); shuffle(); show("now"); }, "shuffle") : null);
+  const songs = favS.map((s, n) => [s, n]).filter(([s]) => hit(s.t, s.a, (bySlug.get(s.g) || {}).genre));
+  section("songs", "Songs", songs.map(([s, n]) => {
+    const tg = el("button", { className: "tog", ariaLabel: `Take “${s.t}” out` }, ic("heart")); tg.setAttribute("aria-pressed", "true"); tg.onclick = () => { likeSong(s); renderLibList(); };
+    return songRow(s, () => playList("My songs", favS.slice(), n), tg);
+  }), "No songs yet. Press the heart while one plays.", libKind === "songs" ? btn("big slim", "Shuffle my songs", () => { playList("My songs", favS.slice().sort(() => Math.random() - .5), 0); show("now"); }, "shuffle") : null);
+  section("rym", "RYM", rym.filter(f => hit(f.name, f.album, f.artist)).map(f => {
+    const album = f.album != null, en = window.EN_GENRES && EN_GENRES.byName(f.name);
+    const main = el("button", { className: "main" }, el("i", { className: "dot" }), el("span", {}, el("b", { textContent: album ? f.album || "Untitled" : f.name }),
+      el("small", { textContent: album ? [f.artist, f.year, f.name].filter(Boolean).join(" · ") : "RYM genre" })));
+    main.firstChild.style.background = en ? en.color : "var(--accent)"; main.onclick = () => openRymFav(f);
+    return el("li", {}, main, star(`Take ${album ? "“" + (f.album || "Untitled") + "”" : f.name} out of your favorites`, () => dropKept("en-rym-favs", f.k)));
+  }), "Nothing from RYM yet. Press the star on a RYM genre or album.");
+  section("sounds", "Sounds", snd.filter(f => hit(f.title, f.by, (REALM_NAME[f.r] || [])[0])).map(f => {
+    const [rn, rc] = REALM_NAME[f.r] || [f.r, "var(--accent)"];
+    const main = el("button", { className: "main" }, el("i", { className: "dot" }), el("span", {}, el("b", { textContent: f.title || "Untitled" }), el("small", { textContent: [rn, f.play ? f.by : "A whole group"].filter(Boolean).join(" · ") })));
+    main.firstChild.style.background = rc; main.onclick = () => openSoundFav(f);
+    return el("li", {}, main, star(`Take ${f.title || "it"} out of your favorites`, () => dropKept("en-realm-favs", f.k)));
+  }), "No sounds yet. Press the star next to a sound or a group in Sounds.");
+  if (!out.length) out.push(el("p", { className: "empty", textContent: t ? "Nothing in your favorites matches." : "Nothing kept yet. Press a star or a heart anywhere to keep it here." }));
+  box.replaceChildren(...out);
 }
 function importSheet() {
   sheet("Bring favorites over", body => {
@@ -1200,12 +1250,13 @@ $("importBtn").onclick = importSheet;
 // the realms' saved sounds are kept aside, so they stay in the gist for the website.
 const SONG = ["t", "a", "p", "u", "i", "g"], playableHere = s => (s.p || s.u || s.i) && s.t && bySlug.has(s.g);
 GistSync.setup({
-  read: () => ({ genres: favG.concat(store.get("en-sync-genres", [])), songs: favS.concat(store.get("en-sync-songs", [])), sounds: store.get("en-realm-favs", []) }),
+  read: () => ({ genres: favG.concat(store.get("en-sync-genres", [])), songs: favS.concat(store.get("en-sync-songs", [])), sounds: store.get("en-realm-favs", []), rym: store.get("en-rym-favs", []) }),
   write(d) { // the website's extra song fields stay in the gist: the merge keeps them
     const songs = d.songs.map(o => Object.fromEntries(SONG.map(k => [k, o[k] || ""])));
     favG = d.genres.filter(k => bySlug.has(k)); store.set("en-sync-genres", d.genres.filter(k => !bySlug.has(k)));
     favS = songs.filter(playableHere); store.set("en-sync-songs", songs.filter(o => !playableHere(o)));
-    store.set("en-favG", favG); store.set("en-favS", favS); store.set("en-realm-favs", d.sounds);
+    store.set("en-favG", favG); store.set("en-favS", favS); store.set("en-realm-favs", d.sounds); store.set("en-rym-favs", d.rym || []);
+    dispatchEvent(new Event("en-synced")); // lib/rym.js and sounds.js read their favorites again
     renderNow(); if (view === "library") renderLibrary();
   },
   onchange: () => { if (view === "more") renderSync(); },

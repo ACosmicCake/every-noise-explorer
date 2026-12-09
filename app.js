@@ -1117,7 +1117,7 @@ function syncFav() {
   if (g && st) { const on = isFavG(g); st.setAttribute("aria-pressed", on); st.title = on ? "In your favorites. Press to take it out" : "Add this genre to your favorites"; st.setAttribute("aria-label", st.title); }
   if (g) showFavBox(g);
   syncSave();
-  if ($("favDialog").open) renderFavs();
+  if ($("favDialog").open) renderFavList();
 }
 function showFavBox(g) { // under the Spotify button: the site's own favorites, and where else to look for a song that isn't on Spotify
   const box = $("favBox"); if (!box || S.sel !== g) return;
@@ -1129,29 +1129,91 @@ function showFavBox(g) { // under the Spotify button: the site's own favorites, 
   box.replaceChildren(...(off ? [el("p", { className: "quiet", textContent: "This song isn't on Spotify. Keep it here instead, or look for it elsewhere:" })] : []), b,
     ...(off ? [el("div", { className: "where" }, ytDownload(g, ext("Find & download on YouTube", ytFind(g), "down")), ext("Look for it on Spotify", spFind(g)))] : []));
 }
+// ---------- the one Favorites page: Every Noise's genres and songs, RYM's genres and albums, and Sounds, with a filter
+// and a search. RYM's are kept by rym.js ("en-rym-favs") and the Sounds' by realms.js ("en-realm-favs").
+let favKind = "all", favQ = "";
+const FAV_KINDS = [["all", "All"], ["genres", "Genres"], ["songs", "Songs"], ["rym", "RYM"], ["sounds", "Sounds"]];
+const favFold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
+const REALM_NAMES = { animals: "Animals", languages: "Languages and voices", earth: "Earth", places: "Radio", instruments: "Instruments" };
+let rymAlbumWant = null;
+function openRymFav(f) {
+  $("favDialog").close();
+  if (document.body.dataset.realm) toRealm("music");
+  S.rymGenre = f.slug;
+  if (isRym() && window.RYMMode && RYMMode.loaded()) { RYMMode.want(f.slug, f.album != null ? f.k : null); saveHash(); return; }
+  rymAlbumWant = { slug: f.slug, key: f.album != null ? f.k : null };
+  setMode("rym");
+}
+function openSoundFav(f) {
+  $("favDialog").close();
+  if (window.RYMMode) RYMMode.close();
+  loadRealms().then(() => EN_REALM.openFav(f), () => SpotifyLink.toast("Couldn't load that part of the page. Try again in a moment.", true));
+}
+function dropKept(key, k) { // takes a RYM or Sounds favorite out, and tells its page
+  try { localStorage.setItem(key, JSON.stringify(favLoad(key).filter(f => f.k !== k))); } catch {}
+  GistSync.changed(); dispatchEvent(new Event("en-synced"));
+}
+addEventListener("en-favs", () => { if ($("favDialog").open) renderFavList(); });
+window.EN_FAVS = { show: kind => { if (kind) favKind = kind; renderFavs(); if (!$("favDialog").open) $("favDialog").showModal(); } };
 function renderFavs() {
-  const x = (label, fn) => { const b = el("button", { className: "btn icon bare", ariaLabel: label, title: label }, ic("x")); b.onclick = fn; return b; };
-  const gs = favG.map(k => G.find(o => o.slug === k)).filter(Boolean);
-  const genres = gs.length ? el("ul", { className: "favs" }, ...gs.map(g => {
-    const b = el("button", { className: "tune" }, glyph(g, css3(readable(g.color))), el("span", {}, el("strong", { textContent: g.genre }), el("small", { textContent: [...g.families, ...g.regions].join(", ") || "Open it" })));
-    b.onclick = () => { $("favDialog").close(); select(g, true); centre(g); };
-    return el("li", {}, b, x(`Take ${g.genre} out of your favorites`, () => { favG = favG.filter(k => k !== g.slug); favSave(); }));
-  })) : el("p", { className: "quiet", textContent: "None yet. Press the star next to a genre's name to keep it here." });
-  const songs = favS.length ? el("ul", { className: "favs" }, ...favS.map(s => {
-    const g = G.find(o => o.slug === s.g), b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: s.track }), el("small", { textContent: [s.artist, s.genre].filter(Boolean).join(" · ") })));
-    b.disabled = !g; b.title = g ? `Play it in ${g.genre}` : "Its genre is gone";
-    b.onclick = () => playFav(s);
-    const yt = el("a", { className: "btn icon bare", href: ytFind(s), target: "_blank", rel: "noopener", ariaLabel: `Find and download “${s.track}” on YouTube`, title: "Find and download on YouTube with Audio Grabber" }, ic("down"));
-    ytDownload(s, yt);
-    return el("li", {}, b, yt, x(`Take “${s.track}” out of your favorites`, () => { favS = favS.filter(o => o !== s); favSave(); }));
-  })) : el("p", { className: "quiet", textContent: "None yet. Save a song with the heart in the player or the button under it in the Listen tab." });
+  const q = el("input", { type: "search", className: "favQ", placeholder: "Search your favorites", value: favQ, ariaLabel: "Search your favorites" });
+  q.oninput = () => { favQ = q.value; renderFavList(); };
+  const kinds = el("div", { id: "favKinds", className: "pills favKinds", role: "group", ariaLabel: "Show" });
   const phone = el("button", { className: "link", textContent: "Copy for the phone app" }); // the Jelly Star app's "Bring favorites over" reads this
   phone.onclick = () => {
     const text = JSON.stringify({ v: 1, g: favG, s: favS.filter(s => s.preview || s.url).map(s => ({ t: s.track, a: s.artist, p: s.preview || "", u: s.url || "", g: s.g })) });
-    navigator.clipboard.writeText(text).then(() => SpotifyLink.toast("Copied. Send it to your phone and paste it in the app's Songs tab."), () => SpotifyLink.toast("Couldn't copy. Try again.", true));
+    navigator.clipboard.writeText(text).then(() => SpotifyLink.toast("Copied. Send it to your phone and paste it in the app's Library, under Bring favorites over."), () => SpotifyLink.toast("Couldn't copy. Try again.", true));
   };
-  $("favBody").replaceChildren(el("h3", { textContent: `Genres (${gs.length})` }), genres, el("h3", { textContent: `Songs (${favS.length})` }), songs, ...(gs.length || favS.length ? [phone] : []),
+  $("favBody").replaceChildren(q, kinds, el("div", { id: "favList" }), ...(favG.length || favS.length ? [phone] : []),
     syncBox(), el("p", { className: "note", textContent: GistSync.status().linked ? "Favorites are kept in this browser and in your private gist on GitHub. Songs on Spotify can also be saved to your Spotify library." : "Favorites are kept in this browser only, on this device. Songs on Spotify can also be saved to your Spotify library." }));
+  renderFavList();
+}
+function renderFavList() {
+  const box = $("favList"), kinds = $("favKinds"); if (!box) return;
+  const x = (label, fn) => { const b = el("button", { className: "btn icon bare", ariaLabel: label, title: label }, ic("x")); b.onclick = fn; return b; };
+  const t = favFold(favQ.trim()), hit = (...s) => !t || favFold(s.join(" ")).includes(t);
+  const gs = favG.map(k => G.find(o => o.slug === k)).filter(Boolean), rym = favLoad("en-rym-favs"), snd = favLoad("en-realm-favs");
+  const all = { genres: gs.length, songs: favS.length, rym: rym.length, sounds: snd.length };
+  kinds.replaceChildren(...FAV_KINDS.map(([k, name]) => {
+    const n = k === "all" ? Object.values(all).reduce((a, b) => a + b, 0) : all[k];
+    const b = el("button", { className: favKind === k ? "on" : "", textContent: `${name} ${n}` }); b.setAttribute("aria-pressed", favKind === k);
+    b.onclick = () => { favKind = k; renderFavList(); }; return b;
+  }));
+  const out = [], want = k => favKind === "all" || favKind === k;
+  const section = (k, title, rows, none) => {
+    if (!want(k)) return;
+    if (favKind === "all" && !rows.length && (t || !all[k])) return; // All: only the kinds with something to show
+    out.push(el("h3", { textContent: `${title} (${rows.length})` }), rows.length ? el("ul", { className: "favs" }, ...rows) : el("p", { className: "quiet", textContent: t ? "None match." : none }));
+  };
+  section("genres", "Genres", gs.filter(g => hit(g.genre, ...g.families, ...g.regions)).map(g => {
+    const b = el("button", { className: "tune" }, glyph(g, css3(readable(g.color))), el("span", {}, el("strong", { textContent: g.genre }), el("small", { textContent: [...g.families, ...g.regions].join(", ") || "Open it" })));
+    b.onclick = () => { $("favDialog").close(); if (document.body.dataset.realm) toRealm("music"); if (isRym()) setMode("explore", false); select(g, true); centre(g); };
+    return el("li", {}, b, x(`Take ${g.genre} out of your favorites`, () => { favG = favG.filter(k => k !== g.slug); favSave(); }));
+  }), "None yet. Press the star next to a genre's name to keep it here.");
+  section("songs", "Songs", favS.filter(s => hit(s.track, s.artist, s.genre)).map(s => {
+    const g = G.find(o => o.slug === s.g), b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: s.track }), el("small", { textContent: [s.artist, s.genre].filter(Boolean).join(" · ") })));
+    b.disabled = !g; b.title = g ? `Play it in ${g.genre}` : "Its genre is gone";
+    b.onclick = () => { if (document.body.dataset.realm) toRealm("music"); if (isRym()) setMode("explore", false); playFav(s); };
+    const yt = el("a", { className: "btn icon bare", href: ytFind(s), target: "_blank", rel: "noopener", ariaLabel: `Find and download “${s.track}” on YouTube`, title: "Find and download on YouTube with Audio Grabber" }, ic("down"));
+    ytDownload(s, yt);
+    return el("li", {}, b, yt, x(`Take “${s.track}” out of your favorites`, () => { favS = favS.filter(o => o !== s); favSave(); }));
+  }), "None yet. Save a song with the heart in the player or the button under it in the Listen tab.");
+  section("rym", "RYM", rym.filter(f => hit(f.name, f.album, f.artist)).map(f => {
+    const album = f.album != null;
+    const b = el("button", { className: "tune" }, ic(album ? "play" : "star"), el("span", {}, el("strong", { textContent: album ? f.album || "Untitled" : f.name }),
+      el("small", { textContent: album ? [f.artist, f.year, f.name].filter(Boolean).join(" · ") : "RYM genre" })));
+    b.title = album ? "Open it in RYM mode" : "Open the genre in RYM mode";
+    b.onclick = () => openRymFav(f);
+    return el("li", {}, b, x(`Take ${album ? "“" + (f.album || "Untitled") + "”" : f.name} out of your favorites`, () => dropKept("en-rym-favs", f.k)));
+  }), "None yet. Press the star on a RYM genre or album to keep it here.");
+  section("sounds", "Sounds", snd.filter(f => hit(f.title, f.by, REALM_NAMES[f.r])).map(f => {
+    const b = el("button", { className: "tune" }, ic(f.play ? "play" : "star"), el("span", {}, el("strong", { textContent: f.title || "Untitled" }),
+      el("small", { textContent: [REALM_NAMES[f.r] || f.r, f.play ? f.by : "A whole group"].filter(Boolean).join(" · ") })));
+    b.onclick = () => openSoundFav(f);
+    return el("li", {}, b, x(`Take ${f.title || "it"} out of your favorites`, () => dropKept("en-realm-favs", f.k)));
+  }), "None yet. Press the star next to a sound or a group of sounds to keep it here.");
+  if (!out.length) out.push(el("p", { className: "quiet", textContent: t ? "Nothing in your favorites matches." : "Nothing kept yet. Press a star or a heart in any mode to keep it here." }));
+  box.replaceChildren(...out);
 }
 // ---------- sync: the same favorites here and in the phone app, through a private gist on GitHub (sync.js)
 const toSync = s => { const { id, track, artist, track_id, url, preview, ...rest } = s; return JSON.parse(JSON.stringify({ ...rest, t: track || "", a: artist || "", i: track_id || "", u: url || "", p: preview || "" })); };
@@ -1163,11 +1225,12 @@ function fromSync(o) {
 }
 let syncSetup = false;
 GistSync.setup({
-  read: () => ({ genres: favG.slice(), songs: favS.map(toSync), sounds: favLoad("en-realm-favs") }),
+  read: () => ({ genres: favG.slice(), songs: favS.map(toSync), sounds: favLoad("en-realm-favs"), rym: favLoad("en-rym-favs") }),
   write(d) {
     favG = d.genres.slice(); favS = d.songs.map(fromSync); favKeep();
-    try { localStorage.setItem("en-realm-favs", JSON.stringify(d.sounds)); } catch {}
-    dispatchEvent(new Event("en-synced")); // realms.js reads its favorites again
+    try { localStorage.setItem("en-realm-favs", JSON.stringify(d.sounds)); localStorage.setItem("en-rym-favs", JSON.stringify(d.rym || [])); } catch {}
+    dispatchEvent(new Event("en-synced")); // realms.js and rym.js read their favorites again
+    if ($("favDialog").open) renderFavList();
   },
   onchange: () => { if ($("favDialog").open) { const b = $("syncBox"); if (b) b.replaceWith(syncBox()); } },
 });
@@ -1725,7 +1788,7 @@ function isRym() { return S.mode === "rym"; }
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261209h";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261209j";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -1743,7 +1806,7 @@ function enterRym() {
   $("q").value = rymQ; $("q").placeholder = "Search RYM genres";
   if (S.view !== "map" && S.view !== "list") setView("map"); else rymView();
   setAccent(); syncPlay();
-  loadRym().then(() => { if (isRym() && !document.body.dataset.realm) RYMMode.open({ genre: S.rymGenre, q: rymQ }); },
+  loadRym().then(() => { if (isRym() && !document.body.dataset.realm) { if (rymAlbumWant) { RYMMode.want(rymAlbumWant.slug, rymAlbumWant.key); rymAlbumWant = null; } RYMMode.open({ genre: S.rymGenre, q: rymQ }); } },
     () => { SpotifyLink.toast("Couldn't load RYM mode.", true); setMode("explore", false); });
 }
 function leaveRym() {
@@ -2166,7 +2229,7 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
   document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261207g" }));
-  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261207h", async: false }); // in this order
+  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261209a", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
 });

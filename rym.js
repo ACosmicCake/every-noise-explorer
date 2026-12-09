@@ -7,7 +7,9 @@
      the panel on the right (#detail), and the page's own search box searches the genres;
    - phone app: the genres as a list in Explore, searched with its search box, sorted and narrowed with its Order and
      Filters sheets (app.js), and a genre's albums on a page like a genre's page.
-   API: window.RYMMode (open, close, search, setTier, setSort, tiers, sorts, dig, escape, select). */
+   Favorites: a star on a genre and on each album, kept in localStorage "en-rym-favs" (and the sync gist, sync.js), shown
+   on the one Favorites page of each build (app.js).
+   API: window.RYMMode (open, close, search, setTier, setSort, tiers, sorts, dig, escape, select, want). */
 (() => {
   const $ = id => document.getElementById(id);
   const PHONE = !!$("v-explore");
@@ -41,6 +43,34 @@
   const SORTS = [["tier", "Charts first"], ["az", "A to Z"], ["count", "Most albums"], ["play", "Most that play here"], ["date", "Newest capture"]];
   const state = { pack: null, loading: null, genre: null, q: "", tier: "all", sort: "tier", open: false, player: null, last: null, now: null, flash: "", tab: "albums", built: false, list: [] };
   let searchTimer = 0;
+
+  // ---------- favorites: genres and albums, { k, slug, name, album?, artist?, year?, art? }
+  const FAV = "en-rym-favs";
+  const fold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim();
+  const favLoad = () => { try { const v = JSON.parse(localStorage.getItem(FAV)); return Array.isArray(v) ? v : []; } catch { return []; } };
+  let favs = favLoad();
+  const keyG = g => "g|" + g.slug, keyA = (g, a) => "a|" + g.slug + "|" + fold(a.artist) + "|" + fold(a.album);
+  const isFav = k => favs.some(f => f.k === k);
+  function toggleFav(k, make) {
+    const i = favs.findIndex(f => f.k === k), on = i < 0;
+    if (on) favs.unshift(make()); else favs.splice(i, 1);
+    try { localStorage.setItem(FAV, JSON.stringify(favs)); } catch {}
+    if (window.GistSync) window.GistSync.changed();
+    dispatchEvent(new CustomEvent("en-favs", { detail: { from: "rym" } }));
+    return on;
+  }
+  const favG = g => toggleFav(keyG(g), () => ({ k: keyG(g), slug: g.slug, name: g.name }));
+  const favA = (g, a) => toggleFav(keyA(g, a), () => ({ k: keyA(g, a), slug: g.slug, name: g.name, album: a.album || "", artist: a.artist || "", year: a.year || "", art: a.art || "" }));
+  function starBtn(k, label, cls, fn) { // the star: pressed when kept
+    const b = el("button", { class: cls, type: "button" }, ic("star"));
+    const sync = () => { const on = isFav(k); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? label + ": in your favorites" : "Add " + label + " to your favorites"); b.title = on ? "In your favorites. Press to take it out" : "Add to your favorites"; };
+    b.addEventListener("click", e => { e.stopPropagation(); fn(); sync(); });
+    b._sync = sync; sync();
+    return b;
+  }
+  const refreshStars = () => { for (const b of document.querySelectorAll(".rymFav")) if (b._sync) b._sync(); };
+  addEventListener("en-favs", e => { if (e.detail && e.detail.from === "rym") return; favs = favLoad(); refreshStars(); });
+  addEventListener("en-synced", () => { favs = favLoad(); refreshStars(); });
 
   // ---------- the pack
   function loadPack() {
@@ -192,10 +222,16 @@
     if (sp) acts.append(el("button", { class: "btn small solid primary", type: "button", onclick: () => play(g, a, "spotify") }, ic("play"), IN_APP ? "Spotify" : "Play"));
     if (yt) acts.append(el("button", { class: "btn small" + (sp ? "" : " solid primary"), type: "button", onclick: () => play(g, a, "youtube") }, sp ? null : ic("play"), "YouTube"));
     if (dz) acts.append(el("button", { class: "btn small" + (sp || yt ? "" : " solid primary"), type: "button", onclick: () => play(g, a, "deezer") }, sp || yt ? null : ic("play"), "Deezer"));
-    if (!sp) acts.append(el("button", { class: "btn small", type: "button", onclick: () => findSpotify(g, a) }, "Find on Spotify"));
+    if (!sp && !yt && !dz) { // nothing plays here: where to look for it
+      acts.append(ext("https://www.youtube.com/results?search_query=" + encodeURIComponent([a.artist, a.album].filter(Boolean).join(" ")), "Find on YouTube", "btn small"));
+      acts.append(el("button", { class: "btn small", type: "button", onclick: () => findSpotify(g, a) }, "Find on Spotify"));
+    }
     if (a.bandcamp) acts.append(ext(a.bandcamp, "Bandcamp", "link small"));
     if (a.rym) acts.append(ext(a.rym, a.rym_search ? "Search RYM" : "RYM", "link small"));
-    return el("article", { class: "rymAlbum" + (state.player && state.player.a === a ? " on" : "") }, artNode(a), info, acts);
+    acts.append(starBtn(keyA(g, a), "“" + (a.album || "Untitled") + "”", (PHONE ? "iconBtn" : "btn icon bare") + " rymFav", () => favA(g, a)));
+    const row = el("article", { class: "rymAlbum" + (state.player && state.player.a === a ? " on" : "") }, artNode(a), info, acts);
+    row.dataset.key = keyA(g, a);
+    return row;
   }
 
   // ---------- the album player. Website: in the player bar at the bottom, like every other mode's songs: Spotify's or
@@ -378,7 +414,7 @@
       el("p", {}, g.note || "The Wayback Machine has no chart, genre page or featured album for it."),
       ext(genreUrl(g), "Open it on RYM", "btn"));
     if (PHONE) {
-      const head = el("div", { class: "pHead rymPHead" }, el("div", { class: "pTop" }, close), el("h1", {}, g.name), el("p", {}, sub));
+      const head = el("div", { class: "pHead rymPHead" }, el("div", { class: "pTop" }, close, starBtn(keyG(g), g.name, "iconBtn rymFav", () => favG(g))), el("h1", {}, g.name), el("p", {}, sub));
       if (en) { head.style.setProperty("--gc", en.color); head.style.setProperty("--gOn", onColor(en.color)); }
       const body = el("div", { class: "pBody rymPBody" });
       if (g.desc) body.append(el("p", { class: "rymDesc" }, g.desc));
@@ -410,7 +446,8 @@
       for (const k of Object.keys(panes)) { panes[k].hidden = state.tab !== k; $("rymTab-" + k) && $("rymTab-" + k).setAttribute("aria-selected", String(state.tab === k)); }
     }
     const d = $("detail");
-    d.replaceChildren(el("div", { class: "face" }, el("p", {}, sub), close, el("h2", {}, g.name), song), tabs, el("div", { class: "in rymIn" }, panes.albums, panes.about));
+    const star = starBtn(keyG(g), g.name, "btn icon bare fav rymFav", () => favG(g));
+    d.replaceChildren(el("div", { class: "face" }, el("p", {}, sub), star, close, el("h2", {}, g.name), song), tabs, el("div", { class: "in rymIn" }, panes.albums, panes.about));
     d.hidden = false; d.scrollTop = 0; d.dataset.rym = g.slug;
     document.body.dataset.detail = "";
     showTab(); syncFace();
@@ -573,17 +610,36 @@
     }
     m.list.hidden = false;
     renderPanel();
-    if (state.pack) { renderList(); if (opts.genre) select(opts.genre); return; }
+    if (state.pack) { renderList(); if (opts.genre) select(opts.genre); doWant(); return; }
     m.list.replaceChildren(el("p", { class: "rymNone" }, "Loading the RYM archive…"));
     loadPack().then(() => {
       if (!state.open) return;
       renderPanel(); renderList();
       if (opts.genre) select(opts.genre);
+      doWant();
     }, () => {
       m.list.replaceChildren(el("div", { class: "rymEmpty" }, el("h3", {}, "The RYM archive isn't installed"),
         el("p", {}, "This copy has the RYM browser but not its archive, data/rym.js. Try reloading the page.")));
       if (m.count) m.count.textContent = "";
     });
+  }
+  // a favorite opened from the Favorites page: its genre, and the album if it was one (shown, and played if it plays here)
+  function want(slug, key) { state.want = { slug, key: key || null }; if (state.pack && state.open) doWant(); }
+  function doWant() {
+    const w = state.want; if (!w || !state.pack) return;
+    state.want = null;
+    const g = state.pack.genres.find(x => x.slug === w.slug);
+    if (!g) return;
+    if (state.genre !== g.slug) select(g.slug);
+    const row = state.mount && state.mount.list.querySelector(`[data-slug="${CSS.escape(g.slug)}"]`);
+    if (row) row.scrollIntoView({ block: "nearest" });
+    if (!w.key || !w.key.startsWith("a|")) return;
+    const a = g.albums.find(x => keyA(g, x) === w.key);
+    if (!a) return;
+    if (!PHONE) { state.tab = "albums"; const t = $("rymTab-albums"); if (t) t.click(); }
+    const host = PHONE ? $("page") : $("detail"), r = host && host.querySelector(`.rymAlbum[data-key="${CSS.escape(w.key)}"]`);
+    if (r) r.scrollIntoView({ block: "center" });
+    if (canPlay(a)) play(g, a);
   }
   function close() {
     state.open = false;
@@ -597,6 +653,7 @@
   window.RYMMode = {
     open, close, search, setTier, setSort, dig, escape,
     select: slug => (slug ? select(slug) : closeGenre()),
+    want,
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
     list: () => state.list || [],
     stop: () => stopPlayer(),

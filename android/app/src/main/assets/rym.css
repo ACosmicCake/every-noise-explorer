@@ -40,6 +40,10 @@ body[data-mode=rym][data-card] #rymCard.on { display: block; }
 .rymDesc { margin: 0 0 10px; color: var(--ink2); font-size: 13.5px; line-height: 1.45; }
 .rymLinks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; font-size: 13px; }
 .rymLinks .link { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+/* favorites: the star on a genre and on each album */
+.rymFav[aria-pressed=true] { color: var(--accent); } .rymFav[aria-pressed=true] .ic { fill: currentColor; }
+.pTop .rymFav[aria-pressed=true], #detail .face .rymFav[aria-pressed=true] { color: inherit; }
+.rymActions .rymFav { margin-left: auto; }
 .rymPlayer { position: sticky; top: 0; z-index: 3; margin: 0 -20px 10px; padding: 10px 20px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .rymPlayer[hidden] { display: none; }
 .rymPlayHead { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }

@@ -26,6 +26,29 @@ const plain = html => new DOMParser().parseFromString(String(html || ""), "text/
 const setIc = (b, n) => { const u = b && b.querySelector("use"); if (u) u.setAttribute("href", "#i-" + n); };
 const link = (url, text) => el("a", { href: url, textContent: text, onclick: e => { e.preventDefault(); openOut(url); } });
 
+// ---------- favorites: sounds and whole groups, as the website keeps them ("en-realm-favs", synced through the gist), and
+// shown in Library's Favorites with everything else (app.js)
+const favKey = it => "i|" + it.node.realm + "|" + it.play, nodeKey = n => "n|" + n.realm + "|" + n.id;
+const kept = () => store.get("en-realm-favs", []);
+const isKept = k => kept().some(f => f.k === k);
+function keep(k, make) {
+  const l = kept(), i = l.findIndex(f => f.k === k);
+  if (i >= 0) l.splice(i, 1); else l.unshift(make());
+  store.set("en-realm-favs", l);
+  if (window.GistSync) GistSync.changed();
+  toast(i >= 0 ? "Taken out of your favorites" : "Kept in your favorites");
+  dispatchEvent(new CustomEvent("en-favs", { detail: { from: "sounds" } }));
+}
+function starOf(k, label, make) {
+  const b = el("button", { className: "tog sStar" }, ic("star"));
+  const sync = () => { const on = isKept(k); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? label + ": in your favorites" : "Keep " + label + " in your favorites"); };
+  b.onclick = e => { e.stopPropagation(); keep(k, make); sync(); };
+  b._sync = sync; sync(); return b;
+}
+const restar = () => { for (const b of document.querySelectorAll(".sStar")) if (b._sync) b._sync(); };
+addEventListener("en-favs", e => { if (!(e.detail && e.detail.from === "sounds")) restar(); });
+addEventListener("en-synced", restar);
+
 // ---------- licenses (data/realms/licenses.js, from the website)
 const LIC = () => window.EN_LICENSES || { play: {}, names: {} };
 const licCode = s => String(s || "").split("@")[0], licVer = s => String(s || "").split("@")[1] || "";
@@ -86,12 +109,13 @@ function realmData(k) {
     return R[k] = { nodes, byId, kids, root: nodes[0] };
   }).finally(() => { delete wait[k]; }));
 }
-async function itemsOf(n) {
-  if (n.list) return n.list;
-  if (!n.items || n.chunk < 0) return n.list = [];
-  await script(`data/realms/${n.realm}/items/${n.chunk}.js`);
-  const rows = ((window.EN_REALM_ITEMS || {})[`${n.realm}/${n.chunk}`] || {})[n.id] || [];
-  return n.list = rows.map(([play, title, by, license, cr, kind, extra]) => ({ play, title, by, license, credit: cr, kind, x: extra || {}, node: n }));
+function itemsOf(n) { // one load at a time per group, so everyone asking gets the same sounds
+  if (n.list) return Promise.resolve(n.list);
+  if (!n.items || n.chunk < 0) return Promise.resolve(n.list = []);
+  return n.loading || (n.loading = script(`data/realms/${n.realm}/items/${n.chunk}.js`).then(() => {
+    const rows = ((window.EN_REALM_ITEMS || {})[`${n.realm}/${n.chunk}`] || {})[n.id] || [];
+    return n.list = rows.map(([play, title, by, license, cr, kind, extra]) => ({ play, title, by, license, credit: cr, kind, x: extra || {}, node: n }));
+  }).finally(() => { n.loading = null; }));
 }
 const kidsOf = n => (R[n.realm].kids.get(n.id) || []).filter(k => k.total);
 const isFlat = n => REALMS[n.realm].lists && n !== R[n.realm].root && kidsOf(n).length && kidsOf(n).every(k => k.items && !kidsOf(k).length);
@@ -130,7 +154,8 @@ function render(keepScroll) {
     parts.push(el("div", { className: "sHead" }, back, el("span", {},
       trail.length ? el("small", { textContent: trail.join(" › ") }) : null, el("b", { textContent: n.name }),
       n.alt && !/^(family|isolates)$/.test(n.alt) ? el("em", { textContent: n.alt }) : null,
-      el("small", { textContent: n.total ? `${num(n.total)} to hear` + (n.items && n.items !== n.total ? `, ${num(n.items)} here` : "") : "" }))));
+      el("small", { textContent: n.total ? `${num(n.total)} to hear` + (n.items && n.items !== n.total ? `, ${num(n.items)} here` : "") : "" })),
+      starOf(nodeKey(n), n.name, () => ({ k: nodeKey(n), r: n.realm, node: n.id, title: n.name }))));
   } else parts.push(el("p", { className: "quiet sIntro", textContent: r.what }));
   const kids = kidsOf(n), flat = isFlat(n);
   if (kids.length && !flat) {
@@ -187,7 +212,7 @@ function itemRow(it, l) {
   const meta = [it.x.q ? "Quality " + it.x.q : "", ...(lists ? [where(it), it.by] : [it.by, where(it)]), KINDS[it.kind] || "", licCode(it.license) === "embed" ? "" : licName(it.license), h.site].filter(Boolean).join(" · ");
   const main = el("button", { className: "main" }, el("i", { className: "pi" }, ic(ok ? "play" : "globe")), el("span", {}, el("b", { textContent: it.title }), el("small", { textContent: meta })));
   main.onclick = () => { if (cur === it && on) toggle(); else playItem(it, l); };
-  const li = el("li", { className: "it" }, main); li._it = it;
+  const li = el("li", { className: "it" }, main, starOf(favKey(it), "“" + it.title + "”", () => ({ k: favKey(it), r: it.node.realm, node: it.node.id, play: it.play, title: it.title, by: it.by }))); li._it = it;
   return li;
 }
 function paint() { // which row is playing, without building the list again
@@ -364,5 +389,21 @@ let qt = 0;
 $("sq").oninput = () => { clearTimeout(qt); qt = setTimeout(() => { q = $("sq").value; if (R[realm]) render(); else $("sqClear").hidden = !q; }, 180); };
 $("sqClear").onclick = () => { q = ""; render(); $("sq").focus(); };
 
-window.Sounds = { on: () => on, ev, quit, mini, bar, back, reveal, render, toggle, next };
+async function openFav(f) { // from Library's Favorites: the group, and the sound if it was one
+  if (!REALMS[f.r]) return;
+  realm = f.r; store.set("en-sRealm", realm); render();
+  const d = await realmData(f.r).catch(() => null); if (!d) return;
+  const n = d.byId.get(f.node); if (!n) return toast("That one isn't in Sounds any more.");
+  open(n);
+  if (!f.play) return;
+  const l = await itemsOf(n), it = l.find(x => x.play === f.play);
+  if (!it) return toast("That recording isn't in Sounds any more.");
+  if (canPlay(it)) playItem(it, l); else toast("This one opens where it came from: press it in the list.");
+  for (let n = 0; n < 30; n++) { // the list draws once its sounds are in: then mark the one playing and show it
+    const li = [...$("sBody").querySelectorAll("li.it")].find(x => x._it === it);
+    if (li) { paint(); li.scrollIntoView({ block: "center" }); return; }
+    await new Promise(r => setTimeout(r, 100));
+  }
+}
+window.Sounds = { on: () => on, ev, quit, mini, bar, back, reveal, render, toggle, next, openFav };
 })();

@@ -2,7 +2,7 @@
 /* Sync: favorites kept the same on the website and the phone app, through one private (secret) GitHub gist.
    Each device holds a GitHub token that may only touch gists (the "gist" scope). The token stays in this browser
    or app and is sent only to api.github.com. The gist holds one file, every-noise-favorites.json:
-     { v: 1, at: <ms>, genres: [slug], songs: [song], sounds: [realm favorite] }
+     { v: 1, at: <ms>, genres: [slug], songs: [song], sounds: [realm favorite], rym: [RYM genre or album] }
      song: { t: title, a: artist, g: genre slug, p: preview url, u: url, i: Spotify id, ...anything else the site keeps }
    A sync reads the gist, merges it with this device's favorites and writes both back. The merge is three-way, against
    what the last sync left (kept on this device): a favorite taken out on one device goes on the other too, and one
@@ -18,6 +18,7 @@ const LISTS = {
   genres: g => String(g),
   songs: s => s.i ? "s:" + s.i : "n:" + fold(s.a) + "|" + fold(s.t),
   sounds: f => String(f.k),
+  rym: f => String(f.k),
 };
 let page = null, busy = false, again = false, error = "", timer = 0;
 
@@ -65,7 +66,7 @@ async function findGist(token) { // the gist an earlier device made, else a new 
   const made = await gh("POST", "/gists", { description: "Every Noise favorites, kept in step by the website and the phone app", public: false, files: { [FILE]: { content: JSON.stringify(blank()) } } }, token);
   return made.id;
 }
-const blank = () => ({ v: 1, at: 0, genres: [], songs: [], sounds: [] });
+const blank = () => ({ v: 1, at: 0, genres: [], songs: [], sounds: [], rym: [] });
 async function readGist(id) {
   const g = await gh("GET", "/gists/" + id), f = g.files && g.files[FILE];
   if (!f) return blank();
@@ -86,7 +87,7 @@ async function sync() {
     try { remote = await readGist(id); } catch (e) { if (!e.gone) throw e; put(K.gist, null); put(K.base, null); id = await findGist(get(K.tok)); put(K.gist, id); remote = await readGist(id); }
     const local = page.read(), merged = merge(local, remote, get(K.base));
     if (!Object.keys(LISTS).every(n => same(merged[n], remote[n])))
-      await gh("PATCH", "/gists/" + id, { files: { [FILE]: { content: JSON.stringify({ v: 1, at: Date.now(), ...merged }, null, 1) } } });
+      await gh("PATCH", "/gists/" + id, { files: { [FILE]: { content: JSON.stringify({ ...remote, v: 1, at: Date.now(), ...merged }, null, 1) } } });
     if (!Object.keys(LISTS).every(n => same(merged[n], local[n]))) page.write(merged);
     put(K.base, keysOf(merged)); put(K.last, Date.now());
   } catch (e) {
@@ -125,7 +126,7 @@ function ago(t) {
   return s < 45 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(t).toLocaleDateString();
 }
 
-function setup(p) { // p: { read() -> { genres, songs, sounds }, write(doc), onchange(status) }
+function setup(p) { // p: { read() -> { genres, songs, sounds, rym }, write(doc), onchange(status) }
   page = p;
   if (linked()) setTimeout(sync, 800);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") sync(); });
