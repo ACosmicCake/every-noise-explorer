@@ -3,7 +3,5 @@ work/
 __pycache__/
 *.pyc
 data/raw/
-data/rym.js
-data/rym-flag.js
 android/app/src/main/assets/data/rym.js
 android/app/src/main/assets/data/rym-flag.js
