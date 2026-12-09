@@ -1,6 +1,7 @@
 "use strict";
 /* RYM mode: RateYourMusic's charts and genre pages as the Wayback Machine archived them. Never live RYM.
-   The data pack (data/rym.js) is made locally and kept out of the public repository; without it the mode is hidden.
+   The data pack (data/rym.js) is built by work/rym-pilot and published with RateYourMusic's permission; a copy without
+   it hides the mode.
    One file for both builds, laid out like the other modes of each:
    - website: the choices in the Filters panel on the left, the genres as a list in the middle, the genre's albums in
      the panel on the right (#detail), and the page's own search box searches the genres;
@@ -512,7 +513,8 @@
       el("button", { class: "btn solid big", type: "button", title: "A random genre from the list, playing its top album (N)", onclick: shuffle }, ic("dig"), "Play a random genre"),
       el("h3", {}, "Which genres"), tier,
       el("h3", {}, "Order"), order,
-      el("p", { class: "note" }, pk ? `${plural(pk.genres.length, "genre")}: ${fmt(withAlbums)} with an album, ${fmt(ten)} with 10 or more. The archive is a snapshot: capture dates are on every genre. Anything from elsewhere is labelled: Curated, Added, or Not from RYM.` : "Loading the archive…"));
+      el("p", { class: "note" }, pk ? `${plural(pk.genres.length, "genre")}: ${fmt(withAlbums)} with an album, ${fmt(ten)} with 10 or more. The archive is a snapshot: capture dates are on every genre. Anything from elsewhere is labelled: Curated, Added, or Not from RYM.` : "Loading the archive…"),
+      el("p", { class: "note" }, "Charts, genres, ratings and descriptions are RateYourMusic's (", el("a", { href: "https://rateyourmusic.com/", target: "_blank", rel: "noopener" }, "rateyourmusic.com"), "), shared here with its developers' permission, from pages the Internet Archive's Wayback Machine saved."));
   }
 
   // ---------- actions
@@ -565,7 +567,7 @@
       if (opts.genre) select(opts.genre);
     }, () => {
       m.list.replaceChildren(el("div", { class: "rymEmpty" }, el("h3", {}, "The RYM archive isn't installed"),
-        el("p", {}, "This copy has the RYM browser but not the archive, which is made locally and kept out of the public site. Put it at data/rym.js.")));
+        el("p", {}, "This copy has the RYM browser but not its archive, data/rym.js. Try reloading the page.")));
       if (m.count) m.count.textContent = "";
     });
   }

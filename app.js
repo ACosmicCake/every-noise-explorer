@@ -1721,11 +1721,11 @@ function isUnder() { return S.mode === "underground"; }
 function isExplore() { return S.mode === "explore"; }
 function isRym() { return S.mode === "rym"; }
 // ---------- RYM mode (rym.js, rym.css): RateYourMusic's charts and genre pages as the Wayback Machine archived them. Its
-// archive (data/rym.js) is made locally and never published, so the mode is offered only where data/rym-flag.js says the
-// archive is there, and its code loads only then. Laid out like the other modes: its choices in the Filters panel, the
+// archive (data/rym.js, published with RateYourMusic's permission) is large, so the mode is offered where data/rym-flag.js
+// says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261209f";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261209g";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2496,8 +2496,8 @@ function loadHash() {
   if (p.get("realm")) toRealm(p.get("realm"), p); else if (document.body.dataset.realm) toRealm("music");
 }
 addEventListener("hashchange", loadHash);
-// RYM mode's flag: only where the archive can be (never the public site on GitHub Pages, which would only get a 404)
-if (!/(^|\.)github\.io$/.test(location.hostname)) {
+// RYM mode's flag: a few bytes saying the archive is there (a copy without it hides the mode)
+{
   const f = el("script", { src: "data/rym-flag.js?v=" + Date.now() });
   f.onload = () => { if (!window.RYM_PACK) return; $("mRym").hidden = false; if (rymWant) { rymWant = false; setMode("rym"); } };
   f.onerror = () => f.remove();
