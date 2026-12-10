@@ -1,8 +1,8 @@
-// On a RateYourMusic genre page that Every Noise opened: waits until the genre itself is showing (after RYM's check, if
-// it asked for one), then sends the page's description, chart and release sections back. Other RYM tabs are left alone.
+// On a RateYourMusic genre page or genre chart that Every Noise opened: waits until it is showing (after RYM's check, if
+// it asked for one), then sends back its description, history, hierarchy, albums and chart. Other RYM tabs are left alone.
 (() => {
   const isCheck = () => /just a moment|attention required|verify you are human/i.test(document.title) || !!document.querySelector("#challenge-form, #challenge-running, .cf-turnstile");
-  const isGenre = () => !isCheck() && document.readyState === "complete" && (/music genre/i.test(document.title) || !!document.querySelector(".page_genre_description, #page_genre_section_charts, li[id^='component_discography_item_'], #page_genre"));
+  const isGenre = () => !isCheck() && document.readyState === "complete" && (/music genre|albums of all time/i.test(document.title) || !!document.querySelector(".page_genre_description, #page_genre_section_charts, #page_charts_section_charts, li[id^='component_discography_item_'], #page_genre"));
   let note = null;
   function say(text) {
     if (!document.body) return;
@@ -29,7 +29,8 @@
       }
       sent = true; clearInterval(timer);
       const q = s => Array.prototype.map.call(document.querySelectorAll(s), e => e.outerHTML).join("");
-      const html = "<title>" + document.title.replace(/</g, "") + "</title>" + q(".page_genre_description") + q("#page_genre_section_charts") + q("li[id^='component_discography_item_']");
+      const body = document.createElement("div"); body.id = "en-body"; body.textContent = isGenre() ? "" : (document.body ? document.body.innerText : "").slice(0, 600); // what an error page says
+      const html = "<title>" + document.title.replace(/</g, "") + "</title>" + q(".page_genre_description") + q("#page_genre_section_charts") + q("#page_genre_section_hierarchy") + q("li[id^='component_discography_item_']") + q("#page_charts_section_charts") + body.outerHTML;
       say("Sent to Every Noise.");
       chrome.runtime.sendMessage({ type: "page", url: location.href, html });
     };
