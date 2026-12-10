@@ -104,7 +104,36 @@ let cur = "", after = "", device = "", st = { paused: true, pos: 0, dur: 0, at: 
 const on = () => !!token && token.premium !== false && play && /user-modify-playback-state/.test(token.scope || "");
 const now = () => st.paused ? st.pos : Math.min(st.dur || Infinity, st.pos + Date.now() - st.at);
 const onDev = () => device ? "?device_id=" + encodeURIComponent(device) : ""; // pause this phone's Spotify, not whatever is active
+// This phone's Spotify, as Spotify Connect sees it. When it isn't there (the Spotify app isn't running), the app is
+// opened by itself and this waits up to 20 seconds for it to show up, so playing needs nothing from the person.
+let waking = null;
 async function findDevice() {
+  try { return await lookDevice(); }
+  catch (e) {
+    if (e.kind !== "nodevice" || !window.Android) throw e;
+    if (!waking) waking = (async () => {
+      openOut("spotify:");
+      for (let t = 0; t < 20; t++) {
+        await new Promise(r => setTimeout(r, 1000));
+        try { return await lookDevice(); } catch (x) { if (x.kind !== "nodevice") throw x; }
+      }
+      throw new SpErr("Spotify didn't show up after opening it. Press play there once, then try again.", "nodevice");
+    })().finally(() => { waking = null; });
+    return waking;
+  }
+}
+// The phone's Spotify is listed but asleep and won't take the play: open the app and try again for up to 15 seconds
+async function wakeThenPlay(go) {
+  device = ""; await findDevice();
+  try { return await go(); } catch (e) { if (e.kind !== 404 && e.kind !== 502 || !window.Android) throw e; }
+  openOut("spotify:");
+  for (let t = 0; t < 15; t++) {
+    await new Promise(r => setTimeout(r, 1000));
+    try { device = ""; await lookDevice(); return await go(); } catch (e) { if (e.kind !== 404 && e.kind !== 502 && e.kind !== "nodevice") throw e; }
+  }
+  throw new SpErr("Spotify didn't start playing after opening it. Press play there once, then try again.", "nodevice");
+}
+async function lookDevice() {
   const d = await api("GET", "/me/player/devices"), list = (d && d.devices) || [];
   // only ever this phone: never a laptop or speaker, and never another phone on the account
   const N = window.Android, low = t => (t || "").toLowerCase().trim();
@@ -128,7 +157,7 @@ async function start(id, next) { // plays id, then next (if given) by itself
   try { await go(); }
   catch (e) {
     if (e.kind !== 404 && e.kind !== 502) throw e;
-    device = ""; await findDevice(); if (cur !== id) return; await go(); // the phone's Spotify had gone to sleep: wake it by name
+    if (cur !== id) return; await wakeThenPlay(go); // the phone's Spotify had gone to sleep: wake it by name, else open it
   }
   if (cur !== id) { if (!cur) api("PUT", "/me/player/pause" + onDev()).catch(() => {}); return; } // stopped while it was starting: the late start is undone
   if (st.paused) api("PUT", "/me/player/pause" + onDev()).catch(() => {}); // paused while it was starting
@@ -210,7 +239,7 @@ async function playAlbum(id) {
   player.stop(); await new Promise(r => setTimeout(r, 300)); // its pause goes first
   const go = async () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device || await findDevice() }), { context_uri: "spotify:album:" + id, offset: { position: 0 }, position_ms: 0 });
   try { await go(); }
-  catch (e) { if (e.kind !== 404 && e.kind !== 502) throw e; device = ""; await findDevice(); await go(); } // the phone's Spotify had gone to sleep
+  catch (e) { if (e.kind !== 404 && e.kind !== 502) throw e; await wakeThenPlay(go); } // the phone's Spotify had gone to sleep
 }
 
 Object.assign(S, { link, unlink, status, setPlay, save, isSaved, byArtist, okId, player, redirect: REDIRECT, playAlbum, openApp: id => openOut(okId(id) ? "https://open.spotify.com/track/" + id : "spotify:"), searchAlbum });
