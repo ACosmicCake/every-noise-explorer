@@ -141,6 +141,21 @@ def main():
         if changed:
             g["fetched"], g["fetched_url"] = at, r.get("url") or g.get("rym")
             print("filled:", g["name"])
+    # Before helper 1.8, a genre RYM didn't know by its address got RYM's overall chart saved as its own: the same albums
+    # under many genres. Those charts are left out (the run reads them again).
+    def sig(r):
+        c = r.get("chart") or {}
+        al = c.get("albums") or []
+        return "|".join(str(x.get("rym") or x.get("album")) for x in al[:5]) if len(al) >= 10 else ""
+    seen = {}
+    for r in live:
+        k = sig(r)
+        if k:
+            seen[k] = seen.get(k, 0) + 1
+    for r in live:
+        if seen.get(sig(r), 0) >= 3:
+            print("overall chart left out:", r["slug"])
+            r.pop("chart", None)
     lives = 0
     for r in live:
         g = by.get(r["slug"])
