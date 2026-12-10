@@ -1455,11 +1455,13 @@ function renderDetail(g) {
 // ---------- facts from other datasets (data/extra.js)
 const extra = g => (window.EN_EXTRA || {})[g.slug] || {};
 const names = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+const genreLinks = window.GenreLinks ? GenreLinks.make(() => G, o => o.genre) : t => [t];
+const linked = (t, g) => genreLinks(t, o => { select(o, true); centre(o); }, g); // genres named in the text go to them
 function about(g) {
   const x = extra(g), born = [x.y ? "in " + x.y : "", x.o ? "in " + names(x.o) : ""].filter(Boolean).join(", "), out = [];
-  if (x.d) out.push(el("p", { textContent: x.d[0].toUpperCase() + x.d.slice(1) + (/[.!?]$/.test(x.d) ? "" : ".") }));
+  if (x.d) out.push(el("p", {}, ...linked(x.d[0].toUpperCase() + x.d.slice(1) + (/[.!?]$/.test(x.d) ? "" : "."), g)));
   if (born) out.push(el("p", { className: "wdBegan", textContent: `Began ${born}.` }));
-  if (x.p) out.push(el("p", { textContent: `A kind of ${names(x.p)}.` }));
+  if (x.p) out.push(el("p", {}, ...linked(`A kind of ${names(x.p)}.`, g)));
   if (out.length && x.n) out.push(el("p", { className: "quiet", textContent: `Listed as “${x.n}”.` }));
   return out.length ? [el("h3", { textContent: "About it" }), el("div", { className: "about" }, ...out)] : [];
 }
@@ -1807,7 +1809,7 @@ function isRym() { return S.mode === "rym"; }
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261209k";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261210a";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
