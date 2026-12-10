@@ -1290,9 +1290,21 @@
   }
   // a favorite opened from the Favorites page: its genre, and the album if it was one (shown, and played if it plays here)
   function want(slug, key) { state.want = { slug, key: key || null }; if (state.pack && state.open) doWant(); }
+  // the phone's Shuffle from "All RYM genres": a random genre of the whole archive (not just the filtered list), its top
+  // album playing on its page, once RYM mode is open
+  function shuffleAll() { state.want = { shuffle: true }; if (state.pack && state.open) doWant(); }
   function doWant() {
     const w = state.want; if (!w || !state.pack) return;
     state.want = null;
+    if (w.shuffle) {
+      const pool = state.pack.genres.filter(g => g._play > 0 && g.slug !== state.genre);
+      const g = pool[Math.floor(Math.random() * pool.length)];
+      if (!g) return;
+      playGenre(g);
+      const r = state.mount && state.mount.list.querySelector(`[data-slug="${CSS.escape(g.slug)}"]`);
+      if (r) r.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const g = state.pack.genres.find(x => x.slug === w.slug);
     if (!g) return;
     if (state.genre !== g.slug) select(g.slug);
@@ -1322,7 +1334,7 @@
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
     list: () => state.list || [],
     stop: () => stopPlayer(),
-    toggle, next: () => step(1), prev: () => step(-1), shuffle, now: () => state.now,
+    toggle, next: () => step(1), prev: () => step(-1), shuffle, shuffleAll, now: () => state.now,
     genre: () => state.genre,
     available: () => !!window.RYM_PACK,
     loaded: () => !!state.pack,
