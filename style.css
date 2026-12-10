@@ -538,3 +538,6 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
 .sync ol { padding-left: 20px; margin: 8px 0; font-size: 14px; } .sync li { margin: 4px 0; }
 .sync .row { display: flex; gap: 8px; margin: 10px 0 4px; }
 .sync input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 22px; background: var(--base); color: inherit; font: inherit; }
+/* a genre named in a genre's About text (genre-links.js): click to go to it */
+button.gLink { display: inline; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 1.5px; text-underline-offset: 2px; }
+button.gLink:hover { color: var(--accent); }

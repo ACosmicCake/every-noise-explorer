@@ -1127,15 +1127,17 @@ function fillFree(g, box) {
   }, () => { if (box.isConnected) box.replaceChildren(el("p", { className: "quiet", textContent: "Couldn't reach the Internet Archive." })); });
 }
 const meter = (name, v, note) => { const i = el("i"); i.style.width = (v ?? 0) + "%"; return el("div", { className: "meter" }, el("span", {}, name, note ? el("small", { textContent: note }) : null), el("u", {}, i), el("b", { textContent: v == null ? "–" : Math.round(v) })); };
+const genreLinks = window.GenreLinks ? GenreLinks.make(() => G, o => o.genre) : t => [t];
+const linked = (t, g) => genreLinks(t, o => goTo(o), g); // genres named in the About text open their page
 function storyTab(g, body) {
   if (isWeird() && g.score != null) body.append(el("h3", { textContent: "Why it doesn't fit" }), el("ul", { className: "why" }, ...reasons(g).map(t => el("li", { textContent: t }))), ...MEASURES.map(m => meter(m.name, g[m.k])));
   if (isUnder() && UC) body.append(el("h3", { textContent: match[g.i] ? "Why it's here" : "Why it's not in the list" }), el("ul", { className: "why" }, ...underReasons(g).map(t => el("li", { textContent: t }))), ...UM.map(m => meter(m.name, g[m.k])));
   if (isWorld() && worldDone) body.append(el("h3", { textContent: match[g.i] ? "Why it's here" : "Why it's not in the list" }), el("ul", { className: "why" }, ...worldReasons(g).map(t => el("li", { textContent: t }))));
   const x = extra(g), born = [x.y ? "in " + x.y : "", x.o ? "in " + names(x.o) : ""].filter(Boolean).join(", "), about = [];
-  if (x.d) about.push(el("p", { textContent: x.d[0].toUpperCase() + x.d.slice(1) + (/[.!?]$/.test(x.d) ? "" : ".") }));
+  if (x.d) about.push(el("p", {}, ...linked(x.d[0].toUpperCase() + x.d.slice(1) + (/[.!?]$/.test(x.d) ? "" : "."), g)));
   const h = hisOf(g);
   if (h.c) about.push(el("p", { textContent: "Began: " + h.c + "." })); else if (born) about.push(el("p", { textContent: `Began ${born}.` }));
-  if (x.p) about.push(el("p", { textContent: `A kind of ${names(x.p)}.` }));
+  if (x.p) about.push(el("p", {}, ...linked(`A kind of ${names(x.p)}.`, g)));
   if (about.length) body.append(el("h3", { textContent: "About it" }), el("div", { className: "about" }, ...about));
   const tree = el("div"); body.append(tree);
   if (!HIS) { loadHistory().then(() => { if (pageStack[pageStack.length - 1] === g && pageTab === "story") renderPage(); }, () => {}); }

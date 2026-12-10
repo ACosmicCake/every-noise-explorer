@@ -719,7 +719,7 @@
       const head = el("div", { class: "pHead rymPHead" }, el("div", { class: "pTop" }, close, starBtn(keyG(g), g.name, "iconBtn rymFav", () => favG(g))), el("h1", {}, g.name), el("p", {}, sub));
       if (en) { head.style.setProperty("--gc", en.color); head.style.setProperty("--gOn", onColor(en.color)); }
       const body = el("div", { class: "pBody rymPBody" });
-      if (g.desc) body.append(el("p", { class: "rymDesc" }, g.desc));
+      if (g.desc) body.append(el("p", { class: "rymDesc" }, ...descLinks(g)));
       if (descFetch) body.append(descFetch);
       body.append(links);
       const player = el("div", { class: "rymPlayer", hidden: true });
@@ -737,7 +737,7 @@
     m.face = { g, go, what, who, song };
     const panes = { albums: el("div", { class: "pane", id: "rymPane-albums", role: "tabpanel" }, ...(g.albums.length ? [list, foot] : [empty])),
       about: el("div", { class: "pane", id: "rymPane-about", role: "tabpanel" },
-        g.desc ? el("p", { class: "rymDesc" }, g.desc) : descFetch, links,
+        g.desc ? el("p", { class: "rymDesc" }, ...descLinks(g)) : descFetch, links,
         el("h3", {}, "Where this comes from"),
         el("p", { class: "rymDesc" }, g.tier === "chart" ? "RYM's chart of the genre's top albums, as the Wayback Machine saved it" + (g.capture ? " on " + fmtDate(g.capture) : "") + "."
           : g.tier === "page" ? "The albums shown on the genre's own RYM page, as the Wayback Machine saved it" + (g.capture ? " on " + fmtDate(g.capture) : "") + "."
@@ -787,6 +787,12 @@
     if (!quiet) tell(null);
   }
   function tell(g) { dispatchEvent(new CustomEvent("rym-select", { detail: g ? { slug: g.slug, name: g.name, color: (enGenre(g) || {}).color || "" } : { slug: null } })); }
+  let genreLinks = null; // RYM genres named in a genre's About text open that genre
+  function descLinks(g) {
+    if (!window.GenreLinks) return [g.desc];
+    if (!genreLinks) genreLinks = window.GenreLinks.make(() => state.pack ? state.pack.genres : [], x => x.name);
+    return genreLinks(g.desc, x => select(x.slug), g);
+  }
   function select(slug) {
     if (!state.pack) return;
     const g = state.pack.genres.find(x => x.slug === slug);
