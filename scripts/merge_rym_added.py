@@ -87,6 +87,15 @@ def merge_live(g, r):
             if rows:
                 g["albums"] = rows; g.pop("note", None); g["reason"] = "fetched"; changed = True
                 g["fetched"], g["fetched_url"] = p["at"], p.get("url") or g.get("rym")
+        elif p.get("albums") and not c.get("albums"):  # no chart on RYM: the genre page's releases are added
+            def key(a):
+                return re.sub(r"^https?://(www\.)?", "", str(a.get("rym") or "")).rstrip("/").lower()
+            have = {key(a) for a in g.get("albums") or [] if key(a)}
+            names = {(str(a.get("artist") or "").lower(), str(a.get("album") or "").lower()) for a in g.get("albums") or []}
+            for a in p["albums"]:
+                x = clean_album(a, p["at"])
+                if x and not (key(x) and key(x) in have) and (str(x.get("artist") or "").lower(), str(x.get("album") or "").lower()) not in names:
+                    g["albums"].append(x); have.add(key(x)); changed = True
         if changed:
             g["page_at"] = p["at"]
     if c.get("albums"):
