@@ -265,14 +265,78 @@
   const fromHelper = e => { try { return JSON.parse(e.detail) || {}; } catch { return {}; } };
   const askedTell = (msg, ...more) => { if (asked && asked.box.isConnected) asked.box.replaceChildren(el("p", { class: "rymFetchSay" }, msg), ...more); };
   const again = () => asked ? el("button", { class: "btn small", type: "button", onclick: (a => () => fetchGenre(a.g, a.box))(asked) }, "Try again") : null;
-  addEventListener("en-rym-ext:ready", e => { helper = fromHelper(e).version || "1"; });
-  addEventListener("en-rym-ext:opened", e => { const d = fromHelper(e); if (d.error) { askedTell(d.error, again()); asked = null; } });
-  addEventListener("en-rym-ext:closed", () => { askedTell("The RYM tab was closed before the genre showed. Nothing was changed.", again()); asked = null; });
+  let helperRuns = false; // helper 1.2 and on: "Fill all empty genres"
+  addEventListener("en-rym-ext:ready", e => { const d = fromHelper(e); const had = helper; helper = d.version || "1"; helperRuns = !!d.run; if (!had && state.mount) renderPanel(); });
+  addEventListener("en-rym-ext:opened", e => { const d = fromHelper(e); if (run && run.cur === d.slug) { if (d.error) runStop(d.error); return; } if (d.error) { askedTell(d.error, again()); asked = null; } });
+  addEventListener("en-rym-ext:closed", e => { const d = fromHelper(e); if (run && (d.run || run.cur === d.slug)) return runStop("The RYM tab was closed, so the run stopped. Start it again to go on from here."); askedTell("The RYM tab was closed before the genre showed. Nothing was changed.", again()); asked = null; });
+  addEventListener("en-rym-ext:check", e => { const d = fromHelper(e); if (run && run.cur === d.slug) { run.say = "RYM's check is up in the RYM tab. Pass it there and the run goes on."; renderPanel(); } });
   addEventListener("en-rym-ext:page", e => {
     const d = fromHelper(e), why = takeSent(d);
+    if (run && run.cur === d.slug) return runNext(d.slug, why);
     if (why) askedTell(why, again());
     asked = null;
   });
+
+  // ---------- Fill all empty genres: the helper's one RYM tab goes from genre to genre, one every RUN_GAP, as long as
+  // this tab is open. A genre RYM has nothing for is remembered ("en-rym-tried"), so a later run skips it; a run that is
+  // stopped starts again where it was.
+  const TRIED = "en-rym-tried", RUN_GAP = 20000, RUN_WAIT = 15 * 60000;
+  let run = null; // { list, i, filled, nothing, cur, say, timer, wait }
+  const triedLoad = () => { try { return JSON.parse(localStorage.getItem(TRIED)) || {}; } catch { return {}; } };
+  const toFill = () => { const t = triedLoad(); return state.pack ? state.pack.genres.filter(g => needsFetch(g) && !t[g.slug]) : []; };
+  function runStart() {
+    if (run || !helperRuns) return;
+    const list = toFill();
+    if (!list.length) return;
+    run = { list, i: 0, filled: 0, nothing: 0, cur: null, say: "", timer: 0, wait: 0 };
+    runGo();
+  }
+  function runGo() {
+    if (!run) return;
+    if (run.i >= run.list.length) return runStop("Done: every empty genre has been tried.");
+    const g = run.list[run.i];
+    run.cur = g.slug; run.say = "Opening " + g.name + " on RYM…";
+    clearTimeout(run.wait); run.wait = setTimeout(() => runStop("RYM's page for " + g.name + " didn't come back in 15 minutes, so the run stopped."), RUN_WAIT);
+    renderPanel();
+    dispatchEvent(new CustomEvent("en-rym-ext:fetch", { detail: JSON.stringify({ slug: g.slug, run: true }) }));
+  }
+  function runNext(slug, why) {
+    clearTimeout(run.wait);
+    const g = run.list[run.i];
+    if (!why) run.filled++;
+    else if (/nothing new|didn't look like/.test(why)) { run.nothing++; const t = triedLoad(); t[slug] = new Date().toISOString().slice(0, 10); try { localStorage.setItem(TRIED, JSON.stringify(t)); } catch {} }
+    else return runStop(g.name + ": " + why);
+    run.i++; run.cur = null;
+    run.say = (why ? g.name + ": nothing on RYM yet." : g.name + " filled in.") + " Next in " + RUN_GAP / 1000 + " seconds.";
+    renderPanel();
+    run.timer = setTimeout(runGo, RUN_GAP);
+  }
+  function runStop(msg) {
+    if (!run) return;
+    clearTimeout(run.timer); clearTimeout(run.wait);
+    const r = run; run = null;
+    dispatchEvent(new Event("en-rym-ext:stop"));
+    state.runSaid = (msg || "Stopped.") + " " + plural(r.filled, "genre") + " filled, " + fmt(r.nothing) + " with nothing on RYM yet.";
+    renderPanel();
+  }
+  function runView() { // the Filters panel's part for it
+    if (!state.pack || !helper) return null;
+    if (!helperRuns) return el("p", { class: "note" }, "To fill all empty genres in one go, update the RYM helper: reload it in chrome://extensions after getting its new version.");
+    const left = toFill().length, box = el("div", { class: "rymRun" });
+    if (run) {
+      const n = run.list.length;
+      box.append(el("p", { class: "rymRunHead" }, `Filling empty genres: ${fmt(run.i + 1 > n ? n : run.i + 1)} of ${fmt(n)}`),
+        el("progress", { max: n, value: run.i }), el("p", { class: "note" }, run.say),
+        el("p", { class: "note" }, `${plural(run.filled, "genre")} filled so far. Keep this tab open; the RYM tab works in the background and comes forward if RYM's check needs you.`),
+        el("button", { class: "btn small", type: "button", onclick: () => runStop("Stopped.") }, "Stop"));
+    } else {
+      if (state.runSaid) box.append(el("p", { class: "note" }, state.runSaid));
+      if (left) box.append(el("button", { class: "btn small solid primary", type: "button", onclick: runStart, title: "One genre every 20 seconds, in one RYM tab" }, "Fill all " + fmt(left) + " empty genres"),
+        el("p", { class: "note" }, `Goes through them one at a time in one RYM tab, one every ${RUN_GAP / 1000} seconds (about ${Math.ceil(left * (RUN_GAP + 6000) / 3600000)} hours for all). Pass RYM's check when it asks. Stop any time; it goes on from there next time.`));
+      else box.append(el("p", { class: "note" }, "Every empty genre has been tried."));
+    }
+    return box;
+  }
   dispatchEvent(new Event("en-rym-ext:ping"));
   function helperSetup(g, box, tell) { // how to install the helper, and the bookmark for now
     const steps = el("ol", { class: "rymSteps" },
@@ -902,6 +966,7 @@
       el("p", { class: "note" }, pk ? `${plural(pk.genres.length, "genre")}: ${fmt(withAlbums)} with an album, ${fmt(ten)} with 10 or more. The archive is a snapshot: capture dates are on every genre. Anything from elsewhere is labelled: Curated, Added, or Not from RYM.` : "Loading the archive…"),
       pk && pk.genres.some(g => g._fetched) ? el("p", { class: "note" }, plural(pk.genres.filter(g => g._fetched).length, "genre") + " filled in with Fetch from RYM, kept in this browser. ",
         el("button", { class: "link", type: "button", onclick: addedExport, title: "A file for scripts/merge_rym_added.py, which adds them to data/rym.js" }, "Download them")) : null,
+      runView(),
       helper ? el("p", { class: "note" }, "The RYM helper extension is installed: Fetch from RYM opens the genre's page, waits while you pass RYM's check, and brings it back by itself.")
         : el("p", { class: "note" }, "Fetch from RYM is automatic with the RYM helper extension (extension\\rym-helper: Load unpacked in chrome://extensions). Without it, this bookmark sends a RYM genre page back here: drag it to your bookmarks bar. ", bookmarkLink()),
       el("p", { class: "note" }, "Charts, genres, ratings and descriptions are RateYourMusic's (", el("a", { href: "https://rateyourmusic.com/", target: "_blank", rel: "noopener" }, "rateyourmusic.com"), "), shared here with its developers' permission, from pages the Internet Archive's Wayback Machine saved."));
