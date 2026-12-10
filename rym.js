@@ -183,11 +183,6 @@
     }
     if (p) {
       if (!albums.length && p.albums && p.albums.length) { albums = p.albums.map(a => ({ ...a, source: "fetched", fetched: p.at })); g._fetched = p.at; g._fetchUrl = p.url || ""; }
-      else if (p.albums && p.albums.length && !(c && c.albums && c.albums.length)) { // no chart on RYM: its genre page's releases are added
-        const have = new Set(albums.map(relKey).filter(Boolean)), names = new Set(albums.map(nameKey));
-        const more = p.albums.filter(a => !(relKey(a) && have.has(relKey(a))) && !names.has(nameKey(a))).map(a => ({ ...a, source: "fetched", fetched: p.at }));
-        if (more.length) { albums = albums.concat(more); g._fetched = p.at; g._fetchUrl = p.url || ""; }
-      }
       if (!desc && p.desc) { desc = p.desc; g._fetched = g._fetched || p.at; }
     }
     g._about = p && p.about || o.about; g._parents = p ? p.parents : o.parents; g._children = p ? p.children : o.children; g._pageAt = p ? p.at : "";
@@ -426,16 +421,15 @@
     for (; run.i < run.list.length; run.i++) {
       const r = live.get(run.list[run.i].slug);
       if (!fresh(r, "chart")) { run.step = "chart"; return; }
-      if ((!run.chartsOnly || noChart(r)) && !fresh(r, "page")) { run.step = "page"; return; } // no chart: its genre page's releases instead
+      if (!run.chartsOnly && !fresh(r, "page")) { run.step = "page"; return; }
     }
   };
   let run = null; // { list, i, step: "chart" | "page", pages, charts, albums, fails, cur, say, timer, slow, since }
   // Read in the last 30 days. Records from before helper 1.4 could hold RYM's check read as "no page" or "no chart", and
   // empty charts from before 1.5 were read at a wrong address (a dash where RYM wants %2d), so those are read again.
   const fresh = (r, k) => r && r[k] && Date.now() - Date.parse(r[k].at) < FRESH && (r[k].v >= (k === "chart" ? 3 : 2) || (k === "page" ? !r[k].missing : (r[k].albums || []).length > 0));
-  const noChart = r => !!(r && r.chart && !(r.chart.albums || []).length); // read, and RYM has no chart for it
   const saysMissing = html => /not found|\b404\b|doesn.t exist|does not exist|no such/i.test(String(html || "").replace(/<[^>]+>/g, " "));
-  const toRun = () => !state.pack ? [] : state.pack.genres.filter(g => { const r = live.get(g.slug); return !(((chartsOnly() && !noChart(r)) || fresh(r, "page")) && fresh(r, "chart")); })
+  const toRun = () => !state.pack ? [] : state.pack.genres.filter(g => { const r = live.get(g.slug); return !((chartsOnly() || fresh(r, "page")) && fresh(r, "chart")); })
     .sort((a, b) => a.albums.length - b.albums.length || a.name.localeCompare(b.name));
   const chartUrl = g => "https://rateyourmusic.com/charts/top/album/all-time/g:" + encodeURIComponent(g.slug).replace(/-/g, "%2d") + "/"; // RYM writes a dash in a chart's genre as %2d
   function runStart() {
@@ -575,7 +569,7 @@
       else if (was) box.append(el("p", { class: "note" }, `A run is saved from ${was.at.slice(0, 10)}: ${plural(was.pages, "genre page")} and ${plural(was.charts, "chart")} read so far.`));
       const hours = Math.ceil(left * (chartsOnly() ? 1 : 2) * (gap + 5000 + BREAK_MIN * 60000 / BREAK_EVERY) / 3600000);
       if (left) box.append(el("button", { class: "btn small solid primary", type: "button", onclick: runStart, title: (chartsOnly() ? "Its chart" : "Its chart and its genre page") + ", one page every " + gap / 1000 + " seconds, in one RYM tab" }, (was ? "Resume: " : "Update ") + plural(left, "genre") + " from RYM"),
-        el("label", { class: "note" }, el("input", { type: "checkbox", checked: chartsOnly(), onchange: e => { try { localStorage.setItem(ONLY_KEY, e.target.checked ? "1" : "0"); } catch {} renderPanel(); } }), " Charts only (a genre page only when the genre has no chart, for its releases)"),
+        el("label", { class: "note" }, el("input", { type: "checkbox", checked: chartsOnly(), onchange: e => { try { localStorage.setItem(ONLY_KEY, e.target.checked ? "1" : "0"); } catch {} renderPanel(); } }), " Charts only (no genre pages: no history or hierarchy)"),
         el("label", { class: "note" }, "One page every ", el("select", { onchange: e => { try { localStorage.setItem(PACE_KEY, e.target.value); } catch {} renderPanel(); } },
           ...PACES.map(v => el("option", { value: v, selected: v * 1000 === gap }, v < 60 ? v + " seconds" : v / 60 + (v === 60 ? " minute" : " minutes"))))),
         el("p", { class: "note" }, `Fewest albums first. For each genre it reads its chart (the top 40, added to the album list)${chartsOnly() ? "" : ", then its genre page (description, history, hierarchy)"}, with a ${BREAK_MIN}-minute break every ${BREAK_EVERY} pages: about ${plural(hours, "hour")} for all. If a page shows no genre, that's RYM's check: the RYM tab comes forward and the run waits for you. If RYM stops answering it waits, up to an hour. Stop any time; progress is saved and Resume goes on from there.`));
