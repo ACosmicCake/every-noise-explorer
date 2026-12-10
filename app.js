@@ -1244,10 +1244,10 @@ function fromSync(o) {
 }
 let syncSetup = false;
 GistSync.setup({
-  read: () => ({ genres: favG.slice(), songs: favS.map(toSync), sounds: favLoad("en-realm-favs"), rym: favLoad("en-rym-favs") }),
+  read: () => ({ genres: favG.slice(), songs: favS.map(toSync), sounds: favLoad("en-realm-favs"), rym: favLoad("en-rym-favs"), rymAdded: favLoad("en-rym-added") }),
   write(d) {
     favG = d.genres.slice(); favS = d.songs.map(fromSync); favKeep();
-    try { localStorage.setItem("en-realm-favs", JSON.stringify(d.sounds)); localStorage.setItem("en-rym-favs", JSON.stringify(d.rym || [])); } catch {}
+    try { localStorage.setItem("en-realm-favs", JSON.stringify(d.sounds)); localStorage.setItem("en-rym-favs", JSON.stringify(d.rym || [])); localStorage.setItem("en-rym-added", JSON.stringify(d.rymAdded || [])); } catch {}
     dispatchEvent(new Event("en-synced")); // realms.js and rym.js read their favorites again
     if ($("favDialog").open) renderFavList();
   },
@@ -1809,7 +1809,7 @@ function isRym() { return S.mode === "rym"; }
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261210a";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261210e";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -1836,6 +1836,14 @@ function leaveRym() {
   $("rymPanel").hidden = true; $("mRym").setAttribute("aria-pressed", false);
   rymQ = $("q").value; $("q").value = S.q; $("q").placeholder = Q_PLACE; rymTint = null;
 }
+function rymSongBtns() { // an album with song marks: a song back and on, beside the play button
+  const pr = isRym() && window.RYMMode && RYMMode.progress && RYMMode.progress(), on = !!(pr && pr.songs.length > 1), s = pr && pr.song;
+  $("sPrev").hidden = $("sNext").hidden = !on;
+  if (on) { $("sNext").disabled = !!s && s.n >= s.of; }
+}
+setInterval(() => { if (isRym()) rymSongBtns(); else if (!$("sPrev").hidden) $("sPrev").hidden = $("sNext").hidden = true; }, 1000);
+$("sPrev").onclick = () => window.RYMMode && RYMMode.skipSong(-1);
+$("sNext").onclick = () => window.RYMMode && RYMMode.skipSong(1);
 function rymDock() { // RYM mode: the bar shows the album playing, and its buttons step through the genre's albums
   const n = window.RYMMode && RYMMode.now();
   setIc("dPlayIc", n && n.playing ? "pause" : "play"); $("dPlay").setAttribute("aria-label", n && n.playing ? "Pause" : "Play");
@@ -1844,6 +1852,7 @@ function rymDock() { // RYM mode: the bar shows the album playing, and its butto
   drawWave();
   $("dName").disabled = !n; $("dName").setAttribute("aria-label", n ? "Show " + n.genre : "Nothing playing");
   $("prev").disabled = !(n && n.prev); $("skip").disabled = !(n && n.next);
+  rymSongBtns();
   for (const [id, t] of [["prev", "Previous album in this genre"], ["skip", "Next album in this genre"], ["random", "Shuffle: a random genre from the list"]]) { $(id).setAttribute("aria-label", t); $(id).title = t + " (" + { prev: "P", skip: "J", random: "N" }[id] + ")"; }
   petals($("dPetal"), [70, 45, 85, 55, 65], n && n.color ? css3(readable(n.color)) : "var(--rest)");
 }
@@ -2280,7 +2289,7 @@ document.addEventListener("keydown", e => {
     if (field || e.repeat) return;
     if (e.key === "/") { e.preventDefault(); $("q").focus(); return; }
     if (e.key === " " && window.RYMMode) { e.preventDefault(); RYMMode.toggle(); return; }
-    ({ n: () => window.RYMMode && RYMMode.shuffle(), j: () => window.RYMMode && RYMMode.next(), p: () => window.RYMMode && RYMMode.prev(), f: () => setFilters(!filtersOpen()), w: () => toMode("weird"), u: () => toMode("underground"), g: () => toMode("world"), y: () => toMode("explore") }[e.key.toLowerCase()] || (() => {}))();
+    ({ n: () => window.RYMMode && RYMMode.shuffle(), j: () => window.RYMMode && RYMMode.next(), p: () => window.RYMMode && RYMMode.prev(), ",": () => !$("sPrev").hidden && $("sPrev").click(), ".": () => !$("sNext").hidden && !$("sNext").disabled && $("sNext").click(), f: () => setFilters(!filtersOpen()), w: () => toMode("weird"), u: () => toMode("underground"), g: () => toMode("world"), y: () => toMode("explore") }[e.key.toLowerCase()] || (() => {}))();
     return;
   }
   const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";

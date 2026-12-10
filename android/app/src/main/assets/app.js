@@ -1285,12 +1285,12 @@ $("importBtn").onclick = importSheet;
 // the realms' saved sounds are kept aside, so they stay in the gist for the website.
 const SONG = ["t", "a", "p", "u", "i", "g"], playableHere = s => (s.p || s.u || s.i) && s.t && bySlug.has(s.g);
 GistSync.setup({
-  read: () => ({ genres: favG.concat(store.get("en-sync-genres", [])), songs: favS.concat(store.get("en-sync-songs", [])), sounds: store.get("en-realm-favs", []), rym: store.get("en-rym-favs", []) }),
+  read: () => ({ genres: favG.concat(store.get("en-sync-genres", [])), songs: favS.concat(store.get("en-sync-songs", [])), sounds: store.get("en-realm-favs", []), rym: store.get("en-rym-favs", []), rymAdded: store.get("en-rym-added", []) }),
   write(d) { // the website's extra song fields stay in the gist: the merge keeps them
     const songs = d.songs.map(o => Object.fromEntries(SONG.map(k => [k, o[k] || ""])));
     favG = d.genres.filter(k => bySlug.has(k)); store.set("en-sync-genres", d.genres.filter(k => !bySlug.has(k)));
     favS = songs.filter(playableHere); store.set("en-sync-songs", songs.filter(o => !playableHere(o)));
-    store.set("en-favG", favG); store.set("en-favS", favS); store.set("en-realm-favs", d.sounds); store.set("en-rym-favs", d.rym || []);
+    store.set("en-favG", favG); store.set("en-favS", favS); store.set("en-realm-favs", d.sounds); store.set("en-rym-favs", d.rym || []); store.set("en-rym-added", d.rymAdded || []);
     dispatchEvent(new Event("en-synced")); // lib/rym.js and sounds.js read their favorites again
     renderNow(); if (view === "library") renderLibrary();
   },

@@ -9,6 +9,12 @@
      Filters sheets (app.js), and a genre's albums on a page like a genre's page.
    Favorites: a star on a genre and on each album, kept in localStorage "en-rym-favs" (and the sync gist, sync.js), shown
    on the one Favorites page of each build (app.js).
+   Fetched from RYM: a genre the archive left without albums or a description gets a "Fetch from RYM" button. RYM shows
+   automated visits a check (Cloudflare), so the person always opens the page and passes it: the phone app opens the
+   genre's page on screen and reads it once the genre shows; the website opens it in a tab, where the "Send to Every
+   Noise" bookmark (made in RYM mode's Filters) sends the page back to this tab, or copies it for "Paste from RYM".
+   What it reads is kept in localStorage "en-rym-added" (and the sync gist), labelled "From RYM" with the date.
+   scripts/merge_rym_added.py puts a downloaded copy into data/rym.js for everyone.
    API: window.RYMMode (open, close, search, setTier, setSort, tiers, sorts, dig, escape, select, want). */
 (() => {
   const $ = id => document.getElementById(id);
@@ -38,8 +44,8 @@
   };
   const plural = (n, w) => fmt(n) + " " + w + (n === 1 ? "" : "s");
 
-  const TIERS = [["all", "Every genre"], ["chart", "RYM charts"], ["page", "Genre pages"], ["seed", "Featured album"], ["curated", "Curated"], ["added", "Added albums"], ["playable", "Plays here"], ["none", "Empty"]];
-  const TIER_SAY = { chart: "The genre's top albums chart, ranked and rated", page: "Albums shown on the genre's own page, unranked", seed: "One album RYM featured for the genre", curated: "An album picked by hand where the archive had none", added: "Thin or empty in the archive, so albums were added from Wikidata or Every Noise, each labelled", playable: "At least one album plays in this app", none: "Nothing archived for the genre" };
+  const TIERS = [["all", "Every genre"], ["chart", "RYM charts"], ["page", "Genre pages"], ["seed", "Featured album"], ["curated", "Curated"], ["added", "Added albums"], ["playable", "Plays here"], ["fetched", "Fetched from RYM"], ["none", "Empty"]];
+  const TIER_SAY = { chart: "The genre's top albums chart, ranked and rated", page: "Albums shown on the genre's own page, unranked", seed: "One album RYM featured for the genre", curated: "An album picked by hand where the archive had none", added: "Thin or empty in the archive, so albums were added from Wikidata or Every Noise, each labelled", playable: "At least one album plays in this app", fetched: "Filled in from RYM's live page with Fetch from RYM", none: "Nothing archived for the genre" };
   const SORTS = [["tier", "Charts first"], ["az", "A to Z"], ["count", "Most albums"], ["play", "Most that play here"], ["date", "Newest capture"]];
   const state = { pack: null, loading: null, genre: null, q: "", tier: "all", sort: "tier", open: false, player: null, last: null, now: null, flash: "", tab: "albums", built: false, list: [] };
   let searchTimer = 0;
@@ -85,18 +91,23 @@
         state.pack = window.RYM_DATA;
         for (const g of state.pack.genres) {
           for (const a of g.albums) if (a.artist) a.artist = a.artist.replace(/\s*[&/,+]\s*$/, ""); // "Fela Kuti &": the archive's markup lost the second act
-          g._curated = g.albums.some(a => a.curated);
-          g._added = g.albums.some(a => a.filled);
-          g._play = g.albums.filter(canPlay).length;
-          g._kind = !g.albums.length ? "Empty" : g._curated ? "Curated" : g.albums.every(a => a.filled) ? "Added" : g.tier === "chart" ? "Chart" : g.tier === "page" ? "Genre page" : g.tier === "seed" ? "Featured" : "Archived";
-          g._find = ((g.name || "") + " " + (g.slug || "")).toLowerCase();
+          if (g.fetched) { g._fetched = g.fetched; g._fetchUrl = g.fetched_url || ""; } // merged into the pack by scripts/merge_rym_added.py
+          derive(g);
         }
+        for (const r of addedLoad()) { const g = state.pack.genres.find(x => x.slug === r.slug); if (g) applyAdded(g, r); }
         ok(state.pack);
       };
       s.onerror = () => { state.loading = null; no(new Error("No RYM pack")); };
       document.head.append(s);
     });
     return state.loading;
+  }
+  function derive(g) { // the fields worked out from a genre's albums
+    g._curated = g.albums.some(a => a.curated);
+    g._added = g.albums.some(a => a.filled);
+    g._play = g.albums.filter(canPlay).length;
+    g._kind = !g.albums.length ? "Empty" : g._fetched ? "From RYM" : g._curated ? "Curated" : g.albums.every(a => a.filled) ? "Added" : g.tier === "chart" ? "Chart" : g.tier === "page" ? "Genre page" : g.tier === "seed" ? "Featured" : "Archived";
+    g._find = ((g.name || "") + " " + (g.slug || "")).toLowerCase();
   }
   const ytOf = a => a.youtube && (a.youtube.id || a.youtube.list) ? a.youtube : null;
   const ytUrl = y => y.list ? "https://www.youtube.com/playlist?list=" + y.list : "https://www.youtube.com/watch?v=" + y.id;
@@ -110,6 +121,7 @@
     if (t === "curated") return g._curated;
     if (t === "added") return g._added;
     if (t === "playable") return g._play > 0;
+    if (t === "fetched") return !!g._fetched;
     if (t === "none") return !g.albums.length;
     return g.tier === t && g.albums.length > 0 && !g._curated;
   }
@@ -131,6 +143,161 @@
     if (!state.pack) return TIERS.map(([k, t]) => [k, t, 0, TIER_SAY[k] || ""]);
     return TIERS.map(([k, t]) => [k, t, state.pack.genres.filter(g => inTier(g, k)).length, TIER_SAY[k] || ""]);
   }
+
+  // ---------- Fetch from RYM: one genre's live page, opened by the person, for a genre the archive left empty.
+  // RYM puts automated visits through a check (Cloudflare) that a person has to pass, so nothing here visits RYM by
+  // itself: the phone app shows the page on screen and reads it once the genre shows (RymFetch.java), and the website
+  // opens it in a tab, from where the "Send to Every Noise" bookmark sends the page here (or copies it, for "Paste from
+  // RYM"). Kept on this device ("en-rym-added", a list of { slug, at, url, desc, albums }) and in the sync gist, and
+  // merged over the archive's empty genre when the pack loads.
+  const ADDED = "en-rym-added";
+  const addedLoad = () => { try { const v = JSON.parse(localStorage.getItem(ADDED)); return Array.isArray(v) ? v.filter(r => r && r.slug) : []; } catch { return []; } };
+  let fetching = null;
+  const needsFetch = g => !g.albums.length || !g.desc;
+  const inApp = () => !!(window.Android && typeof window.Android.rymFetch === "function");
+  function applyAdded(g, r) {
+    if (!g._orig) g._orig = { desc: g.desc, albums: g.albums, tier: g.tier };
+    const o = g._orig;
+    g.desc = o.desc || r.desc || "";
+    g.albums = o.albums.length ? o.albums : (r.albums || []).map(a => ({ ...a }));
+    g._fetched = !o.albums.length && g.albums.length || (!o.desc && !!r.desc) ? r.at : g.fetched || "";
+    g._fetchUrl = r.url || "";
+    derive(g);
+  }
+  function appPage(slug) { // the phone app: RYM's page on screen until the genre shows -> { html } or { error }
+    return new Promise(ok => {
+      let t = 0;
+      const got = (s, d) => { if (s === slug) done(d); };
+      const done = d => { clearTimeout(t); if (window.rymFetched === got) window.rymFetched = null; ok(d || { error: "No answer." }); };
+      t = setTimeout(() => done({ error: "RYM's page didn't show the genre in time." }), 200000);
+      window.rymFetched = got;
+      try { window.Android.rymFetch(slug, true); } catch (e) { done({ error: "This version of the app can't fetch from RYM. Update it." }); }
+    });
+  }
+  const clean = s => String(s || "").replace(/\s+/g, " ").trim();
+  const abs = u => !u ? "" : u.startsWith("//") ? "https:" + u : u.startsWith("/") ? "https://rateyourmusic.com" + u : u;
+  const credit = box => clean([...box.querySelectorAll("a.artist")].map(a => (a.querySelector(".ui_name_locale_original") || a).textContent).join(" ").replace(/\s+\//g, " /"));
+  function parseGenrePage(html) { // RYM's genre page -> { desc, albums } or { blocked } or { missing }
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    if (/just a moment|attention required|access denied|verify you are human/i.test(doc.title) || doc.querySelector("#challenge-form, #challenge-running, .cf-turnstile, #cf-wrapper")) return { blocked: true };
+    const short = doc.querySelector("#page_genre_description_short .rendered_text, #page_genre_description_short");
+    const meta = (doc.querySelector('meta[name="description"]') || {}).content || "";
+    let desc = short ? clean(short.textContent.replace(/Read more\s*$/, "")) : "";
+    if (!desc && meta && !/online community of people who love music/i.test(meta)) desc = clean(meta);
+    const albums = [];
+    for (const li of doc.querySelectorAll('li[id^="page_section_charts_carousel_item_"]')) { // the genre's top albums
+      const rel = li.querySelector(".page_section_charts_carousel_title a.release") || li.querySelector('a[href^="/release/"]');
+      const title = li.querySelector(".page_section_charts_carousel_title");
+      const img = li.querySelector("img");
+      if (!rel) continue;
+      albums.push({ rank: +(/(\d+)$/.exec(li.id) || [])[1] || albums.length + 1, artist: (title && credit(title)) || (/\/various-artists\//.test(rel.getAttribute("href")) ? "Various Artists" : ""),
+        album: clean(rel.textContent), year: null, type: releaseType(rel.getAttribute("href")), art: abs(img && img.getAttribute("src")), rym: abs(rel.getAttribute("href")) });
+    }
+    if (!albums.length) for (const li of doc.querySelectorAll('li[id^="component_discography_item_"]')) { // else its releases
+      const rel = li.querySelector("a.component_discography_item_link, a.release") || li.querySelector('a[href^="/release/"]');
+      if (!rel) continue;
+      const det = li.querySelector('[class*="component_discography_item_details"]'), spans = det ? [...det.querySelectorAll(":scope > span")].map(x => clean(x.textContent)).filter(Boolean) : [];
+      const avg = li.querySelector('[class*="component_discography_item_details_average_num"]'), cnt = li.querySelector('[class*="component_discography_item_details_ratings"] .abbr');
+      const img = li.querySelector("img");
+      albums.push({ rank: null, artist: credit(li), album: clean((rel.querySelector(".ui_name_locale_original") || rel).textContent), year: +(spans.find(x => /^\d{4}$/.test(x)) || 0) || null,
+        type: spans.find(x => !/^\d{4}$/.test(x)) || releaseType(rel.getAttribute("href")), rating: avg ? parseFloat(avg.textContent) || null : null, ratings: cnt ? countOf(cnt.textContent) : null, art: abs(img && img.getAttribute("src")), rym: abs(rel.getAttribute("href")) });
+      if (albums.length >= 40) break;
+    }
+    if (!desc && !albums.length && !doc.querySelector(".page_genre_description, #page_genre_section_charts, [id^='component_discography']")) return { missing: true };
+    return { desc, albums };
+  }
+  const releaseType = u => ({ album: "Album", ep: "EP", single: "Single", comp: "Compilation", mixtape: "Mixtape", video: "Video", djmix: "DJ Mix" })[(/\/release\/([^/]+)\//.exec(u || "") || [])[1]] || "";
+  const countOf = s => { const m = /([\d.,]+)\s*([km])?/i.exec(s || ""); if (!m) return null; const n = parseFloat(m[1].replace(/,/g, "")); return Math.round(n * (m[2] ? (m[2].toLowerCase() === "k" ? 1e3 : 1e6) : 1)); };
+  // the bookmark: run on a RYM genre page, it sends the page's description, charts and releases to the Every Noise tab
+  // that opened it, and copies them too, for "Paste from RYM" when that tab can't be reached. It reads only that page.
+  const BOOKMARK = "javascript:" + encodeURIComponent(`(()=>{var m=/^\\/genre\\/([^/]+)\\/?$/.exec(location.pathname);if(!/(^|\\.)rateyourmusic\\.com$/.test(location.hostname)||!m){alert("Open a genre's page on RateYourMusic first, then press this bookmark.");return}var q=function(s){return Array.prototype.map.call(document.querySelectorAll(s),function(e){return e.outerHTML}).join("")};var d={enRym:1,slug:decodeURIComponent(m[1]),url:location.href,html:"<title>"+document.title.replace(/</g,"")+"</title>"+q(".page_genre_description")+q("#page_genre_section_charts")+q("li[id^=component_discography_item_]")};var t=JSON.stringify(d),sent=0;try{navigator.clipboard.writeText(t)}catch(e){}addEventListener("message",function(e){if(e.data&&e.data.enRymGot===d.slug){sent=1;document.title="Sent to Every Noise";setTimeout(function(){window.close()},700)}});try{if(window.opener)window.opener.postMessage(d,"*")}catch(e){}setTimeout(function(){if(!sent)alert("Copied. In Every Noise, press Paste from RYM on this genre.")},1500)})()`);
+  function bookmarkLink() {
+    return el("a", { class: "btn small rymMark", href: BOOKMARK, title: "Drag this to your bookmarks bar", onclick: e => { e.preventDefault(); alert("Drag this button to your bookmarks bar. Then, on a RYM genre page, press the bookmark to send the page here."); } }, "Send to Every Noise");
+  }
+  function takePage(g, html, url) { // a RYM genre page's HTML -> kept and shown; or the reason it wasn't, as a string
+    const p = parseGenrePage(html);
+    if (p.blocked) return "That was RYM's check, not the genre's page. Pass the check, then try again.";
+    if (p.missing) return "That didn't look like a RYM genre page. Nothing was changed.";
+    if (!p.albums.length && !(p.desc && !g.desc)) return "RYM's page has nothing new for this genre yet: no albums" + (g.desc ? "" : " and no description") + ".";
+    const at = new Date().toISOString().slice(0, 10);
+    const rec = { slug: g.slug, at, url: url || genreUrl(g), desc: p.desc, albums: p.albums.map(a => ({ ...a, reviews: null, spotify: null, youtube: null, source: "fetched", fetched: at })) };
+    const all = addedLoad().filter(r => r.slug !== g.slug); all.unshift(rec);
+    try { localStorage.setItem(ADDED, JSON.stringify(all)); } catch {}
+    if (window.GistSync) window.GistSync.changed();
+    applyAdded(g, rec);
+    if (state.mount && state.genre === g.slug) renderAlbums(g);
+    if (!PHONE && state.mount) { renderList(); renderPanel(); }
+    return "";
+  }
+  function takeSent(d) { // what the bookmark sent or copied: { enRym, slug, url, html } -> "" or the reason
+    if (!d || d.enRym !== 1 || typeof d.slug !== "string" || typeof d.html !== "string") return "That isn't a page from the Send to Every Noise bookmark.";
+    const g = state.pack && state.pack.genres.find(x => x.slug === d.slug);
+    if (!g) return "This archive has no RYM genre called " + d.slug + ".";
+    const url = /^https:\/\/(www\.)?rateyourmusic\.com\/genre\//.test(d.url || "") ? d.url : "";
+    return takePage(g, d.html, url);
+  }
+  addEventListener("message", e => { // the bookmark, in the RYM tab this page opened
+    if (!/^https:\/\/(www\.)?rateyourmusic\.com$/.test(e.origin) || !e.data || e.data.enRym !== 1) return;
+    const why = takeSent(e.data);
+    if (!why && e.source) e.source.postMessage({ enRymGot: e.data.slug }, e.origin);
+    const box = document.querySelector(".rymFetch");
+    if (box && why) box.replaceChildren(el("p", { class: "rymFetchSay" }, why));
+  });
+  async function pasteSent(g, box, tell) {
+    let t = "";
+    try { t = await navigator.clipboard.readText(); } catch {}
+    if (!t) { // no clipboard access: a box to paste into
+      const area = el("textarea", { class: "rymPaste", rows: 2, placeholder: "Paste here (Ctrl+V)", "aria-label": "Paste what the bookmark copied" });
+      area.addEventListener("input", () => { const why = fromText(area.value); if (why) tell(why); });
+      tell("Paste what the bookmark copied:", area); area.focus();
+      return;
+    }
+    const why = fromText(t); if (why) tell(why);
+    function fromText(x) {
+      let d; try { d = JSON.parse(x); } catch { return "The clipboard doesn't hold a page from the bookmark. Press the bookmark on RYM's genre page first."; }
+      if (d && d.slug && d.slug !== g.slug) return "That's RYM's page for " + d.slug + ", not this genre. Open " + g.name + " on RYM and press the bookmark there.";
+      return takeSent(d);
+    }
+  }
+  async function fetchGenre(g, box) {
+    const tell = (msg, ...more) => box.replaceChildren(el("p", { class: "rymFetchSay" }, msg), ...more);
+    if (inApp()) {
+      if (fetching) return tell("Already fetching " + fetching + ". One genre at a time.");
+      fetching = g.name;
+      tell("RYM's page is open: pass its check if it asks, and it closes by itself once the genre shows.");
+      let d; try { d = await appPage(g.slug); } catch (e) { d = { error: e.message }; }
+      fetching = null;
+      const again = el("button", { class: "btn small", type: "button", onclick: () => fetchGenre(g, box) }, "Try again");
+      if (d.status === 404) return tell("RYM has no page for this genre at " + genreUrl(g) + ".");
+      if (d.error || !d.html) return tell(d.error || "RYM's page didn't come through.", again);
+      const why = takePage(g, d.html, d.url);
+      if (why) tell(why, again);
+      return;
+    }
+    if (IN_APP) return tell("Update the app to fetch from RYM.");
+    window.open(genreUrl(g), "en-rym"); // not noopener: the bookmark sends the page back to this tab
+    tell("RYM's page is open in a new tab. Pass its check if it asks, then press your Send to Every Noise bookmark there. No bookmark yet? Drag this one to your bookmarks bar:",
+      bookmarkLink(), el("button", { class: "btn small", type: "button", onclick: () => pasteSent(g, box, tell) }, "Paste from RYM"));
+  }
+  function fetchBox(g) { // the button, on a genre still missing albums or a description
+    if (!needsFetch(g)) return null;
+    const box = el("div", { class: "rymFetch" });
+    const what = !g.albums.length && !g.desc ? "albums and description" : !g.albums.length ? "albums" : "description";
+    box.append(el("button", { class: "btn small solid primary", type: "button", title: "Opens this genre's page on RYM for you, and adds what it shows here", onclick: () => fetchGenre(g, box) }, "Fetch from RYM"),
+      el("p", { class: "rymFetchSay" }, "The archive has no " + what + " for it. This opens its live RYM page for you (pass RYM's check if it asks) and adds what it shows here, labelled From RYM."));
+    return box;
+  }
+  function addedExport() { // website: the fetched genres as a file, for scripts/merge_rym_added.py
+    const blob = new Blob([JSON.stringify({ v: 1, added: addedLoad() }, null, 1)], { type: "application/json" });
+    const a = el("a", { href: URL.createObjectURL(blob), download: "rym-added.json" });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  addEventListener("en-synced", () => { // the other device's fetches
+    if (!state.pack) return;
+    const recs = new Map(addedLoad().map(r => [r.slug, r]));
+    for (const g of state.pack.genres) if (recs.has(g.slug)) applyAdded(g, recs.get(g.slug)); else if (g._orig && g._fetched) { Object.assign(g, { desc: g._orig.desc, albums: g._orig.albums }); g._fetched = ""; derive(g); }
+    if (state.open) { renderList(); renderPanel(); const g = state.genre && state.pack.genres.find(x => x.slug === state.genre); if (g) renderAlbums(g); }
+  });
 
   // ---------- cover art: the archived picture, else Apple's cover for the same artist and album, else a letter.
   // RYM's own image host refuses pictures shown on other sites, so those are not even tried. Apple is asked one album at
@@ -195,6 +362,7 @@
   const spot = () => (window.SpotifyLink && window.SpotifyLink.searchAlbum ? window.SpotifyLink : window.Sp && window.Sp.searchAlbum ? window.Sp : null);
   const spotLinked = p => !!p && (p.linked ? p.linked() : p.status ? !!p.status().linked : false);
   function kindOf(g, a) {
+    if (a.source === "fetched") return "From RYM" + (a.rank ? " #" + a.rank : "") + ", fetched " + a.fetched;
     if (a.curated) return "Curated";
     if (a.source === "everynoise") return "From Every Noise";
     if (a.filled) return "Added from Wikidata";
@@ -336,10 +504,13 @@
     let dragging = false;
     seekr.addEventListener("input", () => { dragging = true; });
     seekr.addEventListener("change", () => { dragging = false; const pr = progress(); if (pr) seek(seekr.value / 1000 * pr.dur); });
-    const bar = el("div", { class: "rymYtBar", hidden: true }, seekr, time), wrap = el("div", {}, bar, box);
+    const sb = (d, label, path) => { const b = el("button", { type: "button", class: "rymSkip", "aria-label": label, title: label, onclick: () => skipSong(d) }); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="currentColor"/></svg>`; return b; };
+    const back = sb(-1, "Previous song", "M11.5 6.5v11L4 12zM20 6.5v11L12.5 12z"), on = sb(1, "Next song", "M4 6.5v11l7.5-5.5zM12.5 6.5v11L20 12z");
+    const bar = el("div", { class: "rymYtBar", hidden: true }, back, seekr, on, time), wrap = el("div", {}, bar, box);
     const fill = () => {
       if (state.player !== p) return;
       const pr = progress(); bar.hidden = !pr;
+      const marked = !!(pr && pr.songs.length > 1); back.hidden = on.hidden = !marked; if (marked && pr.song) on.disabled = pr.song.n >= pr.song.of;
       if (pr) { if (!dragging) seekr.value = Math.round(pr.pos / pr.dur * 1000); time.textContent = clock(pr.pos) + " / " + clock(pr.dur); seekr.style.setProperty("--at", (pr.pos / pr.dur * 100).toFixed(2) + "%"); seekr.style.setProperty("--marks", pr.marks.map(m => `linear-gradient(var(--base),var(--base)) ${(m / pr.dur * 100).toFixed(2)}% 50% / 2px 100% no-repeat`).join(",") || "none"); }
       const tl = ytTimeline(p), now = songNow(p);
       if (!tl.songs.length) { box.hidden = true; return; }
@@ -533,7 +704,7 @@
   function renderAlbums(g) {
     const m = state.mount; if (!m) return;
     const en = enGenre(g);
-    const sub = [g._kind === "Chart" ? "RYM chart" : g._kind, g.capture ? "archived " + fmtDate(g.capture) : "", g.albums.length ? plural(g.albums.length, "album") : "", g._play ? fmt(g._play) + " play here" : ""].filter(Boolean).join(" · ");
+    const sub = [g._kind === "Chart" ? "RYM chart" : g._kind, g.capture ? "archived " + fmtDate(g.capture) : "", g._fetched ? "fetched " + g._fetched : "", g.albums.length ? plural(g.albums.length, "album") : "", g._play ? fmt(g._play) + " play here" : ""].filter(Boolean).join(" · ");
     const close = el("button", { class: PHONE ? "iconBtn" : "btn icon bare close", type: "button", "aria-label": PHONE ? "Back" : "Close", onclick: () => PHONE ? (window.goBack && window.goBack()) : closeGenre() }, ic(PHONE ? "back" : "x"));
     const links = el("p", { class: "rymLinks" }, ext(genreUrl(g), "The genre on RYM", "link"),
       en && window.EN_GENRES.show ? el("button", { class: "link", type: "button", onclick: () => window.EN_GENRES.show(en) }, "Every Noise's " + en.genre) : null);
@@ -542,12 +713,14 @@
     for (const a of g.albums) { const r = albumRow(g, a); r._a = a; list.append(r); }
     const empty = el("div", { class: "rymEmpty" }, el("h3", {}, "Nothing archived for this genre"),
       el("p", {}, g.note || "The Wayback Machine has no chart, genre page or featured album for it."),
-      ext(genreUrl(g), "Open it on RYM", "btn"));
+      fetchBox(g) || ext(genreUrl(g), "Open it on RYM", "btn"));
+    const descFetch = g.albums.length && !g.desc ? fetchBox(g) : null; // albums but no description: the button goes in About
     if (PHONE) {
       const head = el("div", { class: "pHead rymPHead" }, el("div", { class: "pTop" }, close, starBtn(keyG(g), g.name, "iconBtn rymFav", () => favG(g))), el("h1", {}, g.name), el("p", {}, sub));
       if (en) { head.style.setProperty("--gc", en.color); head.style.setProperty("--gOn", onColor(en.color)); }
       const body = el("div", { class: "pBody rymPBody" });
       if (g.desc) body.append(el("p", { class: "rymDesc" }, ...descLinks(g)));
+      if (descFetch) body.append(descFetch);
       body.append(links);
       const player = el("div", { class: "rymPlayer", hidden: true });
       m.player = player;
@@ -564,11 +737,12 @@
     m.face = { g, go, what, who, song };
     const panes = { albums: el("div", { class: "pane", id: "rymPane-albums", role: "tabpanel" }, ...(g.albums.length ? [list, foot] : [empty])),
       about: el("div", { class: "pane", id: "rymPane-about", role: "tabpanel" },
-        g.desc ? el("p", { class: "rymDesc" }, ...descLinks(g)) : null, links,
+        g.desc ? el("p", { class: "rymDesc" }, ...descLinks(g)) : descFetch, links,
         el("h3", {}, "Where this comes from"),
         el("p", { class: "rymDesc" }, g.tier === "chart" ? "RYM's chart of the genre's top albums, as the Wayback Machine saved it" + (g.capture ? " on " + fmtDate(g.capture) : "") + "."
           : g.tier === "page" ? "The albums shown on the genre's own RYM page, as the Wayback Machine saved it" + (g.capture ? " on " + fmtDate(g.capture) : "") + "."
           : g.tier === "seed" ? "One album RYM featured for the genre." : "The archive has nothing of RYM's own for this genre."),
+        g._fetched ? el("p", { class: "rymDesc" }, "Filled in on " + g._fetched + " from RYM's live page (" + (g._fetchUrl || genreUrl(g)) + ") with Fetch from RYM, because the archive had " + (g._orig && g._orig.albums.length ? "no description" : "no albums") + ". Kept on this device and in your synced favorites.") : null,
         g._added ? el("p", { class: "rymDesc" }, "Albums marked Added come from Wikidata (filed under the genre with this RYM genre ID) or from Every Noise's genre of the same name, because the archive had fewer than ten.") : null) };
     const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "About this genre" }, ...[["albums", "Albums"], ["about", "About"]].map(([k, t]) =>
       el("button", { role: "tab", type: "button", id: "rymTab-" + k, "aria-controls": "rymPane-" + k, onclick: () => { state.tab = k; showTab(); } }, t)));
@@ -701,6 +875,9 @@
       el("h3", {}, "Which genres"), tier,
       el("h3", {}, "Order"), order,
       el("p", { class: "note" }, pk ? `${plural(pk.genres.length, "genre")}: ${fmt(withAlbums)} with an album, ${fmt(ten)} with 10 or more. The archive is a snapshot: capture dates are on every genre. Anything from elsewhere is labelled: Curated, Added, or Not from RYM.` : "Loading the archive…"),
+      pk && pk.genres.some(g => g._fetched) ? el("p", { class: "note" }, plural(pk.genres.filter(g => g._fetched).length, "genre") + " filled in with Fetch from RYM, kept in this browser. ",
+        el("button", { class: "link", type: "button", onclick: addedExport, title: "A file for scripts/merge_rym_added.py, which adds them to data/rym.js" }, "Download them")) : null,
+      el("p", { class: "note" }, "Fetch from RYM opens a genre's page on RYM in a tab. This bookmark sends that page back here: drag it to your bookmarks bar. ", bookmarkLink()),
       el("p", { class: "note" }, "Charts, genres, ratings and descriptions are RateYourMusic's (", el("a", { href: "https://rateyourmusic.com/", target: "_blank", rel: "noopener" }, "rateyourmusic.com"), "), shared here with its developers' permission, from pages the Internet Archive's Wayback Machine saved."));
   }
 
