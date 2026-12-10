@@ -99,6 +99,12 @@
         ok(state.pack);
         liveLoad().then(recs => { // what earlier runs read from live RYM, kept in this browser's database
           if (!recs.length) return;
+          // Before helper 1.8, a genre RYM didn't know by its address got RYM's overall chart saved as its own: the same
+          // albums under many genres. Those charts are dropped, to be read again.
+          const sig = r => r.chart && r.chart.albums && r.chart.albums.length >= 10 ? r.chart.albums.slice(0, 5).map(a => a.rym || a.album).join("|") : "";
+          const seen = new Map();
+          for (const r of recs) { const k = sig(r); if (k) seen.set(k, (seen.get(k) || 0) + 1); }
+          for (const r of recs) if ((seen.get(sig(r)) || 0) >= 3) { delete r.chart; livePut(r); }
           for (const r of recs) { live.set(r.slug, r); const g = state.pack.genres.find(x => x.slug === r.slug); if (g) rebuild(g); }
           refresh();
         });
@@ -294,6 +300,8 @@
     if (/just a moment|attention required|access denied|verify you are human/i.test(doc.title) || doc.querySelector("#challenge-form, #challenge-running, .cf-turnstile, #cf-wrapper")) return { blocked: true };
     const box = doc.querySelector("#page_charts_section_charts");
     if (!box && !/albums of all time/i.test(doc.title)) return { missing: true, busy: busy(doc) };
+    // RYM shows its overall chart ("Best albums of all time") for a genre it doesn't know by that address
+    if (/albums of all time/i.test(doc.title) && !/best\s+\S.*?\s+albums of all time/i.test(doc.title)) return { generic: true };
     const albums = [];
     for (const w of (box || doc).querySelectorAll('div[id^="pos"]')) {
       const rank = +(/^pos(\d+)$/.exec(w.id) || [])[1]; if (!rank) continue;
@@ -389,7 +397,7 @@
   addEventListener("en-rym-ext:check", e => { const d = fromHelper(e); if (run && run.cur === d.slug) runCheck(); });
   addEventListener("en-rym-ext:page", e => {
     const d = fromHelper(e);
-    if (run && run.cur === d.slug) return d.kind && d.kind !== run.step ? undefined : typeof d.html === "string" ? runPage(d) : runBusy("RYM's page came back empty");
+    if (run && run.cur === d.slug) return d.kind && d.kind !== (run.step === "find" ? "page" : run.step) ? undefined : typeof d.html === "string" ? runPage(d) : runBusy("RYM's page came back empty");
     const why = takeSent(d);
     if (why) askedTell(why, again());
     asked = null;
@@ -440,12 +448,12 @@
     if (run.i >= run.list.length) return runStop("Done: every genre is up to date.");
     const g = run.list[run.i];
     run.cur = g.slug;
-    run.say = "Reading " + g.name + "'s " + (run.step === "page" ? "genre page" : "chart") + " on RYM…";
+    run.say = run.step === "find" ? "RYM didn't know " + g.name + "'s chart by its name; reading its genre page for the chart's link…" : "Reading " + g.name + "'s " + (run.step === "page" ? "genre page" : "chart") + " on RYM…";
     clearTimeout(run.slow);
     // A genre page that hasn't come back in a minute (and isn't RYM's check) is left for later; a chart that hasn't come back in 2 minutes means RYM isn't answering
-    run.slow = run.step === "page" ? setTimeout(runSkip, PAGE_SLOW) : setTimeout(() => runBusy("RYM didn't answer for 2 minutes"), RUN_SLOW);
+    run.slow = run.step !== "chart" ? setTimeout(runSkip, PAGE_SLOW) : setTimeout(() => runBusy("RYM didn't answer for 2 minutes"), RUN_SLOW);
     renderPanel();
-    dispatchEvent(new CustomEvent("en-rym-ext:fetch", { detail: JSON.stringify({ slug: g.slug, run: true, kind: run.step }) }));
+    dispatchEvent(new CustomEvent("en-rym-ext:fetch", { detail: JSON.stringify({ slug: g.slug, run: true, kind: run.step === "find" ? "page" : run.step, g: run.step !== "chart" ? undefined : run.g && run.g.slug === g.slug ? run.g.g : (live.get(g.slug) || {}).chartG }) }));
   }
   function runBusy(why) { // RYM isn't answering: wait longer each time, then the same page again
     if (!run) return;
@@ -457,7 +465,7 @@
     run.timer = setTimeout(runGo, m * 60000);
   }
   function runSkip() { // the genre page didn't come back: on to the next genre
-    if (!run || run.step !== "page") return;
+    if (!run || run.step === "chart") return;
     const g = run.list[run.i];
     run.i++; runNext();
     run.say = g.name + ": its genre page didn't come back in a minute, so it's left for later.";
@@ -475,7 +483,27 @@
   function runPage(d) { // a page came back for the genre in hand
     clearTimeout(run.slow);
     const g = run.list[run.i], at = new Date().toISOString().slice(0, 10), rec = live.get(g.slug) || { slug: g.slug };
-    if (run.step === "page") {
+    if (run.step === "find") { // the genre page, for the address of its chart ("See full chart")
+      const p = parseGenrePage(d.html);
+      if (p.blocked) return runCheck(true);
+      if (p.busy) return runBusy("RYM said it's busy");
+      if (p.missing && !d.genre && !saysMissing(d.html)) return runCheck(true);
+      const doc = new DOMParser().parseFromString(d.html, "text/html");
+      const a = doc.querySelector('#page_genre_section_charts a[href*="/charts/top/album/all-time/g:"]') || doc.querySelector('a[href*="/charts/top/album/all-time/g:"]');
+      const m = a && /\/all-time\/g:([^/?#]+)/.exec(a.getAttribute("href"));
+      if (!p.missing) { rec.page = { v: 2, at, url: d.url || genreUrl(g), desc: p.desc || "", about: p.about || "", parents: p.parents || [], children: p.children || [], albums: (p.albums || []).map(x => ({ ...x, art: undefined })) }; run.pages++; }
+      const own = encodeURIComponent(g.slug).replace(/-/g, "%2d").toLowerCase();
+      if (m && /^[\p{L}\p{N}%._-]{1,200}$/u.test(m[1]) && m[1].toLowerCase() !== own && !(run.g && run.g.slug === g.slug)) {
+        run.g = { slug: g.slug, g: m[1] }; run.step = "chart"; rec.chartG = m[1];
+        live.set(g.slug, rec); livePut(rec); rebuild(g);
+        run.say = g.name + ": its chart is at g:" + decodeURIComponent(m[1]) + " on RYM.";
+        renderPanel(); clearTimeout(run.timer); run.timer = setTimeout(runGo, pace());
+        return;
+      }
+      rec.chart = { v: 3, at, url: d.url || genreUrl(g), albums: [] };
+      run.charts++;
+      run.say = g.name + ": no chart on RYM.";
+    } else if (run.step === "page") {
       const p = parseGenrePage(d.html);
       if (p.blocked) return runCheck(true);
       if (p.busy) return runBusy("RYM said it's busy");
@@ -491,6 +519,12 @@
       if (c.blocked) return runCheck(true);
       if (c.busy) return runBusy("RYM said it's busy");
       if (c.missing && !d.genre && !saysMissing(d.html)) return runCheck(true);
+      if (c.generic && !(run.g && run.g.slug === g.slug)) { // look for the chart's address on the genre page
+        run.step = "find"; run.say = g.name + ": RYM showed its overall chart, not this genre's.";
+        renderPanel(); clearTimeout(run.timer); run.timer = setTimeout(runGo, pace());
+        return;
+      }
+      if (c.generic) c.albums = [];
       rec.chart = { v: 3, at, url: d.url || chartUrl(g), albums: c.albums || [] };
       run.charts++; run.albums += (c.albums || []).length;
       run.say = g.name + ": " + ((c.albums || []).length ? plural(c.albums.length, "album") + " on its chart." : "no chart on RYM.");
@@ -521,7 +555,7 @@
   }
   function runView() { // the Filters panel's part for it
     if (!state.pack || !helper) return null;
-    if (!helperRuns || !/^(1\.([7-9]|\d\d)|[2-9])/.test(helper)) return el("p", { class: "note" }, "To update every genre from RYM in one go, update the RYM helper to 1.7: get its new version, then reload it in chrome://extensions.");
+    if (!helperRuns || !/^(1\.([8-9]|\d\d)|[2-9])/.test(helper)) return el("p", { class: "note" }, "To update every genre from RYM in one go, update the RYM helper to 1.8: get its new version, then reload it in chrome://extensions.");
     const box = el("div", { class: "rymRun" });
     if (run) {
       const n = run.list.length;
