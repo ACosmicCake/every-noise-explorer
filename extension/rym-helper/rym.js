@@ -34,24 +34,34 @@
     // While a check is up, the tab also scrolls about now and then, down and back up, at a walking pace and at random
     // moments, as a person reading the page would. It only moves a page that can scroll, never while someone is using
     // it, and it stops once the page is read or the two reloads are used up.
-    let scrollTimer = 0;
-    const stopScroll = () => { clearTimeout(scrollTimer); scrollTimer = 0; };
+    let scrollTimer = 0, scrollPadded = false, scrollPadWas = "";
+    const stopScroll = () => {
+      clearTimeout(scrollTimer); scrollTimer = 0;
+      if (scrollPadded) { document.documentElement.style.paddingBottom = scrollPadWas; scrollPadded = false; }
+    };
     function wander() {
       scrollTimer = 0;
       if (sent || reloads >= WAITS.length) return;
       if (document.hidden || Date.now() - lastTouch < 5000) { scrollTimer = setTimeout(wander, 4000 + Math.random() * 5000); return; }
-      const max = Math.max(0, document.documentElement.scrollHeight - innerHeight);
-      if (max < 40) return; // a page with nothing to scroll
+      let max = Math.max(0, document.documentElement.scrollHeight - innerHeight);
+      if (max < 40 && !scrollPadded) { // RYM's check usually fits the window: make room for one scroll, then take it away
+        scrollPadWas = document.documentElement.style.paddingBottom;
+        document.documentElement.style.paddingBottom = "70vh";
+        scrollPadded = true;
+        max = Math.max(0, document.documentElement.scrollHeight - innerHeight);
+      }
+      if (max < 40) { stopScroll(); return; }
       const from = Math.max(0, Math.min(max, scrollY));
       let dir = Math.random() < 0.65 ? 1 : -1; // mostly down first, as reading goes
       if ((dir < 0 && from < 30) || (dir > 0 && from > max - 30)) dir = -dir;
       const room = dir > 0 ? max - from : from;
-      if (room < 20) return;
+      if (room < 20) { stopScroll(); return; }
       window.scrollTo({ top: from + dir * Math.min(room, Math.max(25, innerHeight * (0.2 + Math.random() * 0.4))), behavior: "smooth" });
       scrollTimer = setTimeout(() => { // back to about where it started, and not exactly
-        if (sent) return;
+        if (sent) return stopScroll();
         window.scrollTo({ top: Math.max(0, Math.min(max, from + (Math.random() * 30 - 15))), behavior: "smooth" });
         scrollTimer = setTimeout(() => {
+          if (scrollPadded) { document.documentElement.style.paddingBottom = scrollPadWas; scrollPadded = false; }
           if (sent || reloads >= WAITS.length) return;
           scrollTimer = setTimeout(wander, 4000 + Math.random() * 9000);
         }, 900 + Math.random() * 1400);
