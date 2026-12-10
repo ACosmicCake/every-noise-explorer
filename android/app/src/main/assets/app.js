@@ -679,6 +679,7 @@ function listNext(isAuto) { if (!ctx) return; if (ctx.at + 1 >= ctx.list.length)
 // ---- events from the phone's player (and the <audio> stand-in)
 window.fromNative = ev => {
   if (ev === "shown" || ev === "hidden") return visibility(ev === "shown");
+  if (extKey && /^(ext-|next$|prev$)/.test(ev)) return extDo(ev); // the lock screen's buttons, while YouTube has the sound
   if (window.Sounds && Sounds.on()) return Sounds.ev(ev); // the Sounds tab has the player
   if (full) { if (ev === "playing") { NP.stop(); nativeOn = false; } if (ev === "next") next(); if (ev === "prev") goBack(); return; } // another player has it (and a preview that got going late stops)
   if (ev === "advanced") return advanced();
@@ -690,12 +691,43 @@ window.fromNative = ev => {
   if (ev === "playing") began();
   renderNow();
 };
-function visibility(on) { // YouTube's player plays only while it can be seen
+function visibility(on) { // YouTube plays on with the screen off too (the phone's media service keeps the app awake)
   seen = on; SPP.seen(on);
-  if (!on && full && eng === YTP && !YTP.paused()) { YTP.pause(); ytHeld = true; }
   if (on && ytHeld && full && eng === YTP) { ytHeld = false; YTP.resume(); }
   if (on) renderNow();
 }
+// ---- a YouTube player has the sound (an Every Noise song or a RYM album): the phone's media service shows it on the
+// lock screen and keeps the app awake; its buttons come back here as "ext-..." events, "next" and "prev"
+let extKey = "", extSrc = "";
+function extNow() {
+  if (nativeOn && NP.on() || window.Sounds && Sounds.on()) return null; // the phone's own player has the sound
+  const r = window.RYMMode && RYMMode.now && RYMMode.now(), rym = r && r.type === "youtube" ? r : null;
+  const en = full && eng === YTP && playing ? playing : null, enOn = en && !YTP.paused();
+  const song = s => s ? s.title : "";
+  if (rym && (rym.playing || !enOn)) return { src: "rym", t: song(rym.song) || rym.album, a: rym.artist, g: rym.song ? rym.album : rym.genre, on: !!rym.playing };
+  if (en) return { src: "en", t: en.track || en.genre, a: en.artist || "", g: en.genre || "", on: !!enOn };
+  return null;
+}
+function syncExt() {
+  if (!NATIVE || !NATIVE.ytNow) return;
+  const x = extNow(), key = x ? [x.src, x.t, x.a, x.g, x.on].join("|") : "";
+  if (key === extKey) return;
+  extKey = key; extSrc = x ? x.src : "";
+  if (x) NATIVE.ytNow(x.t || "", x.a || "", x.g || "", x.on); else NATIVE.ytEnd();
+}
+function extDo(ev) {
+  const x = extNow(); if (!x) return;
+  const want = ev === "ext-play" ? true : ev === "ext-pause" ? false : null;
+  if (x.src === "rym") {
+    if (ev === "next" || ev === "prev") RYMMode.skipSong(ev === "next" ? 1 : -1);
+    else if (want === null || want !== x.on) RYMMode.toggle();
+  } else {
+    if (ev === "next") next(); else if (ev === "prev") goBack();
+    else if (want === null || want !== x.on) play(playing);
+  }
+  setTimeout(syncExt, 400);
+}
+addEventListener("rym-now", () => syncExt());
 document.addEventListener("visibilitychange", () => { if (!NATIVE) visibility(!document.hidden); });
 YTP.onchange = () => { if (!full || eng !== YTP) { if (!YTP.paused()) YTP.stop(); return; } /* a video told to stop that started anyway */ if (!YTP.paused() && YTP.begun()) began(); renderNow(); };
 YTP.onended = () => { if (full && eng === YTP) ended(); };
@@ -757,6 +789,7 @@ function whereText(g) {
   return `Number ${num(g.rank)} of ${num(N)}`;
 }
 function renderNow() {
+  setTimeout(syncExt);
   const g = playing, on = !!g && !isPaused(), yt = full && eng === YTP && !!g;
   $("keepBtn").setAttribute("aria-pressed", !!keep); $("stayBtn").setAttribute("aria-pressed", !!stay);
   if (g) {
