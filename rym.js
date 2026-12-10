@@ -408,13 +408,13 @@
   const runSaved = () => { try { return JSON.parse(localStorage.getItem(RUN_KEY)) || null; } catch { return null; } };
   const runSave = () => { try { if (run) localStorage.setItem(RUN_KEY, JSON.stringify({ pages: run.pages, charts: run.charts, albums: run.albums, at: new Date().toISOString() })); } catch {} };
   let run = null; // { list, i, step: "page" | "chart", pages, charts, albums, fails, cur, say, timer, slow, since }
-  // Read in the last 30 days. Records from before helper 1.4 could hold RYM's check read as "no page" or "no chart", so
-  // those are read again.
-  const fresh = (r, k) => r && r[k] && Date.now() - Date.parse(r[k].at) < FRESH && (r[k].v >= 2 || (k === "page" ? !r[k].missing : (r[k].albums || []).length > 0));
+  // Read in the last 30 days. Records from before helper 1.4 could hold RYM's check read as "no page" or "no chart", and
+  // empty charts from before 1.5 were read at a wrong address (a dash where RYM wants %2d), so those are read again.
+  const fresh = (r, k) => r && r[k] && Date.now() - Date.parse(r[k].at) < FRESH && (r[k].v >= (k === "chart" ? 3 : 2) || (k === "page" ? !r[k].missing : (r[k].albums || []).length > 0));
   const saysMissing = html => /not found|\b404\b|doesn.t exist|does not exist|no such/i.test(String(html || "").replace(/<[^>]+>/g, " "));
   const toRun = () => !state.pack ? [] : state.pack.genres.filter(g => { const r = live.get(g.slug); return !(fresh(r, "page") && fresh(r, "chart")); })
     .sort((a, b) => a.albums.length - b.albums.length || a.name.localeCompare(b.name));
-  const chartUrl = g => "https://rateyourmusic.com/charts/top/album/all-time/g:" + encodeURIComponent(g.slug) + "/";
+  const chartUrl = g => "https://rateyourmusic.com/charts/top/album/all-time/g:" + encodeURIComponent(g.slug).replace(/-/g, "%2d") + "/"; // RYM writes a dash in a chart's genre as %2d
   function runStart() {
     if (run || !helperRuns) return;
     const list = toRun();
@@ -468,7 +468,7 @@
       if (c.blocked) return runCheck(true);
       if (c.busy) return runBusy("RYM said it's busy");
       if (c.missing && !saysMissing(d.html)) return runCheck(true);
-      rec.chart = { v: 2, at, url: d.url || chartUrl(g), albums: c.albums || [] };
+      rec.chart = { v: 3, at, url: d.url || chartUrl(g), albums: c.albums || [] };
       run.charts++; run.albums += (c.albums || []).length;
       run.say = g.name + ": " + ((c.albums || []).length ? plural(c.albums.length, "album") + " on its chart." : "no chart on RYM.");
       run.i++; run.step = "page";
@@ -499,7 +499,7 @@
   }
   function runView() { // the Filters panel's part for it
     if (!state.pack || !helper) return null;
-    if (!helperRuns || !/^(1\.([4-9]|\d\d)|[2-9])/.test(helper)) return el("p", { class: "note" }, "To update every genre from RYM in one go, update the RYM helper to 1.4: get its new version, then reload it in chrome://extensions.");
+    if (!helperRuns || !/^(1\.([5-9]|\d\d)|[2-9])/.test(helper)) return el("p", { class: "note" }, "To update every genre from RYM in one go, update the RYM helper to 1.5: get its new version, then reload it in chrome://extensions.");
     const box = el("div", { class: "rymRun" });
     if (run) {
       const n = run.list.length;
