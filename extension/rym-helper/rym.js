@@ -1,7 +1,9 @@
 // On a RateYourMusic genre page or genre chart that Every Noise opened: waits until it is showing (after RYM's check, if
 // it asked for one), then sends back its description, history, hierarchy, albums and chart. Other RYM tabs are left alone.
 (() => {
-  const isCheck = () => /just a moment|attention required|verify you are human/i.test(document.title) || !!document.querySelector("#challenge-form, #challenge-running, .cf-turnstile");
+  const isCheck = () => /just a moment|attention required|verify you are human|security (check|verification)|are you a robot|captcha|access denied/i.test(document.title) || !!document.querySelector("#challenge-form, #challenge-running, .cf-turnstile, #cf-wrapper, iframe[src*='challenges.cloudflare.com'], .g-recaptcha, .h-captcha");
+  // RYM's own "no such page" (a genre or chart it doesn't have), told apart from a check that shows no genre at all
+  const isMissing = () => /not found|\b404\b|doesn.t exist|does not exist|no such/i.test(document.title + " " + (document.body ? document.body.innerText.slice(0, 1500) : ""));
   const isGenre = () => !isCheck() && document.readyState === "complete" && (/music genre|albums of all time/i.test(document.title) || !!document.querySelector(".page_genre_description, #page_genre_section_charts, #page_charts_section_charts, li[id^='component_discography_item_'], #page_genre"));
   let note = null;
   function say(text) {
@@ -16,16 +18,18 @@
   chrome.runtime.sendMessage({ type: "wanted" }, w => {
     if (chrome.runtime.lastError || !w) return;
     let sent = false, told = false, odd = 0;
+    const check = () => {
+      if (!told) { told = true; chrome.runtime.sendMessage({ type: "check" }, () => void chrome.runtime.lastError); }
+      say("Every Noise is waiting for this page. Pass RYM's check and it will take it from here.");
+    };
     const look = () => {
       if (sent) return;
-      if (isCheck()) {
-        if (!told) { told = true; chrome.runtime.sendMessage({ type: "check" }, () => void chrome.runtime.lastError); }
-        say("Every Noise is waiting for this page. Pass RYM's check and it will take it from here."); return;
-      }
-      if (!isGenre()) { // loaded, but not a genre page (RYM has none by this name): say so after a few seconds
-        if (document.readyState !== "complete") return;
+      if (isCheck()) return check();
+      if (!isGenre()) { // loaded, but no genre on it after a few seconds: RYM's "not found" is sent back; anything else
+        if (document.readyState !== "complete") return; // is taken as a check, and the page waits for the person
         if (!odd) odd = Date.now();
         if (Date.now() - odd < 8000) return;
+        if (!isMissing()) return check();
       }
       sent = true; clearInterval(timer);
       const q = s => Array.prototype.map.call(document.querySelectorAll(s), e => e.outerHTML).join("");
