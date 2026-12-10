@@ -18,12 +18,17 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
 import org.json.JSONObject;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The one screen: the page in assets/, served at https://appassets.androidplatform.net/ (an https address, so YouTube's
@@ -42,6 +47,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     private SharedPreferences prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
     private String spotifyBack; // a sign-in that came back before the page was ready
+    /** In YouTube's frames only: the page counts as in sight, so the player doesn't stop when the screen goes off. */
+    private static final String YT_AWAKE = "(function(){try{var d=Document.prototype,o=function(k,v){Object.defineProperty(d,k,{get:function(){return v},configurable:true})};o('hidden',false);o('webkitHidden',false);o('visibilityState','visible');o('webkitVisibilityState','visible');var stop=function(e){e.stopImmediatePropagation()};['visibilitychange','webkitvisibilitychange','freeze'].forEach(function(t){window.addEventListener(t,stop,true);document.addEventListener(t,stop,true)})}catch(e){}})();";
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -59,6 +66,11 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         s.setMediaPlaybackRequiresUserGesture(false); // YouTube's player starts when a song is chosen
         s.setAllowFileAccess(false);
         web.addJavascriptInterface(new Bridge(), "Android");
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) { // YouTube's player goes on with the screen off
+            Set<String> yt = new HashSet<>();
+            for (String h : new String[]{"https://www.youtube.com", "https://youtube.com", "https://m.youtube.com", "https://www.youtube-nocookie.com"}) yt.add(h);
+            WebViewCompat.addDocumentStartJavaScript(web, YT_AWAKE, yt);
+        }
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -136,7 +148,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     }
 
     @Override
-    protected void onPause() { // YouTube's player plays only while it can be seen
+    protected void onPause() { // the page is told; what plays goes on
         event("hidden");
         super.onPause();
     }
@@ -164,6 +176,20 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         }
 
         @JavascriptInterface
+        public void ytNow(String title, String artist, String genre, boolean on) { // YouTube in the page has the sound
+            main.post(() -> {
+                PlayerService p = PlayerService.me;
+                if (p != null) { p.external(title, artist, genre, on); return; }
+                if (!on) return;
+                startForegroundService(new Intent(MainActivity.this, PlayerService.class).setAction(PlayerService.EXT)
+                        .putExtra("title", title).putExtra("artist", artist).putExtra("genre", genre).putExtra("on", true));
+            });
+        }
+
+        @JavascriptInterface
+        public void ytEnd() { main.post(() -> { if (PlayerService.me != null) PlayerService.me.endExternal(); }); }
+
+        @JavascriptInterface
         public void queue(String url, String title, String artist, String genre) {
             main.post(() -> { if (PlayerService.me != null) PlayerService.me.queue(url, title, artist, genre); });
         }
@@ -181,7 +207,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         public void seek(int ms) { main.post(() -> { if (PlayerService.me != null) PlayerService.me.seek(ms); }); }
 
         @JavascriptInterface
-        public boolean isPlaying() { return PlayerService.me != null && PlayerService.me.playing; }
+        public boolean isPlaying() { PlayerService p = PlayerService.me; return p != null && p.playing && !p.ext; } // our own songs only, not YouTube
 
         @JavascriptInterface
         public int position() { return PlayerService.me == null ? 0 : PlayerService.me.position(); }

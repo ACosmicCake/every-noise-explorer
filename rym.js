@@ -485,6 +485,15 @@
     }
     stopPlayer(); // Deezer's player can't be paused from outside: stop, and play again from the start
   }
+  function skipSong(d) { // the lock screen's next and previous: a song on in the album, else the next album
+    const pr = progress(), s = pr && pr.song;
+    if (pr && s && pr.songs.length > 1) {
+      const t = s.n - 1 + d;
+      if (t >= 0 && t < pr.songs.length) return seek(pr.songs[t].at);
+      if (d < 0) return seek(0);
+    }
+    step(d);
+  }
   function step(d) { // the previous or next album in the genre that plays here
     const l = state.player || state.last; if (!l) return;
     const list = playableIn(l.g), a = list[list.indexOf(l.a) + d];
@@ -774,7 +783,7 @@
   window.RYMMode = {
     open, close, search, setTier, setSort, dig, escape,
     select: slug => (slug ? select(slug) : closeGenre()),
-    want, progress, seek, volume,
+    want, progress, seek, volume, skipSong,
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
     list: () => state.list || [],
     stop: () => stopPlayer(),

@@ -18,6 +18,7 @@ import android.media.MediaMetadata;
 import android.media.MediaPlayer;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -31,7 +32,7 @@ import android.os.PowerManager;
 public class PlayerService extends Service implements AudioManager.OnAudioFocusChangeListener {
     interface Listener { void event(String ev); }
 
-    static final String PLAY = "play", TOGGLE = "toggle", NEXT = "next";
+    static final String PLAY = "play", TOGGLE = "toggle", NEXT = "next", EXT = "ext";
     private static final String CHANNEL = "playing";
     private static final int NOTE = 1;
 
@@ -47,6 +48,9 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
     private MediaSession session;
     private AudioManager audio;
     private AudioFocusRequest focus;
+    volatile boolean ext; // YouTube, in the page, has the sound: the controls go to the page
+    private PowerManager.WakeLock wake;
+    private WifiManager.WifiLock wifi;
     private final BroadcastReceiver noisy = new BroadcastReceiver() { // headphones pulled out: pause
         @Override public void onReceive(Context c, Intent i) { if (playing) pause(); }
     };
@@ -78,13 +82,45 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
     public int onStartCommand(Intent i, int flags, int id) {
         String a = i == null ? null : i.getAction();
         if (PLAY.equals(a)) play(i.getStringExtra("url"), i.getStringExtra("title"), i.getStringExtra("artist"), i.getStringExtra("genre"));
+        else if (EXT.equals(a)) external(i.getStringExtra("title"), i.getStringExtra("artist"), i.getStringExtra("genre"), i.getBooleanExtra("on", true));
         else if (TOGGLE.equals(a)) toggle();
         else if (NEXT.equals(a)) advance("next");
-        if (!PLAY.equals(a) && mp == null) stopSelf(); // nothing to show
+        if (!PLAY.equals(a) && !EXT.equals(a) && mp == null && !ext) stopSelf(); // nothing to show
         return START_NOT_STICKY;
     }
 
+    /** YouTube's player in the page has the sound: show it on the lock screen, and keep the phone awake while it plays. */
+    void external(String t, String ar, String g, boolean on) {
+        if (!ext) { queued = null; release(); audio.abandonAudioFocusRequest(focus); } // the page's player has its own
+        ext = true;
+        title = t == null ? "" : t; artist = ar == null ? "" : ar; genre = g == null ? "" : g;
+        playing = on; wanted = on;
+        if (on) hold(); else letGo();
+        update();
+    }
+
+    /** YouTube let go: the notification goes too, unless one of our own songs plays. */
+    void endExternal() {
+        if (!ext) return;
+        ext = false; playing = false; wanted = false;
+        letGo();
+        if (mp == null) stopPlaying(); else update();
+    }
+
+    private void hold() {
+        if (wake == null) { wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EveryNoise:youtube"); wake.setReferenceCounted(false); }
+        if (wifi == null) { wifi = ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE)).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "EveryNoise:youtube"); wifi.setReferenceCounted(false); }
+        wake.acquire(4 * 60 * 60 * 1000L); // a long album at most; renewed each time the page says it plays
+        wifi.acquire();
+    }
+
+    private void letGo() {
+        if (wake != null && wake.isHeld()) wake.release();
+        if (wifi != null && wifi.isHeld()) wifi.release();
+    }
+
     void play(String url, String t, String ar, String g) {
+        if (ext) { ext = false; letGo(); }
         title = t == null ? "" : t; artist = ar == null ? "" : ar; genre = g == null ? "" : g;
         release();
         mp = new MediaPlayer();
@@ -123,6 +159,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
     }
 
     void toggle() {
+        if (ext) { send("ext-toggle"); return; }
         if (mp == null) return;
         if (!prepared) { wanted = !wanted; update(); send("state"); return; }
         if (playing) pause(); else resume();
@@ -137,12 +174,14 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
     }
 
     void resume() {
+        if (ext) { send("ext-play"); return; }
         if (mp == null) return;
         wanted = true;
         if (prepared && !playing) start();
     }
 
     void pause() {
+        if (ext) { send("ext-pause"); return; }
         wanted = false;
         if (mp != null && prepared && playing) mp.pause();
         playing = false;
@@ -156,6 +195,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
 
     /** Another player (Spotify or YouTube) takes over: let go of the song and the notification. */
     void stopPlaying() {
+        if (ext) { ext = false; letGo(); }
         queued = null; wanted = false;
         release();
         audio.abandonAudioFocusRequest(focus);
@@ -190,7 +230,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, duration())
                 .build());
         session.setPlaybackState(new PlaybackState.Builder()
-                .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO)
+                .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | (ext ? 0 : PlaybackState.ACTION_SEEK_TO))
                 .setState(playing ? PlaybackState.STATE_PLAYING : wanted ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PAUSED, position(), 1f)
                 .build());
 
@@ -231,6 +271,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
 
     @Override
     public void onDestroy() {
+        letGo();
         release();
         audio.abandonAudioFocusRequest(focus);
         unregisterReceiver(noisy);
