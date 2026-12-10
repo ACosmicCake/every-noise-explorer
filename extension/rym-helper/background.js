@@ -1,35 +1,68 @@
-// Every Noise RYM helper: one RYM tab at a time, opened for the Every Noise tab that asked, closed once its page is sent.
-// It never clicks or answers RYM's check: the person passes it in the tab, as on any visit.
-const waiting = new Map(); // RYM tab id -> { from: Every Noise tab id, slug }
+// Every Noise RYM helper: opens RYM genre pages for the Every Noise tab that asks, and sends each page back once the
+// genre shows. One genre at a time. It never clicks or answers RYM's check: the person passes it in the tab.
+// - a single fetch opens its own tab and closes it once the page is sent;
+// - a run ("Fill all empty genres") keeps one tab, moves it from genre to genre, brings it forward only when RYM's check
+//   shows, and closes it when the run stops.
+// What it waits for is kept in chrome.storage.session, since Chrome stops this worker when idle.
+const KEY = "waiting"; // { [RYM tab id]: { from: Every Noise tab id, slug (null between genres of a run), at, run } }
+const load = () => chrome.storage.session.get(KEY).then(o => o[KEY] || {});
+const save = w => chrome.storage.session.set({ [KEY]: w });
+const quiet = () => void chrome.runtime.lastError;
+const genreUrl = slug => "https://rateyourmusic.com/genre/" + encodeURIComponent(slug) + "/";
+const tell = (tab, msg) => chrome.tabs.sendMessage(tab, msg, quiet);
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (msg.type === "fetch" && sender.tab) { // from Every Noise
-    if (waiting.size) { reply({ error: "Already fetching a genre. Finish or close that RYM tab first." }); return; }
-    if (!/^[\p{L}\p{N}][\p{L}\p{N}-]{0,99}$/u.test(msg.slug || "")) { reply({ error: "Not a RYM genre." }); return; }
-    chrome.tabs.create({ url: "https://rateyourmusic.com/genre/" + encodeURIComponent(msg.slug) + "/", active: true, openerTabId: sender.tab.id, index: sender.tab.index + 1 }, tab => {
-      waiting.set(tab.id, { from: sender.tab.id, slug: msg.slug });
-      reply({ ok: true });
-    });
-    return true;
-  }
-  if (msg.type === "wanted" && sender.tab) { // from a RYM page: is this tab one Every Noise opened?
-    const w = waiting.get(sender.tab.id);
-    reply(w ? { slug: w.slug } : null);
-    return;
-  }
-  if (msg.type === "page" && sender.tab) { // from a RYM page, past the check
-    const w = waiting.get(sender.tab.id);
-    if (!w) return;
-    waiting.delete(sender.tab.id);
-    chrome.tabs.sendMessage(w.from, { type: "page", page: { enRym: 1, slug: w.slug, url: msg.url, html: msg.html } }, () => void chrome.runtime.lastError);
-    chrome.tabs.update(w.from, { active: true }, () => void chrome.runtime.lastError);
-    setTimeout(() => chrome.tabs.remove(sender.tab.id, () => void chrome.runtime.lastError), 600);
-  }
+  if (!sender.tab) return;
+  (async () => {
+    const w = await load(), me = sender.tab.id, mine = w[me];
+    for (const [id, x] of Object.entries(w)) if (Date.now() - x.at > 15 * 60000) delete w[id]; // forgotten tabs
+    if (msg.type === "fetch") { // from Every Noise: { slug, run }
+      if (!/^[\p{L}\p{N}][\p{L}\p{N}-]{0,99}$/u.test(msg.slug || "")) return reply({ error: "Not a RYM genre." });
+      const ours = Object.entries(w).find(([, x]) => x.from === me && x.run);
+      if (msg.run && ours) { // the run's tab moves on to the next genre
+        const id = +ours[0];
+        w[id] = { ...ours[1], slug: msg.slug, at: Date.now() };
+        await save(w);
+        chrome.tabs.update(id, { url: genreUrl(msg.slug) }, t => { if (chrome.runtime.lastError || !t) { delete w[id]; save(w); reply({ error: "The RYM tab is gone." }); } else reply({ ok: true }); });
+        return;
+      }
+      if (Object.values(w).some(x => x.slug)) return reply({ error: "Already fetching a genre. Finish or close that RYM tab first." });
+      const tab = await chrome.tabs.create({ url: genreUrl(msg.slug), active: !msg.run, openerTabId: me, index: sender.tab.index + 1 });
+      w[tab.id] = { from: me, slug: msg.slug, at: Date.now(), run: !!msg.run };
+      await save(w);
+      return reply({ ok: true });
+    }
+    if (msg.type === "stop") { // from Every Noise: the run is over
+      for (const [id, x] of Object.entries(w)) if (x.from === me && x.run) { delete w[id]; chrome.tabs.remove(+id, quiet); }
+      await save(w);
+      return reply({ ok: true });
+    }
+    if (msg.type === "wanted") return reply(mine && mine.slug ? { slug: mine.slug } : null); // from a RYM page
+    if (msg.type === "check" && mine && mine.slug) { // RYM's check is up: the person is needed
+      if (mine.run) chrome.tabs.update(me, { active: true }, quiet);
+      tell(mine.from, { type: "check", slug: mine.slug });
+      return reply({ ok: true });
+    }
+    if (msg.type === "page" && mine && mine.slug) { // from a RYM page, past the check
+      const slug = mine.slug;
+      if (mine.run) { w[me] = { ...mine, slug: null, at: Date.now() }; } else delete w[me];
+      await save(w);
+      tell(mine.from, { type: "page", page: { enRym: 1, slug, url: msg.url, html: msg.html } });
+      if (!mine.run) {
+        chrome.tabs.update(mine.from, { active: true }, quiet);
+        setTimeout(() => chrome.tabs.remove(me, quiet), 600);
+      }
+      return reply({ ok: true });
+    }
+    reply(null);
+  })();
+  return true;
 });
 
-chrome.tabs.onRemoved.addListener(id => { // closed before the page came
-  const w = waiting.get(id);
-  if (!w) return;
-  waiting.delete(id);
-  chrome.tabs.sendMessage(w.from, { type: "closed", slug: w.slug }, () => void chrome.runtime.lastError);
+chrome.tabs.onRemoved.addListener(async id => { // closed by the person before the page came, or during a run
+  const w = await load(), x = w[id];
+  if (!x) return;
+  delete w[id];
+  await save(w);
+  tell(x.from, { type: "closed", slug: x.slug, run: x.run });
 });
