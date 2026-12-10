@@ -20,9 +20,40 @@
   chrome.runtime.sendMessage({ type: "wanted" }, w => {
     if (chrome.runtime.lastError || !w) return;
     let sent = false, told = false, odd = 0;
+    // A check that stays up (Cloudflare sometimes doesn't move on after the person passes it) gets the tab reloaded, as
+    // a person would: after a wait that is different each time and only once the page has been left alone for a while.
+    // Two reloads in a row at most; using the page (passing the check) starts that over if it still sticks. The person
+    // still passes the check: this only takes them back to RYM.
+    const CHECK_KEY = "en-rym-check", KEY = w.slug + "|" + (w.kind || ""), WAITS = [[22000, 26000], [50000, 50000]]; // quickest, then extra at random, in ms
+    let reloads = 0, lastReload = 0, checkAt = 0, due = 0, idleNeed = 0, lastTouch = Date.now();
+    try {
+      const was = JSON.parse(sessionStorage.getItem(CHECK_KEY) || "null");
+      if (was && was.k === KEY && Date.now() - was.at < 10 * 60000) { reloads = was.n || 0; lastReload = was.at || 0; }
+    } catch {}
+    const keep = () => { try { sessionStorage.setItem(CHECK_KEY, JSON.stringify({ k: KEY, n: reloads, at: lastReload || Date.now() })); } catch {} };
+    for (const type of ["pointerdown", "keydown", "touchstart", "wheel"]) addEventListener(type, () => {
+      lastTouch = Date.now();
+      if (!checkAt) return;
+      reloads = 0; due = lastTouch + WAITS[0][0] + Math.random() * WAITS[0][1]; // a fresh wait after the person was here
+      keep();
+    }, { capture: true, passive: true });
+    for (const type of ["pointermove", "scroll"]) addEventListener(type, () => { lastTouch = Date.now(); }, { capture: true, passive: true });
+    function stuck() {
+      const now = Date.now();
+      if (!checkAt) {
+        checkAt = now;
+        const [base, extra] = WAITS[Math.min(reloads, WAITS.length - 1)];
+        due = now + base + Math.random() * extra;
+        idleNeed = 8000 + Math.random() * 7000;
+      }
+      if (reloads >= WAITS.length || now < due || now - lastTouch < idleNeed) return;
+      reloads++; lastReload = now; keep();
+      location.reload();
+    }
     const check = () => {
       if (!told) { told = true; chrome.runtime.sendMessage({ type: "check" }, () => void chrome.runtime.lastError); }
-      say("Every Noise is waiting for this page. Pass RYM's check and it will take it from here.");
+      say("Every Noise is waiting for this page. Pass RYM's check; if it stays up, this tab reloads by itself once or twice.");
+      stuck();
     };
     const look = () => {
       if (sent) return;
@@ -34,6 +65,7 @@
         if (!isMissing() && !isRym()) return check();
       }
       sent = true; clearInterval(timer);
+      try { sessionStorage.removeItem(CHECK_KEY); } catch {}
       const q = s => Array.prototype.map.call(document.querySelectorAll(s), e => e.outerHTML).join("");
       const body = document.createElement("div"); body.id = "en-body"; body.textContent = isGenre() ? "" : (document.body ? document.body.innerText : "").slice(0, 600); // what an error page says
       const html = "<title>" + document.title.replace(/</g, "") + "</title>" + q(".page_genre_description") + q("#page_genre_section_charts") + q("#page_genre_section_hierarchy") + q("li[id^='component_discography_item_']") + q("#page_charts_section_charts") + body.outerHTML;

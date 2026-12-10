@@ -1,5 +1,6 @@
 // Every Noise RYM helper: opens RYM genre pages for the Every Noise tab that asks, and sends each page back once the
-// genre shows. One genre at a time. It never clicks or answers RYM's check: the person passes it in the tab.
+// genre shows. One genre at a time. It never clicks or answers RYM's check: the person passes it in the tab, and a check
+// that stays up gets the tab reloaded, after a varied, human-like pause, by rym.js on that page.
 // - a single fetch opens its own tab and closes it once the page is sent;
 // - a run ("Fill all empty genres") keeps one tab, moves it from genre to genre, brings it forward only when RYM's check
 //   shows, and closes it when the run stops.
@@ -39,7 +40,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       await save(w);
       return reply({ ok: true });
     }
-    if (msg.type === "wanted") return reply(mine && mine.slug ? { slug: mine.slug } : null); // from a RYM page
+    if (msg.type === "wanted") return reply(mine && mine.slug ? { slug: mine.slug, kind: mine.kind } : null); // from a RYM page
     if (msg.type === "check" && mine && mine.slug) { // RYM's check is up: the person is needed
       if (mine.run) chrome.tabs.update(me, { active: true }, quiet);
       tell(mine.from, { type: "check", slug: mine.slug });
