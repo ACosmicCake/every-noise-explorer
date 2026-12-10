@@ -2,7 +2,7 @@
 // it asked for one), then sends the page's description, chart and release sections back. Other RYM tabs are left alone.
 (() => {
   const isCheck = () => /just a moment|attention required|verify you are human/i.test(document.title) || !!document.querySelector("#challenge-form, #challenge-running, .cf-turnstile");
-  const isGenre = () => !isCheck() && !!document.querySelector(".page_genre_description, #page_genre_section_charts, li[id^='component_discography_item_'], #page_genre");
+  const isGenre = () => !isCheck() && document.readyState === "complete" && (/music genre/i.test(document.title) || !!document.querySelector(".page_genre_description, #page_genre_section_charts, li[id^='component_discography_item_'], #page_genre"));
   let note = null;
   function say(text) {
     if (!document.body) return;
