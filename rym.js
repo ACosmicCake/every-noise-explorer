@@ -389,7 +389,7 @@
   addEventListener("en-rym-ext:check", e => { const d = fromHelper(e); if (run && run.cur === d.slug) runCheck(); });
   addEventListener("en-rym-ext:page", e => {
     const d = fromHelper(e);
-    if (run && run.cur === d.slug) return typeof d.html === "string" ? runPage(d) : runBusy("RYM's page came back empty");
+    if (run && run.cur === d.slug) return d.kind && d.kind !== run.step ? undefined : typeof d.html === "string" ? runPage(d) : runBusy("RYM's page came back empty");
     const why = takeSent(d);
     if (why) askedTell(why, again());
     asked = null;
@@ -402,12 +402,20 @@
   // that. A page with no genre on it is taken as RYM's check, and the run waits for the person. What it read is kept per
   // genre, and a genre read in the last 30 days is skipped, so a stopped or closed run goes on where it was; its totals
   // are kept in localStorage RUN_KEY until it finishes.
-  const PACES = [30, 45, 60, 120], RUN_SLOW = 120000, BACKOFF = [5, 15, 30, 60], FRESH = 30 * 864e5, BREAK_EVERY = 40, BREAK_MIN = 10;
+  const PACES = [30, 45, 60, 120], RUN_SLOW = 120000, PAGE_SLOW = 60000, BACKOFF = [5, 15, 30, 60], FRESH = 30 * 864e5, BREAK_EVERY = 40, BREAK_MIN = 10;
   const RUN_KEY = "en-rym-run", PACE_KEY = "en-rym-pace";
   const pace = () => { const v = +localStorage.getItem(PACE_KEY); return (PACES.includes(v) ? v : 45) * 1000; };
   const runSaved = () => { try { return JSON.parse(localStorage.getItem(RUN_KEY)) || null; } catch { return null; } };
   const runSave = () => { try { if (run) localStorage.setItem(RUN_KEY, JSON.stringify({ pages: run.pages, charts: run.charts, albums: run.albums, at: new Date().toISOString() })); } catch {} };
-  let run = null; // { list, i, step: "page" | "chart", pages, charts, albums, fails, cur, say, timer, slow, since }
+  // Each genre's chart first (the top 40, what matters most), then its genre page; whatever is already fresh is skipped
+  const runNext = () => { // run.i and run.step for the next page to read, from run.i on
+    for (; run.i < run.list.length; run.i++) {
+      const r = live.get(run.list[run.i].slug);
+      if (!fresh(r, "chart")) { run.step = "chart"; return; }
+      if (!fresh(r, "page")) { run.step = "page"; return; }
+    }
+  };
+  let run = null; // { list, i, step: "chart" | "page", pages, charts, albums, fails, cur, say, timer, slow, since }
   // Read in the last 30 days. Records from before helper 1.4 could hold RYM's check read as "no page" or "no chart", and
   // empty charts from before 1.5 were read at a wrong address (a dash where RYM wants %2d), so those are read again.
   const fresh = (r, k) => r && r[k] && Date.now() - Date.parse(r[k].at) < FRESH && (r[k].v >= (k === "chart" ? 3 : 2) || (k === "page" ? !r[k].missing : (r[k].albums || []).length > 0));
@@ -420,7 +428,8 @@
     const list = toRun();
     if (!list.length) return;
     const was = runSaved() || {};
-    run = { list, i: 0, step: fresh(live.get(list[0].slug), "page") ? "chart" : "page", pages: was.pages || 0, charts: was.charts || 0, albums: was.albums || 0, fails: 0, cur: null, say: "", timer: 0, slow: 0, since: 0 };
+    run = { list, i: 0, step: "chart", pages: was.pages || 0, charts: was.charts || 0, albums: was.albums || 0, fails: 0, cur: null, say: "", timer: 0, slow: 0, since: 0 };
+    runNext();
     runSave();
     state.runSaid = "";
     runGo();
@@ -432,7 +441,8 @@
     run.cur = g.slug;
     run.say = "Reading " + g.name + "'s " + (run.step === "page" ? "genre page" : "chart") + " on RYM…";
     clearTimeout(run.slow);
-    run.slow = setTimeout(() => runBusy("RYM didn't answer for 2 minutes"), RUN_SLOW);
+    // A genre page that hasn't come back in a minute (and isn't RYM's check) is left for later; a chart that hasn't come back in 2 minutes means RYM isn't answering
+    run.slow = run.step === "page" ? setTimeout(runSkip, PAGE_SLOW) : setTimeout(() => runBusy("RYM didn't answer for 2 minutes"), RUN_SLOW);
     renderPanel();
     dispatchEvent(new CustomEvent("en-rym-ext:fetch", { detail: JSON.stringify({ slug: g.slug, run: true, kind: run.step }) }));
   }
@@ -444,6 +454,15 @@
     run.say = why + ". Waiting " + m + " minutes, then trying again (" + run.fails + " of " + BACKOFF.length + ").";
     renderPanel();
     run.timer = setTimeout(runGo, m * 60000);
+  }
+  function runSkip() { // the genre page didn't come back: on to the next genre
+    if (!run || run.step !== "page") return;
+    const g = run.list[run.i];
+    run.i++; runNext();
+    run.say = g.name + ": its genre page didn't come back in a minute, so it's left for later.";
+    renderPanel();
+    clearTimeout(run.timer);
+    run.timer = setTimeout(runGo, 5000);
   }
   function runCheck(again) { // RYM's check is up: the person is needed, however long it takes
     if (!run) return;
@@ -464,7 +483,7 @@
       if (p.missing && !d.genre && !saysMissing(d.html)) return runCheck(true); // no genre and no "not found": a check
       const none = p.missing && !d.genre;
       rec.page = none ? { v: 2, at, url: d.url || genreUrl(g), missing: true } : { v: 2, at, url: d.url || genreUrl(g), desc: p.desc || "", about: p.about || "", parents: p.parents || [], children: p.children || [], albums: (p.albums || []).map(a => ({ ...a, art: undefined })) };
-      run.pages++; run.step = "chart";
+      run.pages++;
       run.say = g.name + ": " + (none ? "RYM has no genre page by this name." : p.missing ? "genre page read; RYM has little on it yet." : "genre page read" + (p.about ? ", with its history" : "") + (p.children && p.children.length ? ", " + plural(p.children.length, "kind") : "") + ".");
     } else {
       const c = parseChartPage(d.html);
@@ -474,14 +493,13 @@
       rec.chart = { v: 3, at, url: d.url || chartUrl(g), albums: c.albums || [] };
       run.charts++; run.albums += (c.albums || []).length;
       run.say = g.name + ": " + ((c.albums || []).length ? plural(c.albums.length, "album") + " on its chart." : "no chart on RYM.");
-      run.i++; run.step = "page";
-      while (run.i < run.list.length && fresh(live.get(run.list[run.i].slug), "page") && fresh(live.get(run.list[run.i].slug), "chart")) run.i++;
-      if (run.i < run.list.length && fresh(live.get(run.list[run.i].slug), "page")) run.step = "chart";
     }
     run.fails = 0;
     live.set(g.slug, rec); livePut(rec); rebuild(g);
+    const was = run.step;
+    runNext(); // this genre's page after its chart, else the next genre's chart
     if (state.genre === g.slug) renderAlbums(g);
-    if (!PHONE && run.step === "page") renderList();
+    if (!PHONE && was === "page") renderList();
     runSave();
     run.since++;
     let wait = pace();
@@ -502,7 +520,7 @@
   }
   function runView() { // the Filters panel's part for it
     if (!state.pack || !helper) return null;
-    if (!helperRuns || !/^(1\.([6-9]|\d\d)|[2-9])/.test(helper)) return el("p", { class: "note" }, "To update every genre from RYM in one go, update the RYM helper to 1.6: get its new version, then reload it in chrome://extensions.");
+    if (!helperRuns || !/^(1\.([7-9]|\d\d)|[2-9])/.test(helper)) return el("p", { class: "note" }, "To update every genre from RYM in one go, update the RYM helper to 1.7: get its new version, then reload it in chrome://extensions.");
     const box = el("div", { class: "rymRun" });
     if (run) {
       const n = run.list.length;
@@ -518,7 +536,7 @@
       if (left) box.append(el("button", { class: "btn small solid primary", type: "button", onclick: runStart, title: "Its genre page and its chart, one page every " + gap / 1000 + " seconds, in one RYM tab" }, (was ? "Resume: " : "Update ") + plural(left, "genre") + " from RYM"),
         el("label", { class: "note" }, "One page every ", el("select", { onchange: e => { try { localStorage.setItem(PACE_KEY, e.target.value); } catch {} renderPanel(); } },
           ...PACES.map(v => el("option", { value: v, selected: v * 1000 === gap }, v < 60 ? v + " seconds" : v / 60 + (v === 60 ? " minute" : " minutes"))))),
-        el("p", { class: "note" }, `Fewest albums first. For each genre it reads its genre page (description, history, hierarchy) and its chart (the top 40, added to the album list), with a ${BREAK_MIN}-minute break every ${BREAK_EVERY} pages: about ${plural(hours, "hour")} for all. If a page shows no genre, that's RYM's check: the RYM tab comes forward and the run waits for you. If RYM stops answering it waits, up to an hour. Stop any time; progress is saved and Resume goes on from there.`));
+        el("p", { class: "note" }, `Fewest albums first. For each genre it reads its chart first (the top 40, added to the album list), then its genre page (description, history, hierarchy), with a ${BREAK_MIN}-minute break every ${BREAK_EVERY} pages: about ${plural(hours, "hour")} for all. If a page shows no genre, that's RYM's check: the RYM tab comes forward and the run waits for you. If RYM stops answering it waits, up to an hour. Stop any time; progress is saved and Resume goes on from there.`));
       else box.append(el("p", { class: "note" }, "Every genre was read from RYM in the last 30 days."));
     }
     return box;

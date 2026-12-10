@@ -4,6 +4,8 @@
   const isCheck = () => /just a moment|attention required|verify you are human|security (check|verification)|are you a robot|captcha|access denied/i.test(document.title) || !!document.querySelector("#challenge-form, #challenge-running, .cf-turnstile, #cf-wrapper, iframe[src*='challenges.cloudflare.com'], .g-recaptcha, .h-captcha");
   // RYM's own "no such page" (a genre or chart it doesn't have), told apart from a check that shows no genre at all
   const isMissing = () => /not found|\b404\b|doesn.t exist|does not exist|no such/i.test(document.title + " " + (document.body ? document.body.innerText.slice(0, 1500) : ""));
+  // RYM's own page (its header), whatever is on it: never a check
+  const isRym = () => !!document.querySelector(".header_inner, .header_links, #page_genre, #page_charts_section_charts, #page_charts");
   const isGenre = () => !isCheck() && document.readyState === "complete" && (/music genre|albums of all time/i.test(document.title) || !!document.querySelector(".page_genre_description, #page_genre_section_charts, #page_charts_section_charts, li[id^='component_discography_item_'], #page_genre"));
   let note = null;
   function say(text) {
@@ -29,14 +31,14 @@
         if (document.readyState !== "complete") return; // is taken as a check, and the page waits for the person
         if (!odd) odd = Date.now();
         if (Date.now() - odd < 8000) return;
-        if (!isMissing()) return check();
+        if (!isMissing() && !isRym()) return check();
       }
       sent = true; clearInterval(timer);
       const q = s => Array.prototype.map.call(document.querySelectorAll(s), e => e.outerHTML).join("");
       const body = document.createElement("div"); body.id = "en-body"; body.textContent = isGenre() ? "" : (document.body ? document.body.innerText : "").slice(0, 600); // what an error page says
       const html = "<title>" + document.title.replace(/</g, "") + "</title>" + q(".page_genre_description") + q("#page_genre_section_charts") + q("#page_genre_section_hierarchy") + q("li[id^='component_discography_item_']") + q("#page_charts_section_charts") + body.outerHTML;
       say("Sent to Every Noise.");
-      chrome.runtime.sendMessage({ type: "page", url: location.href, html, genre: isGenre() }); // genre: RYM's genre or chart page, even one with little on it
+      chrome.runtime.sendMessage({ type: "page", url: location.href, html, genre: isGenre() || isRym() }); // genre: RYM's genre or chart page, even one with little on it
     };
     const timer = setInterval(look, 1000);
     look();

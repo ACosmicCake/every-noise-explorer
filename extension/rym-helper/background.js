@@ -21,14 +21,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       const ours = Object.entries(w).find(([, x]) => x.from === me && x.run);
       if (msg.run && ours) { // the run's tab moves on to the next genre
         const id = +ours[0];
-        w[id] = { ...ours[1], slug: msg.slug, at: Date.now() };
+        w[id] = { ...ours[1], slug: msg.slug, kind: msg.kind, at: Date.now() };
         await save(w);
         chrome.tabs.update(id, { url: genreUrl(msg.slug, msg.kind) }, t => { if (chrome.runtime.lastError || !t) { delete w[id]; save(w); reply({ error: "The RYM tab is gone." }); } else reply({ ok: true }); });
         return;
       }
       if (Object.values(w).some(x => x.slug)) return reply({ error: "Already fetching a genre. Finish or close that RYM tab first." });
       const tab = await chrome.tabs.create({ url: genreUrl(msg.slug, msg.kind), active: !msg.run, openerTabId: me, index: sender.tab.index + 1 });
-      w[tab.id] = { from: me, slug: msg.slug, at: Date.now(), run: !!msg.run };
+      w[tab.id] = { from: me, slug: msg.slug, kind: msg.kind, at: Date.now(), run: !!msg.run };
       await save(w);
       return reply({ ok: true });
     }
@@ -47,7 +47,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       const slug = mine.slug;
       if (mine.run) { w[me] = { ...mine, slug: null, at: Date.now() }; } else delete w[me];
       await save(w);
-      tell(mine.from, { type: "page", page: { enRym: 1, slug, url: msg.url, html: msg.html, genre: !!msg.genre } });
+      tell(mine.from, { type: "page", page: { enRym: 1, slug, kind: mine.kind, url: msg.url, html: msg.html, genre: !!msg.genre } });
       if (!mine.run) {
         chrome.tabs.update(mine.from, { active: true }, quiet);
         setTimeout(() => chrome.tabs.remove(me, quiet), 600);
