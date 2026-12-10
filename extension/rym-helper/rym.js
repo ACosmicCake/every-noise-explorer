@@ -31,13 +31,41 @@
       if (was && was.k === KEY && Date.now() - was.at < 10 * 60000) { reloads = was.n || 0; lastReload = was.at || 0; }
     } catch {}
     const keep = () => { try { sessionStorage.setItem(CHECK_KEY, JSON.stringify({ k: KEY, n: reloads, at: lastReload || Date.now() })); } catch {} };
+    // While a check is up, the tab also scrolls about now and then, down and back up, at a walking pace and at random
+    // moments, as a person reading the page would. It only moves a page that can scroll, never while someone is using
+    // it, and it stops once the page is read or the two reloads are used up.
+    let scrollTimer = 0;
+    const stopScroll = () => { clearTimeout(scrollTimer); scrollTimer = 0; };
+    function wander() {
+      scrollTimer = 0;
+      if (sent || reloads >= WAITS.length) return;
+      if (document.hidden || Date.now() - lastTouch < 5000) { scrollTimer = setTimeout(wander, 4000 + Math.random() * 5000); return; }
+      const max = Math.max(0, document.documentElement.scrollHeight - innerHeight);
+      if (max < 40) return; // a page with nothing to scroll
+      const from = Math.max(0, Math.min(max, scrollY));
+      let dir = Math.random() < 0.65 ? 1 : -1; // mostly down first, as reading goes
+      if ((dir < 0 && from < 30) || (dir > 0 && from > max - 30)) dir = -dir;
+      const room = dir > 0 ? max - from : from;
+      if (room < 20) return;
+      window.scrollTo({ top: from + dir * Math.min(room, Math.max(25, innerHeight * (0.2 + Math.random() * 0.4))), behavior: "smooth" });
+      scrollTimer = setTimeout(() => { // back to about where it started, and not exactly
+        if (sent) return;
+        window.scrollTo({ top: Math.max(0, Math.min(max, from + (Math.random() * 30 - 15))), behavior: "smooth" });
+        scrollTimer = setTimeout(() => {
+          if (sent || reloads >= WAITS.length) return;
+          scrollTimer = setTimeout(wander, 4000 + Math.random() * 9000);
+        }, 900 + Math.random() * 1400);
+      }, 800 + Math.random() * 1600);
+    }
     for (const type of ["pointerdown", "keydown", "touchstart", "wheel"]) addEventListener(type, () => {
       lastTouch = Date.now();
       if (!checkAt) return;
+      stopScroll(); // don't move the page under the person
+      scrollTimer = setTimeout(wander, 7000 + Math.random() * 8000);
       reloads = 0; due = lastTouch + WAITS[0][0] + Math.random() * WAITS[0][1]; // a fresh wait after the person was here
       keep();
     }, { capture: true, passive: true });
-    for (const type of ["pointermove", "scroll"]) addEventListener(type, () => { lastTouch = Date.now(); }, { capture: true, passive: true });
+    addEventListener("pointermove", () => { lastTouch = Date.now(); }, { capture: true, passive: true });
     function stuck() {
       const now = Date.now();
       if (!checkAt) {
@@ -45,14 +73,16 @@
         const [base, extra] = WAITS[Math.min(reloads, WAITS.length - 1)];
         due = now + base + Math.random() * extra;
         idleNeed = 8000 + Math.random() * 7000;
+        scrollTimer = setTimeout(wander, 2500 + Math.random() * 5000);
       }
       if (reloads >= WAITS.length || now < due || now - lastTouch < idleNeed) return;
+      stopScroll();
       reloads++; lastReload = now; keep();
       location.reload();
     }
     const check = () => {
       if (!told) { told = true; chrome.runtime.sendMessage({ type: "check" }, () => void chrome.runtime.lastError); }
-      say("Every Noise is waiting for this page. Pass RYM's check; if it stays up, this tab reloads by itself once or twice.");
+      say("Every Noise is waiting for this page. Pass RYM's check; if it stays up, this tab scrolls about and reloads itself once or twice.");
       stuck();
     };
     const look = () => {
@@ -64,7 +94,7 @@
         if (Date.now() - odd < 8000) return;
         if (!isMissing() && !isRym()) return check();
       }
-      sent = true; clearInterval(timer);
+      sent = true; clearInterval(timer); stopScroll();
       try { sessionStorage.removeItem(CHECK_KEY); } catch {}
       const q = s => Array.prototype.map.call(document.querySelectorAll(s), e => e.outerHTML).join("");
       const body = document.createElement("div"); body.id = "en-body"; body.textContent = isGenre() ? "" : (document.body ? document.body.innerText : "").slice(0, 600); // what an error page says

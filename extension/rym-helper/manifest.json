@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Every Noise RYM helper",
-  "version": "1.9",
+  "version": "1.10",
   "description": "Fetch from RYM for Every Noise Explorer: opens a genre's RateYourMusic page, waits while you pass RYM's check, and sends the page back.",
   "permissions": [
     "tabs",
