@@ -36,7 +36,7 @@
       const body = document.createElement("div"); body.id = "en-body"; body.textContent = isGenre() ? "" : (document.body ? document.body.innerText : "").slice(0, 600); // what an error page says
       const html = "<title>" + document.title.replace(/</g, "") + "</title>" + q(".page_genre_description") + q("#page_genre_section_charts") + q("#page_genre_section_hierarchy") + q("li[id^='component_discography_item_']") + q("#page_charts_section_charts") + body.outerHTML;
       say("Sent to Every Noise.");
-      chrome.runtime.sendMessage({ type: "page", url: location.href, html });
+      chrome.runtime.sendMessage({ type: "page", url: location.href, html, genre: isGenre() }); // genre: RYM's genre or chart page, even one with little on it
     };
     const timer = setInterval(look, 1000);
     look();

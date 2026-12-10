@@ -459,15 +459,18 @@
       const p = parseGenrePage(d.html);
       if (p.blocked) return runCheck(true);
       if (p.busy) return runBusy("RYM said it's busy");
-      if (p.missing && !saysMissing(d.html)) return runCheck(true); // no genre and no "not found": a check
-      rec.page = p.missing ? { v: 2, at, url: d.url || genreUrl(g), missing: true } : { v: 2, at, url: d.url || genreUrl(g), desc: p.desc, about: p.about, parents: p.parents, children: p.children, albums: p.albums.map(a => ({ ...a, art: undefined })) };
+      // The helper says whether RYM showed its genre page; a small genre's page can have nothing on it this reads, and
+      // that is still the page, not a check
+      if (p.missing && !d.genre && !saysMissing(d.html)) return runCheck(true); // no genre and no "not found": a check
+      const none = p.missing && !d.genre;
+      rec.page = none ? { v: 2, at, url: d.url || genreUrl(g), missing: true } : { v: 2, at, url: d.url || genreUrl(g), desc: p.desc || "", about: p.about || "", parents: p.parents || [], children: p.children || [], albums: (p.albums || []).map(a => ({ ...a, art: undefined })) };
       run.pages++; run.step = "chart";
-      run.say = g.name + ": " + (p.missing ? "RYM has no genre page by this name." : "genre page read" + (p.about ? ", with its history" : "") + (p.children && p.children.length ? ", " + plural(p.children.length, "kind") : "") + ".");
+      run.say = g.name + ": " + (none ? "RYM has no genre page by this name." : p.missing ? "genre page read; RYM has little on it yet." : "genre page read" + (p.about ? ", with its history" : "") + (p.children && p.children.length ? ", " + plural(p.children.length, "kind") : "") + ".");
     } else {
       const c = parseChartPage(d.html);
       if (c.blocked) return runCheck(true);
       if (c.busy) return runBusy("RYM said it's busy");
-      if (c.missing && !saysMissing(d.html)) return runCheck(true);
+      if (c.missing && !d.genre && !saysMissing(d.html)) return runCheck(true);
       rec.chart = { v: 3, at, url: d.url || chartUrl(g), albums: c.albums || [] };
       run.charts++; run.albums += (c.albums || []).length;
       run.say = g.name + ": " + ((c.albums || []).length ? plural(c.albums.length, "album") + " on its chart." : "no chart on RYM.");
@@ -483,7 +486,7 @@
     run.since++;
     let wait = pace();
     if (run.since >= BREAK_EVERY) { run.since = 0; wait = BREAK_MIN * 60000; run.say += " Taking a " + BREAK_MIN + "-minute break."; }
-    else run.say += " Next in " + wait / 1000 + " seconds.";
+    else { const n = run.list[run.i]; run.say += n ? " Next: " + n.name + "'s " + (run.step === "page" ? "genre page" : "chart") + " in " + wait / 1000 + " seconds." : ""; }
     renderPanel();
     run.timer = setTimeout(runGo, wait);
   }
@@ -499,7 +502,7 @@
   }
   function runView() { // the Filters panel's part for it
     if (!state.pack || !helper) return null;
-    if (!helperRuns || !/^(1\.([5-9]|\d\d)|[2-9])/.test(helper)) return el("p", { class: "note" }, "To update every genre from RYM in one go, update the RYM helper to 1.5: get its new version, then reload it in chrome://extensions.");
+    if (!helperRuns || !/^(1\.([6-9]|\d\d)|[2-9])/.test(helper)) return el("p", { class: "note" }, "To update every genre from RYM in one go, update the RYM helper to 1.6: get its new version, then reload it in chrome://extensions.");
     const box = el("div", { class: "rymRun" });
     if (run) {
       const n = run.list.length;

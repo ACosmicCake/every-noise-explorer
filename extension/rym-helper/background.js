@@ -47,7 +47,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       const slug = mine.slug;
       if (mine.run) { w[me] = { ...mine, slug: null, at: Date.now() }; } else delete w[me];
       await save(w);
-      tell(mine.from, { type: "page", page: { enRym: 1, slug, url: msg.url, html: msg.html } });
+      tell(mine.from, { type: "page", page: { enRym: 1, slug, url: msg.url, html: msg.html, genre: !!msg.genre } });
       if (!mine.run) {
         chrome.tabs.update(mine.from, { active: true }, quiet);
         setTimeout(() => chrome.tabs.remove(me, quiet), 600);
