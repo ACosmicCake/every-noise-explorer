@@ -9,11 +9,12 @@
      Filters sheets (app.js), and a genre's albums on a page like a genre's page.
    Favorites: a star on a genre and on each album, kept in localStorage "en-rym-favs" (and the sync gist, sync.js), shown
    on the one Favorites page of each build (app.js).
-   Fetched from RYM: a genre the archive left without albums or a description gets a "Fetch from RYM" button. One press
-   loads that genre's live page once, as a person opening it would (the phone app in a hidden browser of its own; the
-   website only through the local server of Start Every Noise.bat, scripts/serve.py, since a page can't read RYM's
-   site), reads its description and albums, and keeps them in localStorage "en-rym-added" (and the sync gist), labelled
-   "From RYM" with the date. scripts/merge_rym_added.py puts a downloaded copy into data/rym.js for everyone.
+   Fetched from RYM: a genre the archive left without albums or a description gets a "Fetch from RYM" button. RYM shows
+   automated visits a check (Cloudflare), so the person always opens the page and passes it: the phone app opens the
+   genre's page on screen and reads it once the genre shows; the website opens it in a tab, where the "Send to Every
+   Noise" bookmark (made in RYM mode's Filters) sends the page back to this tab, or copies it for "Paste from RYM".
+   What it reads is kept in localStorage "en-rym-added" (and the sync gist), labelled "From RYM" with the date.
+   scripts/merge_rym_added.py puts a downloaded copy into data/rym.js for everyone.
    API: window.RYMMode (open, close, search, setTier, setSort, tiers, sorts, dig, escape, select, want). */
 (() => {
   const $ = id => document.getElementById(id);
@@ -143,19 +144,17 @@
     return TIERS.map(([k, t]) => [k, t, state.pack.genres.filter(g => inTier(g, k)).length, TIER_SAY[k] || ""]);
   }
 
-  // ---------- Fetch from RYM: one genre's live page, read once on request, for a genre the archive left empty.
-  // RYM doesn't offer this and may refuse automated visits, so it is one genre per press, at most one every 30 seconds,
-  // and a refusal is said as it is, with the page's link to open by hand. Kept on this device ("en-rym-added", a list of
-  // { slug, at, url, desc, albums }) and in the sync gist, and merged over the archive's empty genre when the pack loads.
-  const ADDED = "en-rym-added", GAP = 30000;
+  // ---------- Fetch from RYM: one genre's live page, opened by the person, for a genre the archive left empty.
+  // RYM puts automated visits through a check (Cloudflare) that a person has to pass, so nothing here visits RYM by
+  // itself: the phone app shows the page on screen and reads it once the genre shows (RymFetch.java), and the website
+  // opens it in a tab, from where the "Send to Every Noise" bookmark sends the page here (or copies it, for "Paste from
+  // RYM"). Kept on this device ("en-rym-added", a list of { slug, at, url, desc, albums }) and in the sync gist, and
+  // merged over the archive's empty genre when the pack loads.
+  const ADDED = "en-rym-added";
   const addedLoad = () => { try { const v = JSON.parse(localStorage.getItem(ADDED)); return Array.isArray(v) ? v.filter(r => r && r.slug) : []; } catch { return []; } };
-  let lastFetch = 0, fetching = null;
+  let fetching = null;
   const needsFetch = g => !g.albums.length || !g.desc;
-  function fetcher() { // how this copy can reach RYM: the phone app's own browser, the local server, or not at all
-    if (window.Android && typeof window.Android.rymFetch === "function") return "app";
-    if (/^https?:$/.test(location.protocol) && /^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return "local";
-    return null;
-  }
+  const inApp = () => !!(window.Android && typeof window.Android.rymFetch === "function");
   function applyAdded(g, r) {
     if (!g._orig) g._orig = { desc: g.desc, albums: g.albums, tier: g.tier };
     const o = g._orig;
@@ -165,20 +164,15 @@
     g._fetchUrl = r.url || "";
     derive(g);
   }
-  function getPage(slug, show) { // -> { html } or { blocked } or { error }; show: the app opens the page on screen
-    const how = fetcher();
-    if (how === "app") return new Promise(ok => {
+  function appPage(slug) { // the phone app: RYM's page on screen until the genre shows -> { html } or { error }
+    return new Promise(ok => {
       let t = 0;
       const got = (s, d) => { if (s === slug) done(d); };
       const done = d => { clearTimeout(t); if (window.rymFetched === got) window.rymFetched = null; ok(d || { error: "No answer." }); };
-      t = setTimeout(() => done({ error: "RYM didn't answer in time." }), show ? 200000 : 60000);
+      t = setTimeout(() => done({ error: "RYM's page didn't show the genre in time." }), 200000);
       window.rymFetched = got;
-      try { window.Android.rymFetch(slug, !!show); } catch (e) { done({ error: "This version of the app can't fetch from RYM. Update it." }); }
+      try { window.Android.rymFetch(slug, true); } catch (e) { done({ error: "This version of the app can't fetch from RYM. Update it." }); }
     });
-    return fetch("/rym-fetch?slug=" + encodeURIComponent(slug), { cache: "no-store" }).then(async r => {
-      if (r.status === 404 || r.status === 501) return { error: "Start Every Noise.bat is running the old server. Close its window and start it again." };
-      return r.json();
-    }, () => ({ error: "The local server isn't answering. Start it with Start Every Noise.bat." }));
   }
   const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   const abs = u => !u ? "" : u.startsWith("//") ? "https:" + u : u.startsWith("/") ? "https://rateyourmusic.com" + u : u;
@@ -214,41 +208,83 @@
   }
   const releaseType = u => ({ album: "Album", ep: "EP", single: "Single", comp: "Compilation", mixtape: "Mixtape", video: "Video", djmix: "DJ Mix" })[(/\/release\/([^/]+)\//.exec(u || "") || [])[1]] || "";
   const countOf = s => { const m = /([\d.,]+)\s*([km])?/i.exec(s || ""); if (!m) return null; const n = parseFloat(m[1].replace(/,/g, "")); return Math.round(n * (m[2] ? (m[2].toLowerCase() === "k" ? 1e3 : 1e6) : 1)); };
-  async function fetchGenre(g, box, show) {
-    const tell = (msg, ...more) => box.replaceChildren(el("p", { class: "rymFetchSay" }, msg), ...more);
-    const open = () => ext(genreUrl(g), "Open it on RYM", "btn small");
-    if (!fetcher()) return tell(IN_APP ? "Update the app to fetch from RYM." : "Fetching from RYM works in the phone app, or in your own copy started with Start Every Noise.bat. A web page can't read RYM's site.", open());
-    if (fetching) return tell("Already fetching " + fetching + ". One genre at a time.");
-    const wait = lastFetch + GAP - Date.now();
-    if (wait > 0 && !show) return tell(`Wait ${Math.ceil(wait / 1000)} seconds: one genre every 30 seconds, so RYM isn't hammered.`);
-    fetching = g.name; lastFetch = Date.now();
-    tell("Opening " + g.name + " on RYM…");
-    let d;
-    try { d = await getPage(g.slug, show); } catch (e) { d = { error: e.message }; }
-    fetching = null; lastFetch = Date.now();
-    if (d.blocked && d.canShow) return tell("RYM is checking for automated browsing. Open its page to pass the check yourself; it closes by itself once the genre shows.",
-      el("button", { class: "btn small solid primary", type: "button", onclick: () => fetchGenre(g, box, true) }, "Show RYM's check"), open());
-    if (d.blocked || d.status === 403 || d.status === 429 || d.status === 503) return tell("RYM refused the visit (" + (d.status === 429 ? "too many visits; try again later" : "it checks for automated browsing") + "). Nothing was changed.", open());
-    if (d.status === 404) return tell("RYM has no page for this genre at " + genreUrl(g) + ".", open());
-    if (d.error || !d.html) return tell(d.error || "RYM answered " + (d.status || "nothing") + ".", open());
-    const p = parseGenrePage(d.html);
-    if (p.blocked) return tell("RYM showed a check for automated browsing instead of the page. Nothing was changed.", open());
-    if (p.missing) return tell("That page didn't look like a RYM genre page. Nothing was changed.", open());
-    if (!p.albums.length && !(p.desc && !g.desc)) return tell("RYM's page has nothing new for this genre yet: no albums" + (g.desc ? "" : " and no description") + ".", open());
-    const at = new Date().toISOString().slice(0, 10), url = genreUrl(g);
-    const rec = { slug: g.slug, at, url, desc: p.desc, albums: p.albums.map(a => ({ ...a, reviews: null, spotify: null, youtube: null, source: "fetched", fetched: at })) };
+  // the bookmark: run on a RYM genre page, it sends the page's description, charts and releases to the Every Noise tab
+  // that opened it, and copies them too, for "Paste from RYM" when that tab can't be reached. It reads only that page.
+  const BOOKMARK = "javascript:" + encodeURIComponent(`(()=>{var m=/^\\/genre\\/([^/]+)\\/?$/.exec(location.pathname);if(!/(^|\\.)rateyourmusic\\.com$/.test(location.hostname)||!m){alert("Open a genre's page on RateYourMusic first, then press this bookmark.");return}var q=function(s){return Array.prototype.map.call(document.querySelectorAll(s),function(e){return e.outerHTML}).join("")};var d={enRym:1,slug:decodeURIComponent(m[1]),url:location.href,html:"<title>"+document.title.replace(/</g,"")+"</title>"+q(".page_genre_description")+q("#page_genre_section_charts")+q("li[id^=component_discography_item_]")};var t=JSON.stringify(d),sent=0;try{navigator.clipboard.writeText(t)}catch(e){}addEventListener("message",function(e){if(e.data&&e.data.enRymGot===d.slug){sent=1;document.title="Sent to Every Noise";setTimeout(function(){window.close()},700)}});try{if(window.opener)window.opener.postMessage(d,"*")}catch(e){}setTimeout(function(){if(!sent)alert("Copied. In Every Noise, press Paste from RYM on this genre.")},1500)})()`);
+  function bookmarkLink() {
+    return el("a", { class: "btn small rymMark", href: BOOKMARK, title: "Drag this to your bookmarks bar", onclick: e => { e.preventDefault(); alert("Drag this button to your bookmarks bar. Then, on a RYM genre page, press the bookmark to send the page here."); } }, "Send to Every Noise");
+  }
+  function takePage(g, html, url) { // a RYM genre page's HTML -> kept and shown; or the reason it wasn't, as a string
+    const p = parseGenrePage(html);
+    if (p.blocked) return "That was RYM's check, not the genre's page. Pass the check, then try again.";
+    if (p.missing) return "That didn't look like a RYM genre page. Nothing was changed.";
+    if (!p.albums.length && !(p.desc && !g.desc)) return "RYM's page has nothing new for this genre yet: no albums" + (g.desc ? "" : " and no description") + ".";
+    const at = new Date().toISOString().slice(0, 10);
+    const rec = { slug: g.slug, at, url: url || genreUrl(g), desc: p.desc, albums: p.albums.map(a => ({ ...a, reviews: null, spotify: null, youtube: null, source: "fetched", fetched: at })) };
     const all = addedLoad().filter(r => r.slug !== g.slug); all.unshift(rec);
     try { localStorage.setItem(ADDED, JSON.stringify(all)); } catch {}
     if (window.GistSync) window.GistSync.changed();
     applyAdded(g, rec);
-    renderAlbums(g); if (!PHONE) { renderList(); renderPanel(); }
+    if (state.mount && state.genre === g.slug) renderAlbums(g);
+    if (!PHONE && state.mount) { renderList(); renderPanel(); }
+    return "";
+  }
+  function takeSent(d) { // what the bookmark sent or copied: { enRym, slug, url, html } -> "" or the reason
+    if (!d || d.enRym !== 1 || typeof d.slug !== "string" || typeof d.html !== "string") return "That isn't a page from the Send to Every Noise bookmark.";
+    const g = state.pack && state.pack.genres.find(x => x.slug === d.slug);
+    if (!g) return "This archive has no RYM genre called " + d.slug + ".";
+    const url = /^https:\/\/(www\.)?rateyourmusic\.com\/genre\//.test(d.url || "") ? d.url : "";
+    return takePage(g, d.html, url);
+  }
+  addEventListener("message", e => { // the bookmark, in the RYM tab this page opened
+    if (!/^https:\/\/(www\.)?rateyourmusic\.com$/.test(e.origin) || !e.data || e.data.enRym !== 1) return;
+    const why = takeSent(e.data);
+    if (!why && e.source) e.source.postMessage({ enRymGot: e.data.slug }, e.origin);
+    const box = document.querySelector(".rymFetch");
+    if (box && why) box.replaceChildren(el("p", { class: "rymFetchSay" }, why));
+  });
+  async function pasteSent(g, box, tell) {
+    let t = "";
+    try { t = await navigator.clipboard.readText(); } catch {}
+    if (!t) { // no clipboard access: a box to paste into
+      const area = el("textarea", { class: "rymPaste", rows: 2, placeholder: "Paste here (Ctrl+V)", "aria-label": "Paste what the bookmark copied" });
+      area.addEventListener("input", () => { const why = fromText(area.value); if (why) tell(why); });
+      tell("Paste what the bookmark copied:", area); area.focus();
+      return;
+    }
+    const why = fromText(t); if (why) tell(why);
+    function fromText(x) {
+      let d; try { d = JSON.parse(x); } catch { return "The clipboard doesn't hold a page from the bookmark. Press the bookmark on RYM's genre page first."; }
+      if (d && d.slug && d.slug !== g.slug) return "That's RYM's page for " + d.slug + ", not this genre. Open " + g.name + " on RYM and press the bookmark there.";
+      return takeSent(d);
+    }
+  }
+  async function fetchGenre(g, box) {
+    const tell = (msg, ...more) => box.replaceChildren(el("p", { class: "rymFetchSay" }, msg), ...more);
+    if (inApp()) {
+      if (fetching) return tell("Already fetching " + fetching + ". One genre at a time.");
+      fetching = g.name;
+      tell("RYM's page is open: pass its check if it asks, and it closes by itself once the genre shows.");
+      let d; try { d = await appPage(g.slug); } catch (e) { d = { error: e.message }; }
+      fetching = null;
+      const again = el("button", { class: "btn small", type: "button", onclick: () => fetchGenre(g, box) }, "Try again");
+      if (d.status === 404) return tell("RYM has no page for this genre at " + genreUrl(g) + ".");
+      if (d.error || !d.html) return tell(d.error || "RYM's page didn't come through.", again);
+      const why = takePage(g, d.html, d.url);
+      if (why) tell(why, again);
+      return;
+    }
+    if (IN_APP) return tell("Update the app to fetch from RYM.");
+    window.open(genreUrl(g), "en-rym"); // not noopener: the bookmark sends the page back to this tab
+    tell("RYM's page is open in a new tab. Pass its check if it asks, then press your Send to Every Noise bookmark there. No bookmark yet? Drag this one to your bookmarks bar:",
+      bookmarkLink(), el("button", { class: "btn small", type: "button", onclick: () => pasteSent(g, box, tell) }, "Paste from RYM"));
   }
   function fetchBox(g) { // the button, on a genre still missing albums or a description
     if (!needsFetch(g)) return null;
     const box = el("div", { class: "rymFetch" });
     const what = !g.albums.length && !g.desc ? "albums and description" : !g.albums.length ? "albums" : "description";
-    box.append(el("button", { class: "btn small solid primary", type: "button", title: "Loads this one genre's page on RYM, once, and keeps what it finds on this device", onclick: () => fetchGenre(g, box) }, "Fetch from RYM"),
-      el("p", { class: "rymFetchSay" }, "The archive has no " + what + " for it. This opens its live RYM page once, like a visit, and adds what it finds here, labelled From RYM."));
+    box.append(el("button", { class: "btn small solid primary", type: "button", title: "Opens this genre's page on RYM for you, and adds what it shows here", onclick: () => fetchGenre(g, box) }, "Fetch from RYM"),
+      el("p", { class: "rymFetchSay" }, "The archive has no " + what + " for it. This opens its live RYM page for you (pass RYM's check if it asks) and adds what it shows here, labelled From RYM."));
     return box;
   }
   function addedExport() { // website: the fetched genres as a file, for scripts/merge_rym_added.py
@@ -835,6 +871,7 @@
       el("p", { class: "note" }, pk ? `${plural(pk.genres.length, "genre")}: ${fmt(withAlbums)} with an album, ${fmt(ten)} with 10 or more. The archive is a snapshot: capture dates are on every genre. Anything from elsewhere is labelled: Curated, Added, or Not from RYM.` : "Loading the archive…"),
       pk && pk.genres.some(g => g._fetched) ? el("p", { class: "note" }, plural(pk.genres.filter(g => g._fetched).length, "genre") + " filled in with Fetch from RYM, kept in this browser. ",
         el("button", { class: "link", type: "button", onclick: addedExport, title: "A file for scripts/merge_rym_added.py, which adds them to data/rym.js" }, "Download them")) : null,
+      el("p", { class: "note" }, "Fetch from RYM opens a genre's page on RYM in a tab. This bookmark sends that page back here: drag it to your bookmarks bar. ", bookmarkLink()),
       el("p", { class: "note" }, "Charts, genres, ratings and descriptions are RateYourMusic's (", el("a", { href: "https://rateyourmusic.com/", target: "_blank", rel: "noopener" }, "rateyourmusic.com"), "), shared here with its developers' permission, from pages the Internet Archive's Wayback Machine saved."));
   }
 
