@@ -115,7 +115,7 @@ function applyFilters() {
   if (isWeird()) applyWeird(); else if (isUnder()) applyUnder(); else if (isWorld()) applyWorld(); else applyExplore();
   sortResults(); afterFilter();
 }
-function afterFilter() { renderList(); if (playing || from === "results") $("fromLbl").textContent = from === "mine" ? `My genres (${favG.length})` : from === "results" ? `${MODES[S.mode][0]} list (${num(results.length)})` : "All genres"; }
+function afterFilter() { renderList(); if (playing || from === "results") $("fromLbl").textContent = fromName(); }
 function applyExplore() {
   const groups = parseQuery(S.q), ranges = Object.entries(S.range), bump = (m, set) => { for (const t of set) m.set(t, (m.get(t) || 0) + 1); };
   results = []; famC = new Map(); regC = new Map();
@@ -653,9 +653,17 @@ function startGenre(g) { // a genre from the start: its artist when an artist is
   if (playing !== g) { if (playing) remember(); playing = g; misses = 0; const t = ++turn; loadSongs(g).then(list => { if (playing !== g || t !== turn) return; const n = list.findIndex(s => s.track_id === g.track_id); setSong(g, Math.max(0, n)); start(g); renderNow(); }); renderNow(); return; }
   play(g);
 }
-let from = store.get("en-from", "all"); if (from === "mine") from = "mine"; else if (from !== "results") from = "all";
+let from = store.get("en-from", "all"); if (!["mine", "results", "rym"].includes(from) || (from === "rym" && !window.RYM_PACK)) from = "all";
+const listName = () => isRym() ? "Explore" : MODES[S.mode][0]; // the Every Noise list Shuffle can draw from (RYM mode's list is RYM's)
+const fromName = () => from === "mine" ? `My genres (${favG.length})` : from === "results" ? `${listName()} list (${num(results.length)})` : from === "rym" ? "All RYM genres" : "All genres";
+function shuffleRym() { // a random genre from the whole RYM archive, its top album playing on its page in RYM mode
+  if (!window.RYMMode || !window.RYM_PACK) { toast("RYM is not installed in this build."); setFrom("all"); return shuffle(); }
+  setMode("rym"); show("explore");
+  RYMMode.shuffleAll(); // now if RYM's archive is loaded, else once it is
+}
 const favGenres = () => favG.map(k => bySlug.get(k)).filter(Boolean);
 function shuffle() {
+  if (from === "rym") return shuffleRym();
   let pool = from === "mine" ? favGenres() : from === "results" ? results : G;
   if (!pool.length) { toast(from === "mine" ? "Star a few genres first. Shuffling all genres." : "Nothing in the list. Shuffling all genres."); pool = G; }
   let fresh = pool.filter(g => g !== playing && (from === "all" || !heard.has(g.slug)));
@@ -805,7 +813,7 @@ function renderNow() {
   $("likeGenre").disabled = !g; $("likeGenre").setAttribute("aria-pressed", fg); $("likeGenre").setAttribute("aria-label", fg ? "In your genres" : "Star this genre");
   $("next").disabled = $("byNext").disabled = !g; $("prev").disabled = !back.length;
   $("byNext").setAttribute("aria-pressed", stay);
-  $("fromLbl").textContent = from === "mine" ? `My genres (${favG.length})` : from === "results" ? `${MODES[S.mode][0]} list (${num(results.length)})` : "All genres";
+  $("fromLbl").textContent = fromName();
   // the small player under the other screens
   const mini = !!g && (view !== "now" || !$("page").hidden);
   $("mini").hidden = !mini; document.body.classList.toggle("mini", mini);
@@ -855,8 +863,9 @@ $("sArtist").onclick = () => playing && artistSheet(playing, artistOf(playing));
 $("nowMore").onclick = () => sheet("Playing", body => {
   const g = playing, out = [];
   out.push(el("h3", { textContent: "Shuffle from" }), el("div", { className: "card" },
-    opt("shuffle", "All genres", `${num(N)} genres`, () => { setFrom("all"); refill(); }, from === "all"),
-    opt(MODES[S.mode][1], `The ${MODES[S.mode][0]} list`, `${num(results.length)} genres, as filtered in Explore`, () => { setFrom("results"); refill(); }, from === "results"),
+    opt("shuffle", "All genres", `Every Noise's ${num(N)} genres, a song each`, () => { setFrom("all"); refill(); }, from === "all"),
+    window.RYM_PACK ? opt(MODES.rym[1], "All RYM genres", "Every genre in the RYM archive, playing its top album", () => { setFrom("rym"); refill(); }, from === "rym") : null,
+    opt(MODES[isRym() ? "explore" : S.mode][1], `The ${listName()} list`, `${num(results.length)} genres, as filtered in Explore`, () => { setFrom("results"); refill(); }, from === "results"),
     opt("star", "My genres", plural(favG.length, "starred genre"), () => { setFrom("mine"); refill(); }, from === "mine")));
   if (g) {
     const spOk = spId(g.track_id), q = encodeURIComponent(`${g.artist} ${g.track}`), st = Sp.status();
