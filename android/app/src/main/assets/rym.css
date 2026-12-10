@@ -93,3 +93,7 @@ body[data-mode=rym][data-card] #rymCard.on { display: block; }
 .rymYtBar input.rymSeek::-moz-range-track { height: 6px; border-radius: 3px; background: var(--marks), linear-gradient(90deg, var(--accent) var(--at, 0%), var(--rest) var(--at, 0%)); }
 .rymYtBar input.rymSeek::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 0; }
 .rymTime { flex: none; font-size: 12.5px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.rymYtBar .rymSkip { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin: 0 -6px; padding: 0; border: 0; border-radius: 20px; background: none; color: var(--ink); cursor: pointer; }
+.rymYtBar .rymSkip[hidden] { display: none; } .rymYtBar .rymSkip:disabled { opacity: .35; cursor: default; } .rymYtBar .rymSkip svg { width: 22px; height: 22px; }
+.rymYtBar:has(.rymSkip:not([hidden])) { flex-wrap: wrap; row-gap: 0; } .rymYtBar:has(.rymSkip:not([hidden])) input.rymSeek { flex-basis: 100%; order: -1; }
+.rymYtBar:has(.rymSkip:not([hidden])) .rymTime { flex: 1; order: 1; text-align: center; } .rymYtBar .rymSkip + input + .rymSkip { order: 2; }

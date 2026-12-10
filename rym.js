@@ -468,10 +468,13 @@
     let dragging = false;
     seekr.addEventListener("input", () => { dragging = true; });
     seekr.addEventListener("change", () => { dragging = false; const pr = progress(); if (pr) seek(seekr.value / 1000 * pr.dur); });
-    const bar = el("div", { class: "rymYtBar", hidden: true }, seekr, time), wrap = el("div", {}, bar, box);
+    const sb = (d, label, path) => { const b = el("button", { type: "button", class: "rymSkip", "aria-label": label, title: label, onclick: () => skipSong(d) }); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="currentColor"/></svg>`; return b; };
+    const back = sb(-1, "Previous song", "M11.5 6.5v11L4 12zM20 6.5v11L12.5 12z"), on = sb(1, "Next song", "M4 6.5v11l7.5-5.5zM12.5 6.5v11L20 12z");
+    const bar = el("div", { class: "rymYtBar", hidden: true }, back, seekr, on, time), wrap = el("div", {}, bar, box);
     const fill = () => {
       if (state.player !== p) return;
       const pr = progress(); bar.hidden = !pr;
+      const marked = !!(pr && pr.songs.length > 1); back.hidden = on.hidden = !marked; if (marked && pr.song) on.disabled = pr.song.n >= pr.song.of;
       if (pr) { if (!dragging) seekr.value = Math.round(pr.pos / pr.dur * 1000); time.textContent = clock(pr.pos) + " / " + clock(pr.dur); seekr.style.setProperty("--at", (pr.pos / pr.dur * 100).toFixed(2) + "%"); seekr.style.setProperty("--marks", pr.marks.map(m => `linear-gradient(var(--base),var(--base)) ${(m / pr.dur * 100).toFixed(2)}% 50% / 2px 100% no-repeat`).join(",") || "none"); }
       const tl = ytTimeline(p), now = songNow(p);
       if (!tl.songs.length) { box.hidden = true; return; }
