@@ -254,10 +254,33 @@
     }
     const why = fromText(t); if (why) tell(why);
     function fromText(x) {
-      let d; try { d = JSON.parse(x); } catch { return "The clipboard doesn't hold a page from the bookmark. Press the bookmark on RYM's genre page first."; }
+      let d; try { d = JSON.parse(x); } catch { return "Nothing from RYM was copied yet. On RYM's genre page, press the Send to Every Noise bookmark first (the genre has to be showing, not RYM's check), then Paste from RYM."; }
       if (d && d.slug && d.slug !== g.slug) return "That's RYM's page for " + d.slug + ", not this genre. Open " + g.name + " on RYM and press the bookmark there.";
       return takeSent(d);
     }
+  }
+  // the RYM helper (extension/rym-helper, a Chrome extension loaded once): it opens the RYM tab, waits while the person
+  // passes RYM's check, sends the page back here and closes the tab. Without it, the bookmark and Paste from RYM.
+  let helper = "", asked = null; // helper: its version once it answers; asked: { g, box } of the genre being fetched
+  const fromHelper = e => { try { return JSON.parse(e.detail) || {}; } catch { return {}; } };
+  const askedTell = (msg, ...more) => { if (asked && asked.box.isConnected) asked.box.replaceChildren(el("p", { class: "rymFetchSay" }, msg), ...more); };
+  const again = () => asked ? el("button", { class: "btn small", type: "button", onclick: (a => () => fetchGenre(a.g, a.box))(asked) }, "Try again") : null;
+  addEventListener("en-rym-ext:ready", e => { helper = fromHelper(e).version || "1"; });
+  addEventListener("en-rym-ext:opened", e => { const d = fromHelper(e); if (d.error) { askedTell(d.error, again()); asked = null; } });
+  addEventListener("en-rym-ext:closed", () => { askedTell("The RYM tab was closed before the genre showed. Nothing was changed.", again()); asked = null; });
+  addEventListener("en-rym-ext:page", e => {
+    const d = fromHelper(e), why = takeSent(d);
+    if (why) askedTell(why, again());
+    asked = null;
+  });
+  dispatchEvent(new Event("en-rym-ext:ping"));
+  function helperSetup(g, box, tell) { // how to install the helper, and the bookmark for now
+    const steps = el("ol", { class: "rymSteps" },
+      el("li", {}, "In Chrome, open ", el("code", {}, "chrome://extensions"), " and switch on Developer mode (top right)."),
+      el("li", {}, "Press Load unpacked and choose the ", el("code", {}, "extension\\rym-helper"), " folder inside your Every Noise folder."),
+      el("li", {}, "Reload this page and press Fetch from RYM again."));
+    tell("One-time setup: the RYM helper extension makes this automatic. It opens the RYM tab, waits while you pass RYM's check, brings the albums back here and closes the tab.", steps,
+      el("button", { class: "btn small", type: "button", onclick: () => { window.open(genreUrl(g), "en-rym"); tell("RYM's page is open in a new tab. Once the genre shows, press your Send to Every Noise bookmark there. To add the bookmark, drag this to your bookmarks bar:", bookmarkLink(), el("button", { class: "btn small", type: "button", onclick: () => pasteSent(g, box, tell) }, "Paste from RYM")); } }, "Use the bookmark instead"));
   }
   async function fetchGenre(g, box) {
     const tell = (msg, ...more) => box.replaceChildren(el("p", { class: "rymFetchSay" }, msg), ...more);
@@ -275,9 +298,11 @@
       return;
     }
     if (IN_APP) return tell("Update the app to fetch from RYM.");
-    window.open(genreUrl(g), "en-rym"); // not noopener: the bookmark sends the page back to this tab
-    tell("RYM's page is open in a new tab. Pass its check if it asks, then press your Send to Every Noise bookmark there. No bookmark yet? Drag this one to your bookmarks bar:",
-      bookmarkLink(), el("button", { class: "btn small", type: "button", onclick: () => pasteSent(g, box, tell) }, "Paste from RYM"));
+    if (!helper) return helperSetup(g, box, tell);
+    if (asked && asked.box.isConnected && asked.g !== g) return tell("Already fetching " + asked.g.name + ". Finish or close that RYM tab first.");
+    asked = { g, box };
+    tell("RYM's page is open in the next tab. Pass its check if it asks; the albums come back here by themselves and the tab closes.");
+    dispatchEvent(new CustomEvent("en-rym-ext:fetch", { detail: JSON.stringify({ slug: g.slug }) }));
   }
   function fetchBox(g) { // the button, on a genre still missing albums or a description
     if (!needsFetch(g)) return null;
@@ -877,7 +902,8 @@
       el("p", { class: "note" }, pk ? `${plural(pk.genres.length, "genre")}: ${fmt(withAlbums)} with an album, ${fmt(ten)} with 10 or more. The archive is a snapshot: capture dates are on every genre. Anything from elsewhere is labelled: Curated, Added, or Not from RYM.` : "Loading the archive…"),
       pk && pk.genres.some(g => g._fetched) ? el("p", { class: "note" }, plural(pk.genres.filter(g => g._fetched).length, "genre") + " filled in with Fetch from RYM, kept in this browser. ",
         el("button", { class: "link", type: "button", onclick: addedExport, title: "A file for scripts/merge_rym_added.py, which adds them to data/rym.js" }, "Download them")) : null,
-      el("p", { class: "note" }, "Fetch from RYM opens a genre's page on RYM in a tab. This bookmark sends that page back here: drag it to your bookmarks bar. ", bookmarkLink()),
+      helper ? el("p", { class: "note" }, "The RYM helper extension is installed: Fetch from RYM opens the genre's page, waits while you pass RYM's check, and brings it back by itself.")
+        : el("p", { class: "note" }, "Fetch from RYM is automatic with the RYM helper extension (extension\\rym-helper: Load unpacked in chrome://extensions). Without it, this bookmark sends a RYM genre page back here: drag it to your bookmarks bar. ", bookmarkLink()),
       el("p", { class: "note" }, "Charts, genres, ratings and descriptions are RateYourMusic's (", el("a", { href: "https://rateyourmusic.com/", target: "_blank", rel: "noopener" }, "rateyourmusic.com"), "), shared here with its developers' permission, from pages the Internet Archive's Wayback Machine saved."));
   }
 
