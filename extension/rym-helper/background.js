@@ -8,7 +8,7 @@ const KEY = "waiting"; // { [RYM tab id]: { from: Every Noise tab id, slug (null
 const load = () => chrome.storage.session.get(KEY).then(o => o[KEY] || {});
 const save = w => chrome.storage.session.set({ [KEY]: w });
 const quiet = () => void chrome.runtime.lastError;
-const genreUrl = (slug, kind) => kind === "chart" ? "https://rateyourmusic.com/charts/top/album/all-time/g:" + encodeURIComponent(slug) + "/" : "https://rateyourmusic.com/genre/" + encodeURIComponent(slug) + "/";
+const genreUrl = (slug, kind) => kind === "chart" ? "https://rateyourmusic.com/charts/top/album/all-time/g:" + encodeURIComponent(slug).replace(/-/g, "%2d") + "/" /* RYM writes a dash in a chart's genre as %2d */ : "https://rateyourmusic.com/genre/" + encodeURIComponent(slug) + "/";
 const tell = (tab, msg) => chrome.tabs.sendMessage(tab, msg, quiet);
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
