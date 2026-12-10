@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Every Noise RYM helper",
-  "version": "1.2",
+  "version": "1.3",
   "description": "Fetch from RYM for Every Noise Explorer: opens a genre's RateYourMusic page, waits while you pass RYM's check, and sends the page back.",
   "permissions": [
     "tabs",
@@ -25,7 +25,9 @@
     {
       "matches": [
         "https://rateyourmusic.com/genre/*",
-        "https://www.rateyourmusic.com/genre/*"
+        "https://www.rateyourmusic.com/genre/*",
+        "https://rateyourmusic.com/charts/top/album/all-time/*",
+        "https://www.rateyourmusic.com/charts/top/album/all-time/*"
       ],
       "js": [
         "rym.js"

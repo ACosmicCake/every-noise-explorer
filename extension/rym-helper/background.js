@@ -8,7 +8,7 @@ const KEY = "waiting"; // { [RYM tab id]: { from: Every Noise tab id, slug (null
 const load = () => chrome.storage.session.get(KEY).then(o => o[KEY] || {});
 const save = w => chrome.storage.session.set({ [KEY]: w });
 const quiet = () => void chrome.runtime.lastError;
-const genreUrl = slug => "https://rateyourmusic.com/genre/" + encodeURIComponent(slug) + "/";
+const genreUrl = (slug, kind) => kind === "chart" ? "https://rateyourmusic.com/charts/top/album/all-time/g:" + encodeURIComponent(slug) + "/" : "https://rateyourmusic.com/genre/" + encodeURIComponent(slug) + "/";
 const tell = (tab, msg) => chrome.tabs.sendMessage(tab, msg, quiet);
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -16,18 +16,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     const w = await load(), me = sender.tab.id, mine = w[me];
     for (const [id, x] of Object.entries(w)) if (Date.now() - x.at > 15 * 60000) delete w[id]; // forgotten tabs
-    if (msg.type === "fetch") { // from Every Noise: { slug, run }
+    if (msg.type === "fetch") { // from Every Noise: { slug, run, kind: "page" (the genre page) or "chart" }
       if (!/^[\p{L}\p{N}][\p{L}\p{N}-]{0,99}$/u.test(msg.slug || "")) return reply({ error: "Not a RYM genre." });
       const ours = Object.entries(w).find(([, x]) => x.from === me && x.run);
       if (msg.run && ours) { // the run's tab moves on to the next genre
         const id = +ours[0];
         w[id] = { ...ours[1], slug: msg.slug, at: Date.now() };
         await save(w);
-        chrome.tabs.update(id, { url: genreUrl(msg.slug) }, t => { if (chrome.runtime.lastError || !t) { delete w[id]; save(w); reply({ error: "The RYM tab is gone." }); } else reply({ ok: true }); });
+        chrome.tabs.update(id, { url: genreUrl(msg.slug, msg.kind) }, t => { if (chrome.runtime.lastError || !t) { delete w[id]; save(w); reply({ error: "The RYM tab is gone." }); } else reply({ ok: true }); });
         return;
       }
       if (Object.values(w).some(x => x.slug)) return reply({ error: "Already fetching a genre. Finish or close that RYM tab first." });
-      const tab = await chrome.tabs.create({ url: genreUrl(msg.slug), active: !msg.run, openerTabId: me, index: sender.tab.index + 1 });
+      const tab = await chrome.tabs.create({ url: genreUrl(msg.slug, msg.kind), active: !msg.run, openerTabId: me, index: sender.tab.index + 1 });
       w[tab.id] = { from: me, slug: msg.slug, at: Date.now(), run: !!msg.run };
       await save(w);
       return reply({ ok: true });

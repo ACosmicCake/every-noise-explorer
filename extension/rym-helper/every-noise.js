@@ -6,7 +6,7 @@ const read = e => { try { return JSON.parse(e.detail) || {}; } catch { return {}
 window.addEventListener("en-rym-ext:ping", () => tell("ready", { version, run: true }));
 window.addEventListener("en-rym-ext:fetch", e => {
   const d = read(e);
-  chrome.runtime.sendMessage({ type: "fetch", slug: String(d.slug || ""), run: !!d.run }, r => tell("opened", { slug: d.slug, ...(r || { error: "The RYM helper didn't answer. Reload the page." }) }));
+  chrome.runtime.sendMessage({ type: "fetch", slug: String(d.slug || ""), run: !!d.run, kind: d.kind === "chart" ? "chart" : "page" }, r => tell("opened", { slug: d.slug, ...(r || { error: "The RYM helper didn't answer. Reload the page." }) }));
 });
 window.addEventListener("en-rym-ext:stop", () => chrome.runtime.sendMessage({ type: "stop" }, () => void chrome.runtime.lastError));
 chrome.runtime.onMessage.addListener(msg => {
