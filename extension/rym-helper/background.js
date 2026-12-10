@@ -15,7 +15,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!sender.tab) return;
   (async () => {
     const w = await load(), me = sender.tab.id, mine = w[me];
-    for (const [id, x] of Object.entries(w)) if (Date.now() - x.at > 15 * 60000) delete w[id]; // forgotten tabs
+    for (const [id, x] of Object.entries(w)) if (!x.run && Date.now() - x.at > 15 * 60000) delete w[id]; // forgotten tabs (a run's tab may wait for hours)
     if (msg.type === "fetch") { // from Every Noise: { slug, run, kind: "page" (the genre page) or "chart" }
       if (!/^[\p{L}\p{N}][\p{L}\p{N}-]{0,99}$/u.test(msg.slug || "")) return reply({ error: "Not a RYM genre." });
       const ours = Object.entries(w).find(([, x]) => x.from === me && x.run);
