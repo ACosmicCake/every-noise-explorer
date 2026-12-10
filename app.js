@@ -1244,10 +1244,10 @@ function fromSync(o) {
 }
 let syncSetup = false;
 GistSync.setup({
-  read: () => ({ genres: favG.slice(), songs: favS.map(toSync), sounds: favLoad("en-realm-favs"), rym: favLoad("en-rym-favs") }),
+  read: () => ({ genres: favG.slice(), songs: favS.map(toSync), sounds: favLoad("en-realm-favs"), rym: favLoad("en-rym-favs"), rymAdded: favLoad("en-rym-added") }),
   write(d) {
     favG = d.genres.slice(); favS = d.songs.map(fromSync); favKeep();
-    try { localStorage.setItem("en-realm-favs", JSON.stringify(d.sounds)); localStorage.setItem("en-rym-favs", JSON.stringify(d.rym || [])); } catch {}
+    try { localStorage.setItem("en-realm-favs", JSON.stringify(d.sounds)); localStorage.setItem("en-rym-favs", JSON.stringify(d.rym || [])); localStorage.setItem("en-rym-added", JSON.stringify(d.rymAdded || [])); } catch {}
     dispatchEvent(new Event("en-synced")); // realms.js and rym.js read their favorites again
     if ($("favDialog").open) renderFavList();
   },
@@ -1807,7 +1807,7 @@ function isRym() { return S.mode === "rym"; }
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261209k";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261210a";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });

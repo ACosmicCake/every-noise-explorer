@@ -47,6 +47,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     private SharedPreferences prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
     private String spotifyBack; // a sign-in that came back before the page was ready
+    private RymFetch rym; // RYM mode's Fetch from RYM: one genre's page, opened in a browser of its own
     /** In YouTube's frames only: the page counts as in sight, so the player doesn't stop when the screen goes off. */
     private static final String YT_AWAKE = "(function(){try{var d=Document.prototype,o=function(k,v){Object.defineProperty(d,k,{get:function(){return v},configurable:true})};o('hidden',false);o('webkitHidden',false);o('visibilityState','visible');o('webkitVisibilityState','visible');var stop=function(e){e.stopImmediatePropagation()};['visibilitychange','webkitvisibilitychange','freeze'].forEach(function(t){window.addEventListener(t,stop,true);document.addEventListener(t,stop,true)})}catch(e){}})();";
 
@@ -66,6 +67,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         s.setMediaPlaybackRequiresUserGesture(false); // YouTube's player starts when a song is chosen
         s.setAllowFileAccess(false);
         web.addJavascriptInterface(new Bridge(), "Android");
+        rym = new RymFetch(this, (slug, r) -> { if (web != null) web.evaluateJavascript("window.rymFetched && rymFetched(" + JSONObject.quote(slug) + "," + r + ")", null); });
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) { // YouTube's player goes on with the screen off
             Set<String> yt = new HashSet<>();
             for (String h : new String[]{"https://www.youtube.com", "https://youtube.com", "https://m.youtube.com", "https://www.youtube-nocookie.com"}) yt.add(h);
@@ -157,6 +159,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     protected void onDestroy() {
         if (PlayerService.listener == this) PlayerService.listener = null;
         if (isFinishing()) stopService(new Intent(this, PlayerService.class));
+        rym.destroy();
         web.destroy();
         web = null;
         super.onDestroy();
@@ -223,6 +226,11 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
         @JavascriptInterface
         public String version() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; } }
+
+        /** RYM mode: load one genre's page on rateyourmusic.com; the HTML comes back through window.rymFetched(slug, result).
+         *  show: open it on screen, so the person can pass RYM's check for automated browsing. */
+        @JavascriptInterface
+        public void rymFetch(String slug, boolean show) { main.post(() -> rym.start(slug, show)); }
 
         @JavascriptInterface
         public String load(String key) { return prefs.getString(key, null); }
