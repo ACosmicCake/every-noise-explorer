@@ -2,7 +2,8 @@
 /* Sync: favorites kept the same on the website and the phone app, through one private (secret) GitHub gist.
    Each device holds a GitHub token that may only touch gists (the "gist" scope). The token stays in this browser
    or app and is sent only to api.github.com. The gist holds one file, every-noise-favorites.json:
-     { v: 1, at: <ms>, genres: [slug], songs: [song], sounds: [realm favorite], rym: [RYM genre or album] }
+     { v: 1, at: <ms>, genres: [slug], songs: [song], sounds: [realm favorite], rym: [RYM genre or album],
+       rymAdded: [a RYM genre filled in with Fetch from RYM: { slug, at, url, desc, albums }] }
      song: { t: title, a: artist, g: genre slug, p: preview url, u: url, i: Spotify id, ...anything else the site keeps }
    A sync reads the gist, merges it with this device's favorites and writes both back. The merge is three-way, against
    what the last sync left (kept on this device): a favorite taken out on one device goes on the other too, and one
@@ -19,6 +20,7 @@ const LISTS = {
   songs: s => s.i ? "s:" + s.i : "n:" + fold(s.a) + "|" + fold(s.t),
   sounds: f => String(f.k),
   rym: f => String(f.k),
+  rymAdded: r => String(r.slug),
 };
 let page = null, busy = false, again = false, error = "", timer = 0;
 
@@ -66,7 +68,7 @@ async function findGist(token) { // the gist an earlier device made, else a new 
   const made = await gh("POST", "/gists", { description: "Every Noise favorites, kept in step by the website and the phone app", public: false, files: { [FILE]: { content: JSON.stringify(blank()) } } }, token);
   return made.id;
 }
-const blank = () => ({ v: 1, at: 0, genres: [], songs: [], sounds: [], rym: [] });
+const blank = () => ({ v: 1, at: 0, genres: [], songs: [], sounds: [], rym: [], rymAdded: [] });
 async function readGist(id) {
   const g = await gh("GET", "/gists/" + id), f = g.files && g.files[FILE];
   if (!f) return blank();
