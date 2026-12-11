@@ -221,6 +221,17 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         @JavascriptInterface
         public void openUrl(String url) { main.post(() -> open(Uri.parse(url))); }
 
+        /** Spotify isn't running: open it so it shows up in Spotify Connect, then come back here after a moment. Android
+         *  lets an app that just started an activity start another for a few seconds, so this brings Every Noise back. */
+        @JavascriptInterface
+        public void wakeSpotify() {
+            main.post(() -> open(Uri.parse("spotify:")));
+            main.postDelayed(() -> {
+                try { startActivity(new Intent(MainActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                catch (Exception e) { /* left in Spotify */ }
+            }, 3000);
+        }
+
         @JavascriptInterface
         public String model() { return (Build.MANUFACTURER + " " + Build.MODEL).trim(); } // to tell this phone from the other Spotify devices
 
