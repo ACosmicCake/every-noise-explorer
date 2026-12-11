@@ -73,6 +73,7 @@ const PARAMS = [...DIMS.slice(0, 5), { k: "rank", name: "Popularity rank" }];
 const num = v => Math.round(v).toLocaleString("en");
 
 function applyFilters() {
+  pools = {}; rymTests = {};
   if (isWeird()) return applyWeird();
   if (isUnder()) return applyUnder();
   if (isWorld()) return applyWorld();
@@ -1352,11 +1353,6 @@ function syncSave() {
 }
 SpotifyLink.onchange = () => { syncSave(); if (S.sel) { showSongs(S.sel); showFavBox(S.sel); } };
 $("dSave").onclick = () => { const g = dockG(); if (g) SpotifyLink.status(g).none ? favSong(g) : SpotifyLink.save(g); };
-function surprise() {
-  if (!isExplore()) return dig();
-  const pool = results.length > 1 ? results.filter(o => o !== dockG()) : results, g = pool[Math.floor(Math.random() * pool.length)];
-  if (g) { select(g, true); centre(g); }
-}
 function playFrom(h) { const [g, id] = h; if (g !== S.sel) select(g, false); playSong(g, Math.max(0, (g.songs || []).findIndex(o => o.track_id === id)), true); centre(g); }
 function goBack() { const h = back.pop(); if (!h) return; if (playing) fwd.push([playing, playing.track_id]); playFrom(h); }
 function goForward() { const h = fwd.pop(); if (!h) return; if (playing) back.push([playing, playing.track_id]); playFrom(h); }
@@ -1789,16 +1785,121 @@ function setMode(m, animate) {
   gone.fill(0); setBox(false); setHover(null); stopCam(); k = 1; tx = ty = 0; closeAxes();
   $("explorePanel").hidden = w || u || o; $("weirdPanel").hidden = !w; $("underPanel").hidden = !u; $("worldPanel").hidden = !o; $("boxBtn").hidden = w || u || o; $("axBtn").hidden = w; $("fScroll").scrollTop = 0;
   $("fTitle").textContent = w ? "Weird finder" : u ? "Underground" : o ? "World music" : "Filters";
-  $("modeLbl").textContent = w ? "Weird" : u ? "Underground" : o ? "World" : "Explore";
-  $("mode").setAttribute("aria-pressed", w); $("mUnder").setAttribute("aria-pressed", u); $("mWorld").setAttribute("aria-pressed", o); $("mExplore").setAttribute("aria-pressed", !w && !u && !o);
-  const d = w || u || o; setIc("nextIc", d ? "dig" : "next"); $("random").title = d ? "Dig something up (N)" : "Shuffle: a random genre from the current results (N)"; $("random").setAttribute("aria-label", d ? "Dig something up" : "Shuffle");
+  showPick();
+  renderPF();
   setAccent(); buildHead(); recolor(); holdPos = animate; applyFilters(); holdPos = false;
   renderAuto(); if (S.sel) renderDetail(S.sel);
   syncPlay();
   if (animate) animateTo(); else { setPositions(); draw(); }
 }
 const toMode = m => { if (S.mode === m) return; setMode(m, true); };
-$("mode").onclick = () => toMode("weird"); $("mUnder").onclick = () => toMode("underground"); $("mWorld").onclick = () => toMode("world"); $("mExplore").onclick = () => toMode("explore"); $("mRym").onclick = () => toMode("rym");
+// What the map shows: Every Noise's genres or RYM's, then all of them or the Weird, World or Underground ones. For Every
+// Noise those are its modes; for RYM a test on its genres (by Every Noise's genre of the same name, and for World and
+// Underground also by its name)
+const FLTS = [["all", "All"], ["weird", "Weird"], ["world", "World"], ["underground", "Underground"]], fltName = f => FLTS.find(x => x[0] === f)[1];
+let rymFlt = "all"; try { rymFlt = localStorage.getItem("en-rym-flt") || "all"; } catch {} if (!FLTS.some(([k]) => k === rymFlt)) rymFlt = "all";
+const enFlt = () => isExplore() || isRym() ? "all" : S.mode, curFlt = () => isRym() ? rymFlt : enFlt();
+function showPick() {
+  const f = curFlt();
+  $("modeLbl").textContent = (isRym() ? "RYM" : "Every Noise") + (f === "all" ? "" : " · " + fltName(f));
+  $("mEN").setAttribute("aria-pressed", !isRym()); $("mRym").setAttribute("aria-pressed", isRym());
+  for (const [id, k] of [["mExplore", "all"], ["mode", "weird"], ["mWorld", "world"], ["mUnder", "underground"]]) $(id).setAttribute("aria-pressed", f === k);
+}
+function pickFlt(f) {
+  if (!isRym()) return toMode(f === "all" ? "explore" : f);
+  rymFlt = f; try { localStorage.setItem("en-rym-flt", f); } catch {}
+  showPick(); rymOnly().then(() => { if (window.RYMMode && RYMMode.loaded()) RYMMode.open({ genre: S.rymGenre, q: $("q").value }); });
+}
+$("mEN").onclick = () => { if (isRym()) toMode(rymFlt === "all" ? "explore" : rymFlt); };
+$("mRym").onclick = () => { if (!isRym()) { rymFlt = enFlt(); try { localStorage.setItem("en-rym-flt", rymFlt); } catch {} toMode("rym"); } };
+$("mExplore").onclick = () => pickFlt("all"); $("mode").onclick = () => pickFlt("weird"); $("mWorld").onclick = () => pickFlt("world"); $("mUnder").onclick = () => pickFlt("underground");
+
+// Every Noise's Weird, World and Underground genres as their panels are set, without the search: for RYM's filters and
+// for Play from, whatever the map shows
+let pools = {}, rymTests = {}, RG = null;
+function enPool(f) {
+  if (f === "all") return G;
+  if (pools[f]) return pools[f];
+  let out;
+  if (f === "weird") {
+    ensureMetrics();
+    const total = WD.w.reduce((a, b) => a + b, 0), sc = new Map();
+    for (const g of G) { let s = 0, w = 0; MEASURES.forEach((m, j) => { const v = g[m.k]; if (WD.w[j] && v !== null) { s += WD.w[j] * v; w += WD.w[j]; } }); sc.set(g, w ? s / w : total ? -1 : 0); }
+    out = G.filter(g => sc.get(g) >= 0 && g.popularity <= 100 - WD.skip && !any(g.fam, WD.out) && !(WD.trad && g.trad) && !(WD.stock && g.stock) && !(WD.spoken && g.spokenWord) && !(WD.hits && g.offmap < 50))
+      .sort((a, b) => sc.get(b) - sc.get(a) || b.rank - a.rank).slice(0, WD.n);
+  } else if (f === "world") {
+    ensureWorld();
+    out = G.filter(g => g.world && g.rank > GD.skip && GD.kinds.has(g.world.kind) && (!GD.in.size || g.world.places.some(p => GD.in.has(p))));
+  } else {
+    ensureUnder();
+    const seed = G.map((_, i) => uSeed(i) ? 1 : 0), own = uOwn(), sc = new Map();
+    out = G.filter(g => {
+      const x = UC.info[g.i]; let l = 0; for (let n = 0; n < UC.K; n++) l += seed[UC.near[g.i * UC.K + n]];
+      const hits = uHits(g.i);
+      sc.set(g, ((hits.length ? 100 : UD.byScene && x.scene ? 50 : 0) + Math.min(100, l / (UC.K / 2) * 100) + 100 - g.popularity) / 3);
+      return !Object.keys(x.out).some(k => UD.out.has(k)) && !(own && own.test(g.text)) && g.rank > UD.skip && (UD.byName && hits.length || UD.bySound && l >= UD.lean || UD.byScene && x.scene);
+    }).sort((a, b) => sc.get(b) - sc.get(a) || b.rank - a.rank);
+    if (UD.cap < 200) { const c = new Map(); out = out.filter(g => { if (g.families.some(x => (c.get(x) || 0) >= UD.cap)) return false; g.families.forEach(x => c.set(x, (c.get(x) || 0) + 1)); return true; }); }
+  }
+  return pools[f] = out;
+}
+function rymTest(f) {
+  if (f === "all" || !RG) return null;
+  if (rymTests[f]) return rymTests[f];
+  const set = new Set(enPool(f)), byName = new Set();
+  if (f === "world") GW.compute(RG.map(g => ({ genre: g.name, slug: g.slug, regions: [], families: [] })), () => ({}), () => false, () => false).forEach((w, i) => { if (w) byName.add(RG[i].slug); });
+  if (f === "underground") for (const g of RG) { const t = g.name.toLowerCase(); if (UG.SIGNS.some(x => x.re && x.re.test(t))) byName.add(g.slug); }
+  return rymTests[f] = g => byName.has(g.slug) || set.has(RYMMode.enOf(g));
+}
+const rymGenres = () => loadRym().then(() => RYMMode.load()).then(list => { if (RG !== list) { RG = list; rymTests = {}; } return list; });
+const rymOnly = () => !window.RYM_PACK ? Promise.resolve() : (rymFlt === "all" ? loadRym().then(() => RYMMode.setOnly(null)) : rymGenres().then(() => RYMMode.setOnly(rymTest(rymFlt)))).catch(() => {});
+
+// ---------- Play from: what Shuffle (N) picks from. Spotify (Every Noise's genres), RYM, or your favorites, each all of it
+// or Weird, World or Underground. The map follows what plays: a genre of Every Noise shows on its map, RYM's on RYM's
+const SRCS = [["spotify", "Spotify"], ["rym", "RYM"], ["favs", "Favorites"]];
+let PF = { src: "spotify", flt: "all" }; try { PF = JSON.parse(localStorage.getItem("en-pf")) || PF; } catch {}
+if (!SRCS.some(([k]) => k === PF.src) || !FLTS.some(([k]) => k === PF.flt)) PF = { src: "spotify", flt: "all" };
+const pfSrc = () => PF.src === "rym" && !window.RYM_PACK ? "spotify" : PF.src; // RYM until its flag says the archive is here
+const pfName = () => `${SRCS.find(x => x[0] === pfSrc())[1]}${PF.flt === "all" ? "" : " · " + fltName(PF.flt)}`;
+function renderPF() {
+  const src = pfSrc();
+  $("pfSrc").replaceChildren(...SRCS.filter(([k]) => k !== "rym" || window.RYM_PACK).map(([k, t]) => { const b = el("button", { textContent: t }); b.setAttribute("aria-pressed", src === k); b.onclick = () => setPF(k, null); return b; }));
+  $("pfFlt").replaceChildren(...FLTS.map(([k, t]) => { const b = el("button", { textContent: t }); b.setAttribute("aria-pressed", PF.flt === k); b.onclick = () => setPF(null, k); return b; }));
+  $("pfLbl").textContent = pfName(); $("pfBtn").setAttribute("aria-label", "Play from: " + pfName());
+  pfTitle();
+}
+function pfTitle() { const t = `Shuffle: a random genre from ${pfName()}`; $("random").title = t + " (N)"; $("random").setAttribute("aria-label", t); }
+function setPF(src, flt) { PF = { src: src || PF.src, flt: flt || PF.flt }; try { localStorage.setItem("en-pf", JSON.stringify(PF)); } catch {} renderPF(); }
+const pickOne = (pool, now) => { let p = pool.filter(g => g !== now && !heard.has(g.slug)); if (!p.length) p = pool.length > 1 ? pool.filter(g => g !== now) : pool; return p[Math.floor(Math.random() * p.length)]; };
+function playEn(g) { if (!g) return; if (S.sel !== g) select(g, true); else play(g); centre(g); }
+function surprise() {
+  const src = pfSrc();
+  if (src === "spotify") { // the map shows Every Noise's genres as Play from is narrowed: then a genre of what it shows, search and filters included
+    const m = PF.flt === "all" ? "explore" : PF.flt;
+    if (S.mode !== m) setMode(m, false);
+    if (!results.length) return SpotifyLink.toast("Nothing matches. Loosen the filters or the search.");
+    return playEn(pickOne(results, dockG()));
+  }
+  if (src === "rym") { // RYM's map, narrowed the same way, and a genre of its list
+    if (rymFlt !== PF.flt) { rymFlt = PF.flt; try { localStorage.setItem("en-rym-flt", rymFlt); } catch {} }
+    if (!isRym()) { setMode("rym"); return loadRym().then(() => RYMMode.shuffleList()); }
+    showPick(); return rymOnly().then(() => { RYMMode.open({ genre: S.rymGenre, q: $("q").value }); RYMMode.shuffleList(); });
+  }
+  // your favorites: starred genres, and RYM genres and albums
+  const kept = (() => { try { return JSON.parse(localStorage.getItem("en-rym-favs")) || []; } catch { return []; } })();
+  const go = () => {
+    const set = PF.flt === "all" ? null : new Set(enPool(PF.flt)), test = RG ? rymTest(PF.flt) : null, by = new Map((RG || []).map(g => [g.slug, g]));
+    const pool = [...favG.map(k => bySlug.get(k)).filter(g => g && (!set || set.has(g))).map(g => ({ g })),
+      ...kept.map(f => ({ f, r: by.get(f.slug) })).filter(x => x.r && x.r._play > 0 && (!test || test(x.r)))];
+    if (!pool.length) return SpotifyLink.toast(`No favorites in ${pfName()} yet. Star a few genres first.`);
+    const fresh = pool.filter(x => x.g ? x.g !== dockG() && !heard.has(x.g.slug) : true), x = (fresh.length ? fresh : pool)[Math.floor(Math.random() * (fresh.length || pool.length))];
+    if (x.g) { if (isRym()) setMode("explore", false); return playEn(x.g); }
+    const key = x.f.album != null ? x.f.k : null;
+    if (!isRym()) { setMode("rym"); return loadRym().then(() => RYMMode.wantPlay(x.f.slug, key)); }
+    RYMMode.wantPlay(x.f.slug, key);
+  };
+  if (kept.length && window.RYM_PACK) rymGenres().then(go, go); else go();
+}
 
 // ---------- underground mode: take out what was made to sell, let in what shows signs of being made for its own sake
 function isUnder() { return S.mode === "underground"; }
@@ -1809,7 +1910,7 @@ function isRym() { return S.mode === "rym"; }
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261212a";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261212b";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -1822,18 +1923,17 @@ function enterRym() {
   setBox(false); setHover(null); stopCam(); closeAxes(); hideHits();
   for (const id of ["explorePanel", "weirdPanel", "underPanel", "worldPanel"]) $(id).hidden = true;
   $("rymPanel").hidden = false; $("fScroll").scrollTop = 0; $("fTitle").textContent = "RYM archive"; $("clear").hidden = true;
-  $("modeLbl").textContent = "RYM";
-  for (const [id, on] of [["mExplore", false], ["mode", false], ["mUnder", false], ["mWorld", false], ["mRym", true]]) $(id).setAttribute("aria-pressed", on);
+  showPick();
   $("q").value = rymQ; $("q").placeholder = "Search RYM genres";
   if (S.view !== "map" && S.view !== "list") setView("map"); else rymView();
   setAccent(); syncPlay();
-  loadRym().then(() => { if (isRym() && !document.body.dataset.realm) { if (rymAlbumWant) { RYMMode.want(rymAlbumWant.slug, rymAlbumWant.key); rymAlbumWant = null; } RYMMode.open({ genre: S.rymGenre, q: rymQ }); } },
+  loadRym().then(rymOnly).then(() => { if (isRym() && !document.body.dataset.realm) { if (rymAlbumWant) { RYMMode.want(rymAlbumWant.slug, rymAlbumWant.key); rymAlbumWant = null; } RYMMode.open({ genre: S.rymGenre, q: rymQ }); } },
     () => { SpotifyLink.toast("Couldn't load RYM mode.", true); setMode("explore", false); });
 }
 function leaveRym() {
   if (window.RYMMode) RYMMode.close();
-  $("prev").setAttribute("aria-label", "Previous"); $("prev").title = "Previous (P)"; $("random").setAttribute("aria-label", "Shuffle"); $("random").title = "Shuffle: a random genre from the current results (N)";
-  $("rymPanel").hidden = true; $("mRym").setAttribute("aria-pressed", false);
+  $("prev").setAttribute("aria-label", "Previous"); $("prev").title = "Previous (P)"; renderPF();
+  $("rymPanel").hidden = true;
   rymQ = $("q").value; $("q").value = S.q; $("q").placeholder = Q_PLACE; rymTint = null;
 }
 function rymSongBtns() { // an album with song marks: a song back and on, beside the play button
@@ -1853,7 +1953,8 @@ function rymDock() { // RYM mode: the bar shows the album playing, and its butto
   $("dName").disabled = !n; $("dName").setAttribute("aria-label", n ? "Show " + n.genre : "Nothing playing");
   $("prev").disabled = !(n && n.prev); $("skip").disabled = !(n && n.next);
   rymSongBtns();
-  for (const [id, t] of [["prev", "Previous album in this genre"], ["skip", "Next album in this genre"], ["random", "Shuffle: a random genre from the list"]]) { $(id).setAttribute("aria-label", t); $(id).title = t + " (" + { prev: "P", skip: "J", random: "N" }[id] + ")"; }
+  for (const [id, t] of [["prev", "Previous album in this genre"], ["skip", "Next album in this genre"]]) { $(id).setAttribute("aria-label", t); $(id).title = t + " (" + { prev: "P", skip: "J" }[id] + ")"; }
+  pfTitle();
   petals($("dPetal"), [70, 45, 85, 55, 65], n && n.color ? css3(readable(n.color)) : "var(--rest)");
 }
 addEventListener("rym-now", () => { if (isRym()) { syncPlay(); draw(); } });
@@ -1861,7 +1962,7 @@ addEventListener("rym-list", () => { if (isRym()) rymBuild(); });
 $("dock").addEventListener("click", e => { // RYM mode: the bar's buttons act on RYM's albums
   if (!isRym() || !window.RYMMode) return;
   const b = e.target.closest("button"), n = RYMMode.now();
-  const act = b && { dPlay: () => RYMMode.toggle(), prev: () => RYMMode.prev(), skip: () => RYMMode.next(), random: () => RYMMode.shuffle(), dName: () => n && RYMMode.select(n.slug) }[b.id];
+  const act = b && { dPlay: () => RYMMode.toggle(), prev: () => RYMMode.prev(), skip: () => RYMMode.next(), random: () => surprise(), dName: () => n && RYMMode.select(n.slug) }[b.id];
   if (!act) return;
   e.stopImmediatePropagation(); e.preventDefault(); act();
 }, true);
@@ -2238,7 +2339,7 @@ $("fClose").onclick = () => { setFilters(false); $("toggleFilters").focus(); };
 $("aboutBtn").onclick = () => $("aboutDialog").showModal(); $("abClose").onclick = () => $("aboutDialog").close();
 for (const id of ["aboutDialog", "spDialog", "favDialog", "histDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
 // ---- menus: what the map shows and the top-right menu
-const MENUS = [["realmBtn", "realmMenu"], ["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"]];
+const MENUS = [["realmBtn", "realmMenu"], ["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"], ["pfBtn", "pfMenu"]];
 const menuOpen = () => MENUS.some(([, m]) => !$(m).hidden);
 function closeMenus(focusBack) {
   for (const [b, m] of MENUS) if (!$(m).hidden) { $(m).hidden = true; $(b).setAttribute("aria-expanded", "false"); if (focusBack) $(b).focus(); }
@@ -2289,7 +2390,7 @@ document.addEventListener("keydown", e => {
     if (field || e.repeat) return;
     if (e.key === "/") { e.preventDefault(); $("q").focus(); return; }
     if (e.key === " " && window.RYMMode) { e.preventDefault(); RYMMode.toggle(); return; }
-    ({ n: () => window.RYMMode && RYMMode.shuffle(), j: () => window.RYMMode && RYMMode.next(), p: () => window.RYMMode && RYMMode.prev(), ",": () => !$("sPrev").hidden && $("sPrev").click(), ".": () => !$("sNext").hidden && !$("sNext").disabled && $("sNext").click(), f: () => setFilters(!filtersOpen()), w: () => toMode("weird"), u: () => toMode("underground"), g: () => toMode("world"), y: () => toMode("explore") }[e.key.toLowerCase()] || (() => {}))();
+    ({ n: () => surprise(), j: () => window.RYMMode && RYMMode.next(), p: () => window.RYMMode && RYMMode.prev(), ",": () => !$("sPrev").hidden && $("sPrev").click(), ".": () => !$("sNext").hidden && !$("sNext").disabled && $("sNext").click(), f: () => setFilters(!filtersOpen()), w: () => pickFlt(rymFlt === "weird" ? "all" : "weird"), u: () => pickFlt(rymFlt === "underground" ? "all" : "underground"), g: () => pickFlt(rymFlt === "world" ? "all" : "world"), y: () => $("mEN").click() }[e.key.toLowerCase()] || (() => {}))();
     return;
   }
   const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
@@ -2300,7 +2401,7 @@ document.addEventListener("keydown", e => {
   if (field) return;
   if (e.key === "/") { e.preventDefault(); $("q").focus(); }
   else if (e.key === " " && !press) { e.preventDefault(); toggle(); }
-  else if (!e.repeat) ({ n: () => results.length && surprise(), p: goBack, j: () => nextSong(), a: () => nextBy(), r: () => $("keep").click(), f: () => setFilters(!filtersOpen()), w: () => toMode(isWeird() ? "explore" : "weird"), u: () => toMode(isUnder() ? "explore" : "underground"), g: () => toMode(isWorld() ? "explore" : "world"), y: () => { if (!$("mRym").hidden) toMode("rym"); } }[e.key.toLowerCase()] || (() => {}))();
+  else if (!e.repeat) ({ n: () => surprise(), p: goBack, j: () => nextSong(), a: () => nextBy(), r: () => $("keep").click(), f: () => setFilters(!filtersOpen()), w: () => pickFlt(curFlt() === "weird" ? "all" : "weird"), u: () => pickFlt(curFlt() === "underground" ? "all" : "underground"), g: () => pickFlt(curFlt() === "world" ? "all" : "world"), y: () => { if (!$("mRym").hidden) toMode("rym"); } }[e.key.toLowerCase()] || (() => {}))();
 });
 
 // ---------- history: family trees, the timeline, where genres began, a genre's history in songs (data/history.js, data/worldmap.js)
@@ -2593,7 +2694,7 @@ addEventListener("hashchange", loadHash);
 // RYM mode's flag: a few bytes saying the archive is there (a copy without it hides the mode)
 {
   const f = el("script", { src: "data/rym-flag.js?v=" + Date.now() });
-  f.onload = () => { if (!window.RYM_PACK) return; $("mRym").hidden = false; if (rymWant) { rymWant = false; setMode("rym"); } };
+  f.onload = () => { if (!window.RYM_PACK) return; $("mRym").hidden = false; renderPF(); if (rymWant) { rymWant = false; setMode("rym"); } };
   f.onerror = () => f.remove();
   document.head.append(f);
 }
