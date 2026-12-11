@@ -318,3 +318,18 @@ body[data-mode=rym] #v-explore > :is(#chips, #hits, #listWrap, #empty) { display
 .rymPBody .rymLinks { font-size: 12.5px; }
 /* a genre named in a genre's About text (genre-links.js): tap to go to it */
 button.gLink { display: inline; min-height: 0; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; font-weight: inherit; line-height: inherit; text-align: inherit; text-decoration: underline; text-decoration-color: var(--accent, currentColor); text-underline-offset: 2px; }
+
+/* Play from (Now) and Explore's pick: Spotify, RYM or Favorites (Every Noise or RYM), then All, Weird, World, Underground */
+.pf { display: flex; flex-direction: column; gap: 5px; flex: none; }
+.pfSrc button { font-size: 13px; }
+.pfFlt { display: flex; gap: 4px; flex: none; overflow-x: auto; scrollbar-width: none; }
+.pfFlt button { flex: 1 0 auto; min-height: 30px; padding: 0 5px; border-radius: 15px; background: var(--panel2); color: var(--ink2); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.pfFlt button[aria-pressed=true] { background: var(--accent); color: var(--on); }
+.exSrc { flex: 1; min-width: 0; }
+.exSrc button { white-space: nowrap; font-size: 12.5px; padding: 0 4px; }
+.exCount { flex: none; display: block; margin: -2px 2px 0; color: var(--ink2); font-size: 11px; min-height: 13px; }
+.rymNow { flex: none; padding: 10px 12px; border-radius: 16px; background: var(--panel); }
+.rymNow[hidden] { display: none; }
+.rymNow iframe { display: block; width: 100%; border: 0; border-radius: 12px; background: #000; }
+.rymNow .rymYt { aspect-ratio: 16 / 9; }
+.rymNow .rymSongs { max-height: 150px; }

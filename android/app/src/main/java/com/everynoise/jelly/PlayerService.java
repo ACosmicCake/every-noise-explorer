@@ -167,7 +167,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
 
     private void start() {
         if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return;
-        mp.start();
+        try { mp.start(); } catch (IllegalStateException e) { advance("error"); return; }
         playing = true; lostFocus = false; errors = 0;
         update();
         send("playing");
@@ -183,7 +183,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
     void pause() {
         if (ext) { send("ext-pause"); return; }
         wanted = false;
-        if (mp != null && prepared && playing) mp.pause();
+        if (mp != null && prepared && playing) { try { mp.pause(); } catch (IllegalStateException e) { /* released underneath */ } }
         playing = false;
         update();
         send("state");
@@ -251,8 +251,12 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1))
                 .build();
         if (on) {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            else startForeground(NOTE, n);
+            try {
+                if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                else startForeground(NOTE, n);
+            } catch (RuntimeException e) { // Android 12+ refuses it while the app is in the background: show it without, rather than crash
+                getSystemService(NotificationManager.class).notify(NOTE, n);
+            }
         } else {
             stopForeground(STOP_FOREGROUND_DETACH); // paused: the notification stays but can be swiped away
             getSystemService(NotificationManager.class).notify(NOTE, n);
@@ -260,7 +264,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
     }
 
     private void release() {
-        if (mp != null) { mp.release(); mp = null; }
+        if (mp != null) { try { mp.release(); } catch (RuntimeException e) { /* already gone */ } mp = null; }
         prepared = false; playing = false;
     }
 
@@ -274,7 +278,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
         letGo();
         release();
         audio.abandonAudioFocusRequest(focus);
-        unregisterReceiver(noisy);
+        try { unregisterReceiver(noisy); } catch (IllegalArgumentException e) { /* never registered */ }
         session.release();
         getSystemService(NotificationManager.class).cancel(NOTE);
         me = null;

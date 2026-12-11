@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -55,6 +56,19 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("everynoise", MODE_PRIVATE);
+        rym = new RymFetch(this, (slug, r) -> { if (web != null) web.evaluateJavascript("window.rymFetched && rymFetched(" + JSONObject.quote(slug) + "," + r + ")", null); });
+        Uri in = getIntent() == null ? null : getIntent().getData();
+        if (isSpotifyReturn(in)) spotifyBack = in.getQuery();
+        freshPage();
+        PlayerService.listener = this;
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1); // for the controls on the lock screen
+    }
+
+    /** The page, made new: at the start, and again if Android stopped it. */
+    private void freshPage() {
+        if (isFinishing() || isDestroyed()) return;
+        final WebView old = web;
         web = new WebView(this);
         web.setBackgroundColor(0xFF0D0D10);
         WebSettings s = web.getSettings();
@@ -67,7 +81,6 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         s.setMediaPlaybackRequiresUserGesture(false); // YouTube's player starts when a song is chosen
         s.setAllowFileAccess(false);
         web.addJavascriptInterface(new Bridge(), "Android");
-        rym = new RymFetch(this, (slug, r) -> { if (web != null) web.evaluateJavascript("window.rymFetched && rymFetched(" + JSONObject.quote(slug) + "," + r + ")", null); });
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) { // YouTube's player goes on with the screen off
             Set<String> yt = new HashSet<>();
             for (String h : new String[]{"https://www.youtube.com", "https://youtube.com", "https://m.youtube.com", "https://www.youtube-nocookie.com"}) yt.add(h);
@@ -100,17 +113,21 @@ public class MainActivity extends Activity implements PlayerService.Listener {
             }
 
             @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                // Android stopped the page (most often to free memory). Without this the whole app is killed with it:
+                // start a fresh page instead, and what plays in the background goes on
+                if (v == web) main.post(MainActivity.this::freshPage);
+                return true;
+            }
+
+            @Override
             public void onPageFinished(WebView v, String url) {
                 if (spotifyBack != null) { tellSpotify(spotifyBack); spotifyBack = null; }
             }
         });
         setContentView(web);
-        Uri in = getIntent() == null ? null : getIntent().getData();
-        if (isSpotifyReturn(in)) spotifyBack = in.getQuery();
+        if (old != null) { try { old.destroy(); } catch (RuntimeException e) { /* already gone */ } }
         web.loadUrl("https://" + HOST + "/index.html");
-        PlayerService.listener = this;
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1); // for the controls on the lock screen
     }
 
     private static boolean isSpotifyReturn(Uri u) { return u != null && "everynoise".equals(u.getScheme()) && "spotify".equals(u.getHost()); }
@@ -139,6 +156,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     @Override
     public void onBackPressed() { // the page closes what is open first; then the app goes to the background and keeps playing
+        if (web == null) { moveTaskToBack(true); return; }
         web.evaluateJavascript("window.goBack ? goBack() : false", v -> { if (!"true".equals(v)) moveTaskToBack(true); });
     }
 
@@ -160,7 +178,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         if (PlayerService.listener == this) PlayerService.listener = null;
         if (isFinishing()) stopService(new Intent(this, PlayerService.class));
         rym.destroy();
-        web.destroy();
+        if (web != null) web.destroy();
         web = null;
         super.onDestroy();
     }
@@ -174,7 +192,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
                 if (p != null) { p.play(url, title, artist, genre); return; }
                 Intent i = new Intent(MainActivity.this, PlayerService.class).setAction(PlayerService.PLAY)
                         .putExtra("url", url).putExtra("title", title).putExtra("artist", artist).putExtra("genre", genre);
-                startForegroundService(i);
+                try { startForegroundService(i); } catch (RuntimeException e) { /* not allowed from the background: the next press starts it */ }
             });
         }
 
@@ -184,8 +202,10 @@ public class MainActivity extends Activity implements PlayerService.Listener {
                 PlayerService p = PlayerService.me;
                 if (p != null) { p.external(title, artist, genre, on); return; }
                 if (!on) return;
-                startForegroundService(new Intent(MainActivity.this, PlayerService.class).setAction(PlayerService.EXT)
-                        .putExtra("title", title).putExtra("artist", artist).putExtra("genre", genre).putExtra("on", true));
+                try {
+                    startForegroundService(new Intent(MainActivity.this, PlayerService.class).setAction(PlayerService.EXT)
+                            .putExtra("title", title).putExtra("artist", artist).putExtra("genre", genre).putExtra("on", true));
+                } catch (RuntimeException e) { /* not allowed from the background */ }
             });
         }
 

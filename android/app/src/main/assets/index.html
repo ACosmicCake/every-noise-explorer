@@ -50,6 +50,7 @@
       <button id="sArtist" class="sArtist">6,291 genres, one song at a time</button>
     </div>
     <div id="ytCard" hidden aria-label="YouTube player"><div class="yt"></div></div>
+    <div id="rymNow" class="rymNow" hidden aria-label="RYM album player"></div>
     <p id="ytLine" hidden><span id="ytSong"></span> <button id="ytToPreview" class="link">Preview instead</button></p>
     <div class="seek"><span id="tPos">0:00</span><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position in the song"><span id="tDur">0:00</span></div>
     <div class="ctl">
@@ -59,10 +60,14 @@
       <button id="next" class="sm" aria-label="Next song"><svg class="ic"><use href="#i-next"/></svg></button>
       <button id="likeGenre" class="sm" aria-label="Star this genre" aria-pressed="false"><svg class="ic"><use href="#i-star"/></svg></button>
     </div>
+    <div class="pf" role="group" aria-label="Play from">
+      <div id="pfSrc" class="seg pfSrc"></div>
+      <div id="pfFlt" class="pfFlt"></div>
+    </div>
     <div class="acts">
-      <button id="shuffle" class="big"><svg class="ic"><use href="#i-shuffle"/></svg><span><b>Shuffle</b><small id="fromLbl">All genres</small></span></button>
+      <button id="shuffle" class="big"><svg class="ic"><use href="#i-shuffle"/></svg><span><b>Shuffle</b><small id="pfLbl">Spotify</small></span></button>
       <button id="byNext" class="round" aria-label="Another song by this artist"><svg class="ic"><use href="#i-person"/></svg></button>
-      <button id="nowMore" class="round" aria-label="Shuffle from, and this song elsewhere"><svg class="ic"><use href="#i-more"/></svg></button>
+      <button id="nowMore" class="round" aria-label="This song elsewhere"><svg class="ic"><use href="#i-more"/></svg></button>
     </div>
     <div class="ways">
       <button id="keepBtn" aria-pressed="false"><svg class="ic"><use href="#i-loop"/></svg><span>Keep playing</span></button>
@@ -73,10 +78,12 @@
   <!-- Explore: the four modes, search, filters and the list -->
   <section id="v-explore" class="view" aria-label="Explore" hidden>
     <div class="bar">
-      <button id="modeBtn" class="modeBtn"><span class="ml"><span id="modeLbl">Explore</span><svg class="ic"><use href="#i-down"/></svg></span><small id="count" class="count"></small></button>
+      <div id="exSrc" class="seg exSrc" role="group" aria-label="Which genres"></div>
       <button id="sortBtn" class="iconBtn" aria-label="Sort"><svg class="ic"><use href="#i-sort"/></svg></button>
       <button id="filterBtn" class="iconBtn" aria-label="Filters"><svg class="ic"><use href="#i-filter"/></svg><i id="fBadge" hidden></i></button>
     </div>
+    <div class="exRow"><div id="exFlt" class="pfFlt exFlt" role="group" aria-label="Narrow to"></div></div>
+    <small id="count" class="count exCount"></small>
     <label class="find"><svg class="ic"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Genres or artists" autocomplete="off" enterkeyhint="search"><button id="qClear" class="clr" aria-label="Clear" hidden><svg class="ic"><use href="#i-x"/></svg></button></label>
     <div id="chips" class="chips" hidden></div>
     <div id="hits" class="hits" hidden></div>
@@ -110,7 +117,7 @@
       <div class="card">
         <label class="sw"><span><b>Keep playing</b><small>More songs follow when one ends</small></span><input id="keep" type="checkbox" role="switch"></label>
         <label class="sw"><span><b>Stay with the artist</b><small>Next plays their other songs</small></span><input id="stay" type="checkbox" role="switch"></label>
-        <label class="sw"><span><b>Move on by itself</b><small id="autoSub">In Weird, Underground and World</small></span><input id="auto" type="checkbox" role="switch"></label>
+        <label class="sw"><span><b>Move on by itself</b><small id="autoSub">To another genre, when Play from is Weird, World or Underground</small></span><input id="auto" type="checkbox" role="switch"></label>
         <div class="row2"><span>After</span><div class="seg mini" id="autoN"></div><span>songs</span></div>
       </div>
       <h2>Size</h2>

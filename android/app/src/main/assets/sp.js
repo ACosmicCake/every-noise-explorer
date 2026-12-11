@@ -243,6 +243,12 @@ async function playAlbum(id) {
   catch (e) { if (e.kind !== 404 && e.kind !== 502) throw e; await wakeThenPlay(go); } // the phone's Spotify had gone to sleep
 }
 
-Object.assign(S, { link, unlink, status, setPlay, save, isSaved, byArtist, okId, player, redirect: REDIRECT, playAlbum, openApp: id => openOut(okId(id) ? "https://open.spotify.com/track/" + id : "spotify:"), searchAlbum });
+// RYM albums playing in the Spotify app: pause and go on there
+const remote = {
+  pause: () => api("PUT", "/me/player/pause" + onDev()),
+  resume: async () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device || await findDevice() })),
+};
+
+Object.assign(S, { link, unlink, status, setPlay, save, isSaved, byArtist, okId, player, redirect: REDIRECT, playAlbum, remote, openApp: id => openOut(okId(id) ? "https://open.spotify.com/track/" + id : "spotify:"), searchAlbum });
 return S;
 })();

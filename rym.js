@@ -143,7 +143,8 @@
   }
   function results() {
     const q = state.q.trim().toLowerCase(), words = q ? q.split(/\s+/) : [];
-    const list = state.pack.genres.filter(g => inTier(g, state.tier) && words.every(w => g._find.includes(w) || (g.desc || "").toLowerCase().includes(w)));
+    const keep = state.only; // the phone's Weird, World and Underground: a test app.js hands over with setOnly
+    const list = state.pack.genres.filter(g => inTier(g, state.tier) && (!keep || keep(g)) && words.every(w => g._find.includes(w) || (g.desc || "").toLowerCase().includes(w)));
     const byName = (a, b) => a.name.localeCompare(b.name);
     const rank = { chart: 0, page: 1, seed: 2, none: 3 };
     const by = {
@@ -866,7 +867,9 @@
   const pick = a => a.spotify && a.spotify.id && a.spotify_playable !== false ? "spotify" : ytOf(a) ? "youtube" : a.deezer && a.deezer.id ? "deezer" : null;
   const playableIn = g => g ? g.albums.filter(canPlay) : [];
   const dock = () => (window.EN_DOCK && !PHONE ? window.EN_DOCK : null);
-  function playerBox() { return PHONE ? state.mount && state.mount.player : $("rymCard"); }
+  // phone: the album plays on the Now screen (state.onNow, in the box app.js hands over with setHost), or on the genre's page
+  let nowNext = false, nowBox = null;
+  function playerBox() { return PHONE ? (state.onNow ? nowBox : state.mount && state.mount.player) : $("rymCard"); }
   function clearDock() {
     const d = dock(); if (!d) return;
     const c = $("rymCard"); if (c) { c.replaceChildren(); c.className = ""; }
@@ -876,9 +879,9 @@
   function stopPlayer(quiet) {
     if (state.player && state.player.ctl) try { state.player.ctl.destroy(); } catch {}
     if (state.player && state.player.tick) clearInterval(state.player.tick);
-    if (state.player) state.last = { g: state.player.g, a: state.player.a, type: state.player.type };
+    if (state.player) state.last = { g: state.player.g, a: state.player.a, type: state.player.type, onNow: state.onNow };
     state.player = null;
-    if (PHONE) { const box = playerBox(); if (box) { box.replaceChildren(); box.hidden = true; } }
+    if (PHONE) { for (const box of [nowBox, state.mount && state.mount.player]) if (box) { box.replaceChildren(); box.hidden = true; } }
     else clearDock();
     for (const r of document.querySelectorAll(".rymAlbum.on")) r.classList.remove("on");
     if (!quiet) announce();
@@ -902,6 +905,7 @@
   function play(g, a, type) {
     type = type || pick(a); if (!type) return;
     stopPlayer(true);
+    state.onNow = PHONE && !!nowBox; nowNext = false; // the phone: every album plays on the Now screen, and goes on whatever you open
     if (window.EN_MUSIC) window.EN_MUSIC.pause();
     const title = (a.artist ? a.artist + " — " : "") + (a.album || "");
     const links = el("p", { class: "rymPlayLinks" },
@@ -967,7 +971,7 @@
   function mark(g, a, type) {
     const p = state.player = { g, a, type, playing: true, msg: "" };
     for (const r of document.querySelectorAll(".rymAlbum")) r.classList.toggle("on", r._a === a);
-    if (PHONE) { const box = playerBox(); if (box) box.scrollIntoView({ block: "nearest" }); }
+    if (PHONE && !state.onNow) { const box = playerBox(); if (box) box.scrollIntoView({ block: "nearest" }); }
     announce();
     return p;
   }
@@ -982,11 +986,15 @@
     const p = state.player;
     if (!p) {
       const l = state.last, g = state.genre && state.pack.genres.find(x => x.slug === state.genre);
-      if (l && (!g || l.g === g)) return play(l.g, l.a, l.type);
+      if (l && (!g || l.g === g)) { nowNext = !!l.onNow; return play(l.g, l.a, l.type); }
       if (g && playGenre(g)) return;
       return shuffle();
     }
     if (p.ctl) { p.ctl.togglePlay(); p.playing = !p.playing; announce(); return; }
+    if (p.type === "spotify" && IN_APP && window.Sp && window.Sp.remote) { // the album plays in the Spotify app: pause or go on there
+      (p.playing ? window.Sp.remote.pause() : window.Sp.remote.resume()).catch(e => note(p, (e && e.message) || "Spotify didn't answer"));
+      p.playing = !p.playing; announce(); return;
+    }
     if (p.type === "youtube" && p.frame && p.frame.contentWindow) {
       p.frame.contentWindow.postMessage(JSON.stringify({ event: "command", func: p.playing ? "pauseVideo" : "playVideo", args: [] }), "*");
       p.playing = !p.playing; announce(); return;
@@ -1005,7 +1013,7 @@
   function step(d) { // the previous or next album in the genre that plays here
     const l = state.player || state.last; if (!l) return;
     const list = playableIn(l.g), a = list[list.indexOf(l.a) + d];
-    if (a) play(l.g, a);
+    if (a) { nowNext = !!(state.player ? state.onNow : l.onNow); play(l.g, a); }
   }
   function shuffle() { // a random genre from the list, and its top album
     const pool = (state.list.length ? state.list : results()).filter(g => g._play > 0 && g.slug !== state.genre);
@@ -1062,7 +1070,7 @@
       const player = el("div", { class: "rymPlayer", hidden: true });
       m.player = player;
       body.append(player, ...(g.albums.length ? [list, foot] : [empty]));
-      if (state.player && state.player.g === g) { const p = state.player; state.player = null; queueMicrotask(() => play(p.g, p.a, p.type)); }
+      if (state.player && state.player.g === g && !state.onNow) { const p = state.player; state.player = null; queueMicrotask(() => play(p.g, p.a, p.type)); }
       const page = $("page");
       page.replaceChildren(head, body); page.hidden = false; page.scrollTop = 0; page.dataset.rym = g.slug;
       return;
@@ -1115,7 +1123,7 @@
     return .2126 * r + .7152 * g + .0722 * b > .3 ? "#111" : "#fff";
   }
   function closeGenre(quiet) { // quiet: leaving the mode, which keeps the genre for coming back
-    if (PHONE || quiet) stopPlayer(); // on the website the album plays on in the bar, as songs do in the other modes
+    if ((PHONE || quiet) && !state.onNow) stopPlayer(); // the website's album plays on in the bar, as songs do in the other modes; so does one on the phone's Now screen
     if (state.mount) state.mount.face = null;
     state.genre = null;
     if (PHONE) { const p = $("page"); if (p.dataset.rym) { delete p.dataset.rym; p.hidden = true; p.replaceChildren(); } }
@@ -1153,7 +1161,7 @@
     if (!g) return closeGenre();
     const host = PHONE ? $("page") : $("detail");
     if (state.genre === g.slug && host && !host.hidden && host.dataset.rym === g.slug) return; // already open: keep its player going
-    if (PHONE && state.player && state.player.g !== g) stopPlayer();
+    if (PHONE && state.player && state.player.g !== g && !state.onNow) stopPlayer();
     state.genre = g.slug;
     renderAlbums(g);
     markList();
@@ -1302,7 +1310,7 @@
     if (!m.list) return;
     state.open = true;
     if (opts.q != null) state.q = opts.q;
-    if (window.EN_MUSIC) window.EN_MUSIC.pause();
+    if (window.EN_MUSIC && !PHONE) window.EN_MUSIC.pause(); // the phone's music goes on while you look around
     if (!state.built) {
       state.built = true;
       m.list.addEventListener("scroll", onListScroll, { passive: true });
@@ -1357,6 +1365,17 @@
     if (r) r.scrollIntoView({ block: "center" });
     if (canPlay(a)) play(g, a);
   }
+  // the phone's Now screen: a genre's top album (or the album kept as a favorite), played in the box set with setHost,
+  // whatever tab is showing. Resolves to what plays, or null when nothing of it plays here
+  function playOn(slug, albumKey) {
+    return loadPack().then(() => {
+      const g = state.pack.genres.find(x => x.slug === slug); if (!g) return null;
+      const list = playableIn(g), a = (albumKey && list.find(x => keyA(g, x) === albumKey)) || list[0];
+      if (!a) return null;
+      nowNext = true; play(g, a);
+      return { g, a };
+    });
+  }
   function close() {
     state.open = false;
     closeGenre(true);
@@ -1372,10 +1391,15 @@
     want, progress, seek, volume, skipSong,
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
     list: () => state.list || [],
-    stop: () => stopPlayer(),
+    stop: () => { state.onNow = false; stopPlayer(); }, // something else plays now
     toggle, next: () => step(1), prev: () => step(-1), shuffle, shuffleAll, now: () => state.now,
     genre: () => state.genre,
     available: () => !!window.RYM_PACK,
+    setOnly: fn => { state.only = fn || null; if (state.pack && state.open) { renderList(); if (state.mount) state.mount.list.scrollTop = 0; } },
+    load: () => loadPack().then(p => p.genres), playOn, setHost: el => { nowBox = el; }, onNow: () => !!(state.onNow && (state.player || state.last)),
+    isFav: k => isFav(k), favNow: () => { const p = state.player || state.last; if (!p) return false; favA(p.g, p.a); announce(); return isFav(keyA(p.g, p.a)); },
+    favKey: () => { const p = state.player || state.last; return p ? keyA(p.g, p.a) : ""; }, playable: g => g._play > 0,
+    enOf: g => enGenre(g), open_: slug => select(slug),
     loaded: () => !!state.pack,
   };
 })();
