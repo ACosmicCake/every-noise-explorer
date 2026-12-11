@@ -43,18 +43,52 @@ const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
 const sd = a => { const m = mean(a); return Math.sqrt(mean(a.map(v => (v - m) ** 2))); };
 const median = a => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
 
+// A k-d tree over n points with `dims` scores each (at(j, c) is point j's score c), for finding each point's nearest
+// without comparing every pair. visit(i, add, far): add(j) is called with every point that could be among i's nearest
+// (never i itself), near side first; far(d2) says whether a part of the space at least d2 (squared) away can still hold one.
+function kdTree(n, dims, at) {
+  const ids = Int32Array.from({ length: n }, (_, j) => j), lo = new Int32Array(n), hi = new Int32Array(n), ax = new Uint8Array(n);
+  const build = (a, b, depth) => { // ids[a..b) into a subtree; its root is ids[m]
+    if (a >= b) return -1;
+    const m = (a + b) >> 1, c = depth % dims;
+    ids.subarray(a, b).sort((x, y) => at(x, c) - at(y, c) || x - y);
+    ax[m] = c; lo[m] = build(a, m, depth + 1); hi[m] = build(m + 1, b, depth + 1);
+    return m;
+  };
+  const root = build(0, n, 0);
+  const off = new Float64Array(dims); // how far i is outside the current box on each score: their squares add up to rd
+  return function visit(i, add, far) {
+    const go = (m, rd) => {
+      if (m < 0) return;
+      const j = ids[m], c = ax[m], t = at(i, c) - at(j, c);
+      if (j !== i) add(j);
+      const was = off[c], rd2 = rd - was * was + t * t;
+      if (t < 0) go(lo[m], rd); else go(hi[m], rd);
+      if (!far(rd2 * (1 - 1e-9))) return; // a hair under, so rounding never leaves out a tie
+      off[c] = t;
+      if (t < 0) go(hi[m], rd2); else go(lo[m], rd2);
+      off[c] = was;
+    };
+    off.fill(0);
+    go(root, 0);
+  };
+}
+
 function nearestMean(Z, n, count, take, skipSelf) { // mean distance to the `take` nearest of the first `count`
   const out = new Array(n), best = new Float64Array(take);
+  const add = (i, j) => {
+    let d = 0;
+    for (let c = 0; c < D; c++) { const t = Z[i * D + c] - Z[j * D + c]; d += t * t; }
+    if (d >= best[take - 1]) return;
+    let k = take - 1; while (k > 0 && best[k - 1] > d) { best[k] = best[k - 1]; k--; }
+    best[k] = d;
+  };
+  // against all of them, through a k-d tree: the same answer as comparing every pair, which took seconds on a phone
+  const visit = count === n ? kdTree(n, D, (j, c) => Z[j * D + c]) : null;
   for (let i = 0; i < n; i++) {
     best.fill(Infinity);
-    for (let j = 0; j < count; j++) {
-      if (skipSelf && i === j) continue;
-      let d = 0;
-      for (let c = 0; c < D; c++) { const t = Z[i * D + c] - Z[j * D + c]; d += t * t; }
-      if (d >= best[take - 1]) continue;
-      let k = take - 1; while (k > 0 && best[k - 1] > d) { best[k] = best[k - 1]; k--; }
-      best[k] = d;
-    }
+    if (visit) { visit(i, j => add(i, j), t2 => t2 < best[take - 1]); if (!skipSelf) add(i, i); }
+    else for (let j = 0; j < count; j++) { if (skipSelf && i === j) continue; add(i, j); }
     let s = 0; for (const d of best) s += Math.sqrt(d);
     out[i] = s / take;
   }

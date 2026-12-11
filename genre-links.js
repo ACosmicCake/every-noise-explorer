@@ -14,29 +14,41 @@ window.GenreLinks = (() => {
   const key = s => String(s || "").normalize("NFC").toLowerCase().replace(new RegExp(`[${DASH}]+`, "g"), " ").trim();
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   function make(list, nameOf) {
-    let re = null, by = null;
+    // One pattern per first letter, tried only where a word starts: a single pattern of every genre's name, run over
+    // the whole text, took most of a second on a phone for each genre opened
+    let by = null, heads = null;
     const build = () => {
-      by = new Map();
+      by = new Map(); const groups = new Map();
       for (const g of list() || []) { const k = key(nameOf(g)); if (k.length > 1 && !SKIP.has(k) && !by.has(k)) by.set(k, g); }
-      const pats = [...by.keys()].sort((a, b) => b.length - a.length).map(k => esc(k).replace(/ /g, `[${DASH}]+`));
-      re = pats.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${pats.join("|")})(?![\\p{L}\\p{N}])`, "giu") : null;
+      for (const k of by.keys()) { const c = String.fromCodePoint(k.codePointAt(0)); if (!groups.has(c)) groups.set(c, []); groups.get(c).push(k); }
+      heads = new Map();
+      for (const [c, ks] of groups) {
+        const pats = ks.sort((a, b) => b.length - a.length).map(k => esc(k).replace(/ /g, `[${DASH}]+`));
+        heads.set(c, new RegExp(`(?:${pats.join("|")})(?![\\p{L}\\p{N}])`, "iuy"));
+      }
     };
+    const STARTS = /(?<![\p{L}\p{N}])./gsu;
     return (text, go, self) => {
       text = String(text || "");
       if (!by) build();
-      if (!re) return [text];
+      if (!heads.size) return [text];
       const out = [], seen = new Set();
-      let at = 0;
-      for (const m of text.matchAll(re)) {
+      let at = 0, past = 0;
+      for (const s of text.matchAll(STARTS)) {
+        if (s.index < past) continue;
+        const re = heads.get(s[0].toLowerCase()); if (!re) continue;
+        re.lastIndex = s.index;
+        const m = re.exec(text); if (!m) continue;
+        past = s.index + m[0].length;
         const g = by.get(key(m[0]));
         if (!g || g === self || seen.has(g)) continue;
         seen.add(g);
-        if (m.index > at) out.push(text.slice(at, m.index));
+        if (s.index > at) out.push(text.slice(at, s.index));
         const b = document.createElement("button");
         b.type = "button"; b.className = "gLink"; b.textContent = m[0]; b.title = "Go to " + nameOf(g);
         b.addEventListener("click", e => { e.stopPropagation(); go(g); });
         out.push(b);
-        at = m.index + m[0].length;
+        at = past;
       }
       if (at < text.length) out.push(text.slice(at));
       return out;

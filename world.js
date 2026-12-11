@@ -87,9 +87,10 @@ function compute(G, extra, isStock, isSpoken) {
     const t = g.genre.toLowerCase(), places = new Set(g.regions);
     if (isStock(g) || isSpoken(g) || g.families.includes("Children's")) return null;
     if (t === "andalusian classical") { places.clear(); places.add("Arab world & North Africa"); }
-    for (const [r, re] of WHERE) { const m = re.exec(t); if (m && (m[0] === t || !places.size)) places.add(r); }
+    let whole = false; // a place's name is the whole genre name: read in the same pass, as matching every place twice was slow
+    for (const [r, re] of WHERE) { const m = re.exec(t); if (m && m[0] === t) whole = true; if (m && (m[0] === t || !places.size)) places.add(r); }
     if (!places.size) for (const o of extra(g).o || []) { const r = KNOWN.has(o) ? o : ORIGIN[o]; if (r) places.add(r); }
-    const tagged = g.regions.length > 0 || WHERE.some(([, re]) => { const m = re.exec(t); return m && m[0] === t; });
+    const tagged = g.regions.length > 0 || whole;
     const strict = !tagged || [...places].every(r => STRICT.has(r));
     const kind = kindOf(t, strict, tagged);
     if (!kind || kind === "global" && strict) return null;
