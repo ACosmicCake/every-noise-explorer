@@ -44,6 +44,37 @@ const make = list => list.length ? new RegExp(`(?<![\\p{L}\\d])(?:${list.map(esc
 for (const g of [...OUT, ...SIGNS]) if (g.words) { g.list = terms(g.words); g.re = make(g.list); }
 const sceneRe = make(SCENE);
 
+// A k-d tree over n points with `dims` scores each (at(j, c) is point j's score c), for finding each point's nearest
+// without comparing every pair. visit(i, add, far): add(j) is called with every point that could be among i's nearest
+// (never i itself), near side first; far(d2) says whether a part of the space at least d2 (squared) away can still hold one.
+function kdTree(n, dims, at) {
+  const ids = Int32Array.from({ length: n }, (_, j) => j), lo = new Int32Array(n), hi = new Int32Array(n), ax = new Uint8Array(n);
+  const build = (a, b, depth) => { // ids[a..b) into a subtree; its root is ids[m]
+    if (a >= b) return -1;
+    const m = (a + b) >> 1, c = depth % dims;
+    ids.subarray(a, b).sort((x, y) => at(x, c) - at(y, c) || x - y);
+    ax[m] = c; lo[m] = build(a, m, depth + 1); hi[m] = build(m + 1, b, depth + 1);
+    return m;
+  };
+  const root = build(0, n, 0);
+  const off = new Float64Array(dims); // how far i is outside the current box on each score: their squares add up to rd
+  return function visit(i, add, far) {
+    const go = (m, rd) => {
+      if (m < 0) return;
+      const j = ids[m], c = ax[m], t = at(i, c) - at(j, c);
+      if (j !== i) add(j);
+      const was = off[c], rd2 = rd - was * was + t * t;
+      if (t < 0) go(lo[m], rd); else go(hi[m], rd);
+      if (!far(rd2 * (1 - 1e-9))) return; // a hair under, so rounding never leaves out a tie
+      off[c] = t;
+      if (t < 0) go(hi[m], rd2); else go(lo[m], rd2);
+      off[c] = was;
+    };
+    off.fill(0);
+    go(root, 0);
+  };
+}
+
 const SOUND = ["electric", "bouncy", "energy", "dynamics", "instrumental"], K = 40;
 function compute(G, isTrad, isStock, isSpoken) {
   const N = G.length, X = G.map(g => SOUND.map(d => g[d]));
@@ -59,16 +90,20 @@ function compute(G, isTrad, isStock, isSpoken) {
     const m = g.regions.length ? sceneRe.exec(t) : null;
     return { hit, out, scene: m ? m[0] : null };
   });
-  // 40 nearest by sound
-  const near = new Uint16Array(N * K), d = new Float64Array(N), ids = new Uint16Array(N);
+  // 40 nearest by sound, nearest first (ties in genre order), through a k-d tree: the same lists as comparing every
+  // pair, which took seconds on a phone
+  const near = new Uint16Array(N * K), visit = kdTree(N, 5, (j, c) => X[j][c]);
+  const hd = new Float64Array(K), hj = new Int32Array(K);
   for (let i = 0; i < N; i++) {
-    for (let j = 0; j < N; j++) { let s = 0; for (let c = 0; c < 5; c++) s += (X[i][c] - X[j][c]) ** 2; d[j] = j === i ? Infinity : s; }
-    const h = []; let worst = Infinity; // keep the K smallest
-    for (let j = 0; j < N; j++) if (d[j] < worst) {
-      let p = h.length; h.push(j); while (p && d[h[p - 1]] > d[j]) { h[p] = h[p - 1]; p--; } h[p] = j;
-      if (h.length > K) h.pop(); if (h.length === K) worst = d[h[K - 1]];
-    }
-    near.set(h, i * K);
+    const xi = X[i]; let len = 0;
+    visit(i, j => {
+      const xj = X[j]; let s = 0; for (let c = 0; c < 5; c++) s += (xi[c] - xj[c]) ** 2;
+      if (len === K && (s > hd[K - 1] || (s === hd[K - 1] && j > hj[K - 1]))) return;
+      let p = len < K ? len++ : K - 1;
+      while (p && (hd[p - 1] > s || (hd[p - 1] === s && hj[p - 1] > j))) { hd[p] = hd[p - 1]; hj[p] = hj[p - 1]; p--; }
+      hd[p] = s; hj[p] = j;
+    }, t2 => len < K || t2 <= hd[K - 1]);
+    near.set(hj.subarray(0, len), i * K);
   }
   return { info, near, K };
 }

@@ -37,10 +37,14 @@
     s.setAttribute("class", "ic"); s.setAttribute("aria-hidden", "true"); u.setAttribute("href", "#i-" + name); s.append(u); return s;
   };
   const ext = (href, text, cls) => el("a", { class: ((cls || "") + " rymExt").trim(), href, target: "_blank", rel: "noopener" }, text);
-  const fmt = n => (n == null || n === "" ? "" : Number(n).toLocaleString("en-US"));
-  const fmtDate = s => {
+  const NUM = new Intl.NumberFormat("en-US"), MONTH = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric" }), dates = new Map();
+  const fmt = n => (n == null || n === "" ? "" : NUM.format(Number(n)));
+  const fmtDate = s => { // made once per month: toLocaleDateString builds a formatter on every call, which was slow
     const m = /^(\d{4})-?(\d{2})/.exec(s || "");
-    return m ? new Date(+m[1], +m[2] - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" }) : s || "";
+    if (!m) return s || "";
+    const k = m[1] + m[2];
+    if (!dates.has(k)) dates.set(k, MONTH.format(new Date(+m[1], +m[2] - 1, 1)));
+    return dates.get(k);
   };
   const plural = (n, w) => fmt(n) + " " + w + (n === 1 ? "" : "s");
 
@@ -1008,7 +1012,7 @@
     if (!pool.length) return;
     const g = pool[Math.floor(Math.random() * pool.length)];
     playGenre(g);
-    const row = state.mount && state.mount.list.querySelector(`[data-slug="${CSS.escape(g.slug)}"]`);
+    const row = rowAt(g.slug);
     if (row) row.scrollIntoView({ block: "nearest" });
   }
   function tellFind(title, msg, extra) { // phone: on the page; website: in the player bar
@@ -1159,31 +1163,25 @@
   // ---------- the genres: the website's list in the middle, with the same rows as every other mode's list (a play button
   // in the genre's colour, its name, its facts, and bars for the numbers); the phone's list in Explore
   const COLS = [["az", "Genre"], ["tier", "From"], ["date", "Archived"], ["count", "Albums", "num"], ["play", "Play here", "num"]];
-  function renderList() {
-    const m = state.mount; if (!m || !state.pack) return;
-    const list = state.list = results();
-    if (m.count) m.count.textContent = plural(list.length, "genre");
-    const rows = [];
-    if (!PHONE) {
-      rows.push(el("div", { class: "row head rymHead", role: "row" }, el("span"), ...COLS.map(([k, t, c]) =>
-        el("button", { type: "button", class: c || "", "aria-pressed": String(state.sort === k), onclick: () => setSort(k) }, t + (state.sort === k && k !== "az" ? " ↓" : "")))));
-    }
-    if (!list.length) rows.push(el("p", { class: "rymNone" }, state.q ? "No RYM genre matches “" + state.q.trim() + "”." : "No genres here."));
-    const bar = (n, of) => { const i = el("i"); i.style.width = Math.min(100, of ? n / of * 100 : 0) + "%"; return el("u", {}, i); };
-    for (const g of list) {
-      if (PHONE) {
-        const sub = [g._kind, g.albums.length ? plural(g.albums.length, "album") : "", g.capture ? fmtDate(g.capture) : ""].filter(Boolean).join(" · ");
-        const en = enGenre(g); // the same row as the other modes': its play button in its genre's colour, the name, a number
-        const row = el("div", { class: "row rymRow", "data-slug": g.slug },
-          el("button", { type: "button", class: "pl play", "aria-label": g._play ? "Play " + g.name : g.name + ": nothing plays here", disabled: !g._play }, el("i", {}, ic("play"))),
-          el("button", { type: "button", class: "nm" }, el("b", {}, g.name), el("small", {}, sub)),
-          el("span", { class: "sc", title: "Albums that play here" }, g._play ? fmt(g._play) : ""));
-        if (en) { row.style.setProperty("--c", en.color); row.style.setProperty("--cOn", onColor(en.color)); }
-        rows.push(row);
-        continue;
-      }
-      const en = enGenre(g);
-      const row = el("div", { class: "row rymBody", "data-slug": g.slug, title: g.desc || g.name },
+  // The list builds its rows a chunk at a time, as it scrolls (2,700 rows at once froze phones for a second or more),
+  // and keeps each genre's row to reuse when the list is shown again. markList touches only the rows whose state changed.
+  const CHUNK = 60, rowCache = new Map();
+  let shown = 0, marked = new Set(), header = null;
+  const bar = (n, of) => { const i = el("i"); i.style.width = Math.min(100, of ? n / of * 100 : 0) + "%"; return el("u", {}, i); };
+  function rowFor(g) {
+    const sig = [g.albums.length, g._play, g.capture, g._kind, (g.desc || "").length].join("|"), hit = rowCache.get(g.slug);
+    if (hit && hit._sig === sig && hit._g === g) return hit;
+    const en = enGenre(g);
+    let row;
+    if (PHONE) { // the same row as the other modes': its play button in its genre's colour, the name, a number
+      const sub = [g._kind, g.albums.length ? plural(g.albums.length, "album") : "", g.capture ? fmtDate(g.capture) : ""].filter(Boolean).join(" · ");
+      row = el("div", { class: "row rymRow", "data-slug": g.slug },
+        el("button", { type: "button", class: "pl play", "aria-label": g._play ? "Play " + g.name : g.name + ": nothing plays here", disabled: !g._play }, el("i", {}, ic("play"))),
+        el("button", { type: "button", class: "nm" }, el("b", {}, g.name), el("small", {}, sub)),
+        el("span", { class: "sc", title: "Albums that play here" }, g._play ? fmt(g._play) : ""));
+      if (en) { row.style.setProperty("--c", en.color); row.style.setProperty("--cOn", onColor(en.color)); }
+    } else {
+      row = el("div", { class: "row rymBody", "data-slug": g.slug, title: g.desc || g.name },
         el("button", { class: "play", type: "button", "aria-label": g._play ? "Play " + g.name : g.name + ": nothing plays here", disabled: !g._play }, ic("play")),
         el("button", { class: "name", type: "button" }, g.name),
         el("span", { class: "tags" }, g._kind),
@@ -1191,24 +1189,64 @@
         el("span", { class: "num" }, bar(g.albums.length, 40), el("span", {}, g.albums.length ? fmt(g.albums.length) : "–")),
         el("span", { class: "num" }, bar(g._play, g.albums.length), el("span", {}, g._play ? fmt(g._play) : "–")));
       if (en) row.style.setProperty("--c", en.color);
-      rows.push(row);
     }
-    m.list.replaceChildren(...rows);
-    markList();
+    row._sig = sig; row._g = g;
+    rowCache.set(g.slug, row);
+    return row;
+  }
+  function renderList() {
+    const m = state.mount; if (!m || !state.pack) return;
+    const list = state.list = results();
+    if (m.count) m.count.textContent = plural(list.length, "genre");
+    const top = [];
+    if (!PHONE) {
+      header = el("div", { class: "row head rymHead", role: "row" }, el("span"), ...COLS.map(([k, t, c]) =>
+        el("button", { type: "button", class: c || "", "aria-pressed": String(state.sort === k), onclick: () => setSort(k) }, t + (state.sort === k && k !== "az" ? " ↓" : ""))));
+      top.push(header);
+    }
+    if (!list.length) top.push(el("p", { class: "rymNone" }, state.q ? "No RYM genre matches “" + state.q.trim() + "”." : "No genres here."));
+    shown = 0;
+    m.list.replaceChildren(...top);
+    more(m, Math.max(CHUNK, Math.ceil((m.list.scrollTop + (m.list.clientHeight || 800)) / 40) + 20));
+    requestAnimationFrame(onListScroll);
     dispatchEvent(new CustomEvent("rym-list")); // the website's map shows the same genres
+  }
+  function more(m, n) { // n more rows at the end of the list
+    const list = state.list || [], end = Math.min(list.length, shown + (n || CHUNK));
+    if (end <= shown) return;
+    const frag = document.createDocumentFragment();
+    for (let i = shown; i < end; i++) { const r = rowFor(list[i]); markRow(r); frag.append(r); }
+    shown = end;
+    m.list.append(frag);
+  }
+  function onListScroll() {
+    const m = state.mount; if (!m || !state.list || shown >= state.list.length) return;
+    const l = m.list; if (!l.clientHeight) return; // hidden (the website's map): nothing to fill
+    if (l.scrollTop + l.clientHeight > l.scrollHeight - 1600) { more(m, CHUNK * 2); requestAnimationFrame(onListScroll); } // a tall screen fills up
+  }
+  function rowAt(slug) { // a genre's row, built and in the list if it is in the list at all
+    const m = state.mount; if (!m || !state.list) return null;
+    const i = state.list.findIndex(g => g.slug === slug);
+    if (i < 0) return null;
+    if (i >= shown) more(m, i + 1 - shown + CHUNK);
+    return rowCache.get(slug) || null;
+  }
+  function markRow(b) {
+    const slug = b.dataset.slug, on = slug === state.genre, p = state.player;
+    if (PHONE) b.setAttribute("aria-current", String(on)); else b.classList.toggle("sel", on);
+    const pl = PHONE && b.querySelector(".pl");
+    const now = !!(p && p.playing && p.g.slug === slug);
+    if (pl && !pl.disabled) { // pause on the genre that is playing, as in the other modes
+      if (pl.dataset.now !== String(now)) { pl.dataset.now = String(now); pl.firstChild.replaceChildren(ic(now ? "pause" : "play")); pl.setAttribute("aria-label", (now ? "Pause " : "Play ") + b._g.name); }
+      b.classList.toggle("on", now);
+    }
+    if (on || now) marked.add(slug);
   }
   function markList() {
     const m = state.mount; if (!m) return;
-    for (const b of m.list.querySelectorAll("[data-slug]")) {
-      const on = b.dataset.slug === state.genre;
-      if (PHONE) b.setAttribute("aria-current", String(on)); else b.classList.toggle("sel", on);
-      const pl = PHONE && b.querySelector(".pl"), p = state.player;
-      if (pl && !pl.disabled) { // pause on the genre that is playing, as in the other modes
-        const now = !!(p && p.playing && p.g.slug === b.dataset.slug);
-        if (pl.dataset.now !== String(now)) { pl.dataset.now = String(now); pl.firstChild.replaceChildren(ic(now ? "pause" : "play")); pl.setAttribute("aria-label", (now ? "Pause " : "Play ") + b.querySelector("b").textContent); }
-        b.classList.toggle("on", now);
-      }
-    }
+    const p = state.player, want = new Set([...marked, state.genre, p && p.g && p.g.slug].filter(Boolean));
+    marked = new Set();
+    for (const slug of want) { const r = rowCache.get(slug); if (r) markRow(r); }
   }
   function renderPanel() { // website: the Filters panel
     const p = state.mount && state.mount.panel; if (!p) return;
@@ -1245,7 +1283,7 @@
     if (!pool.length) return;
     const g = pool[Math.floor(Math.random() * pool.length)];
     select(g.slug);
-    const row = state.mount && state.mount.list.querySelector(`[data-slug="${CSS.escape(g.slug)}"]`);
+    const row = rowAt(g.slug);
     if (row) row.scrollIntoView({ block: "nearest" });
   }
   function escape() { // true when it closed something: the genre's panel, as in the other modes
@@ -1267,6 +1305,7 @@
     if (window.EN_MUSIC) window.EN_MUSIC.pause();
     if (!state.built) {
       state.built = true;
+      m.list.addEventListener("scroll", onListScroll, { passive: true });
       m.list.addEventListener("click", e => {
         const b = e.target.closest("[data-slug]"); if (!b) return;
         const g = state.pack && state.pack.genres.find(x => x.slug === b.dataset.slug); if (!g) return;
@@ -1301,14 +1340,14 @@
       const g = pool[Math.floor(Math.random() * pool.length)];
       if (!g) return;
       playGenre(g);
-      const r = state.mount && state.mount.list.querySelector(`[data-slug="${CSS.escape(g.slug)}"]`);
+      const r = rowAt(g.slug);
       if (r) r.scrollIntoView({ block: "nearest" });
       return;
     }
     const g = state.pack.genres.find(x => x.slug === w.slug);
     if (!g) return;
     if (state.genre !== g.slug) select(g.slug);
-    const row = state.mount && state.mount.list.querySelector(`[data-slug="${CSS.escape(g.slug)}"]`);
+    const row = rowAt(g.slug);
     if (row) row.scrollIntoView({ block: "nearest" });
     if (!w.key || !w.key.startsWith("a|")) return;
     const a = g.albums.find(x => keyA(g, x) === w.key);
