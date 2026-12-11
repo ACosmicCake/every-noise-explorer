@@ -73,6 +73,12 @@ class RymFetch {
             }
 
             @Override
+            public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) { // without this the app goes with it
+                main.post(() -> finish(err("RYM's page stopped. Try again.")));
+                return true;
+            }
+
+            @Override
             public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
                 if (r.isForMainFrame()) status = e.getStatusCode();
             }
