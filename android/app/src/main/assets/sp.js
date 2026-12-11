@@ -107,12 +107,13 @@ const onDev = () => device ? "?device_id=" + encodeURIComponent(device) : ""; //
 // This phone's Spotify, as Spotify Connect sees it. When it isn't there (the Spotify app isn't running), the app is
 // opened by itself and this waits up to 20 seconds for it to show up, so playing needs nothing from the person.
 let waking = null;
+const wake = () => window.Android && Android.wakeSpotify ? Android.wakeSpotify() : openOut("spotify:"); // opens Spotify, and comes back here
 async function findDevice() {
   try { return await lookDevice(); }
   catch (e) {
     if (e.kind !== "nodevice" || !window.Android) throw e;
     if (!waking) waking = (async () => {
-      openOut("spotify:");
+      wake();
       for (let t = 0; t < 20; t++) {
         await new Promise(r => setTimeout(r, 1000));
         try { return await lookDevice(); } catch (x) { if (x.kind !== "nodevice") throw x; }
@@ -126,7 +127,7 @@ async function findDevice() {
 async function wakeThenPlay(go) {
   device = ""; await findDevice();
   try { return await go(); } catch (e) { if (e.kind !== 404 && e.kind !== 502 || !window.Android) throw e; }
-  openOut("spotify:");
+  wake();
   for (let t = 0; t < 15; t++) {
     await new Promise(r => setTimeout(r, 1000));
     try { device = ""; await lookDevice(); return await go(); } catch (e) { if (e.kind !== 404 && e.kind !== 502 && e.kind !== "nodevice") throw e; }
