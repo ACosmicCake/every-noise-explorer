@@ -1397,6 +1397,8 @@
     toggle, next: () => step(1), prev: () => step(-1), shuffle, shuffleAll, now: () => state.now,
     genre: () => state.genre,
     available: () => !!window.RYM_PACK,
+    isOpen: () => !!state.open,
+    stepKey: d => { const l = state.player || state.last; if (!l) return null; const list = playableIn(l.g), a = list[list.indexOf(l.a) + d]; return a ? keyA(l.g, a) : null; }, // the album d on in the genre that plays
     shuffleList: () => { state.want = { list: true }; if (state.pack && state.open) doWant(); },
     wantPlay: (slug, key) => { state.want = { slug, key: key || null, play: true }; if (state.pack && state.open) doWant(); },
     setOnly: fn => { state.only = fn || null; if (state.pack && state.open) { renderList(); if (state.mount) state.mount.list.scrollTop = 0; } },
