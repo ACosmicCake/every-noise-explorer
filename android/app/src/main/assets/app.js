@@ -967,17 +967,33 @@ function tick() {
 setInterval(() => { if (!document.hidden && ((view === "now" && $("page").hidden) || !$("mini").hidden)) tick(); }, 500);
 $("miniFold").onclick = () => { store.set("miniFold", !store.get("miniFold", false)); renderNow(); };
 let seeking = false;
-{ // the seek bar follows the finger itself: the Now view scrolls, and the phone hands a drag that wobbles up or down to the scrolling, so the slider never said where it ended
-  const bar = $("seek"); let lastGo = 0;
+{ // the seek bar follows the finger itself, but only once the finger goes sideways: a finger that goes up or down is
+  // scrolling the Now view (the phone takes that drag over), so it never moves the song
+  const bar = $("seek"); let lastGo = 0, press = null, lastPress = 0;
   const at = e => { const r = bar.getBoundingClientRect(); return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 1000); };
   const show = v => { bar.value = v; bar.style.setProperty("--p", v / 10 + "%"); $("tPos").textContent = mmss(v / 1000 * dur()); };
   const go = v => { const d = dur(); lastGo = Date.now(); if (playing && d > 0) (full ? eng : NP).seek(v / 1000 * d); };
-  bar.addEventListener("pointerdown", e => { if (!playing || !(dur() > 0)) return; seeking = true; try { bar.setPointerCapture(e.pointerId); } catch {} show(at(e)); });
-  bar.addEventListener("pointermove", e => { if (seeking) show(at(e)); });
-  bar.addEventListener("pointerup", e => { if (!seeking) return; show(at(e)); go(+bar.value); seeking = false; });
-  bar.addEventListener("pointercancel", () => { if (seeking) { go(+bar.value); seeking = false; } });
-  bar.oninput = e => { if (!seeking) $("tPos").textContent = mmss(e.target.value / 1000 * dur()); };
-  bar.onchange = e => { if (Date.now() - lastGo > 600) go(+e.target.value); }; // keyboard and screen readers
+  const drop = () => { press = null; seeking = false; lastPress = Date.now(); tick(); }; // back to where the song is
+  bar.addEventListener("pointerdown", e => { if (!playing || !(dur() > 0)) return; press = { x: e.clientX, y: e.clientY, t: Date.now() }; lastPress = Date.now(); });
+  bar.addEventListener("pointermove", e => {
+    if (!press) return;
+    if (!seeking) {
+      const dx = Math.abs(e.clientX - press.x), dy = Math.abs(e.clientY - press.y);
+      if (dy > 8 && dy >= dx) return drop(); // up or down: a scroll
+      if (dx < 10) return;
+      seeking = true; try { bar.setPointerCapture(e.pointerId); } catch {}
+    }
+    show(at(e));
+  });
+  bar.addEventListener("pointerup", e => {
+    if (!press) return;
+    const tap = !seeking && Date.now() - press.t < 500 && Math.abs(e.clientX - press.x) < 10 && Math.abs(e.clientY - press.y) < 10; // a tap goes to that spot
+    if (seeking || tap) { show(at(e)); go(+bar.value); }
+    press = null; seeking = false; lastPress = Date.now();
+  });
+  bar.addEventListener("pointercancel", () => { if (seeking) go(+bar.value); drop(); }); // the page took the drag for scrolling
+  bar.oninput = e => { if (press || Date.now() - lastPress < 800) { if (!seeking) tick(); return; } $("tPos").textContent = mmss(e.target.value / 1000 * dur()); }; // the slider's own moves under a finger don't count
+  bar.onchange = e => { if (press || Date.now() - lastPress < 800) return; if (Date.now() - lastGo > 600) go(+e.target.value); }; // keyboard and screen readers
 }
 const soundsOn = () => window.Sounds && Sounds.on();
 $("toggle").onclick = toggle; $("miniToggle").onclick = () => soundsOn() ? Sounds.toggle() : toggle(); $("next").onclick = next; $("miniNext").onclick = () => soundsOn() ? Sounds.next() : next(); $("prev").onclick = goBack;
