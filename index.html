@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://accounts.spotify.com https://api.spotify.com https://api.gbif.org https://api.inaturalist.org https://archive.org https://commons.wikimedia.org https://itunes.apple.com https://labs.api.listenbrainz.org https://www.googleapis.com; media-src https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20261210a">
+<link rel="stylesheet" href="style.css?v=20261212b">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -83,13 +83,15 @@
     </div>
   </div>
   <div class="menu" id="modeWrap">
-    <button id="modeBtn" class="btn" aria-expanded="false" aria-controls="modeMenu" title="What the map shows"><span id="modeLbl">Explore</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
-    <div id="modeMenu" class="panel pop" role="group" aria-label="Mode" hidden>
-      <button id="mExplore" aria-pressed="true"><strong>Explore</strong><span>Every genre, with filters</span></button>
+    <button id="modeBtn" class="btn" aria-expanded="false" aria-controls="modeMenu" title="What the map shows: Every Noise or RYM, all of it or Weird, World or Underground"><span id="modeLbl">Every Noise</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+    <div id="modeMenu" class="panel pop" role="group" aria-label="What the map shows" hidden>
+      <p class="mmHead">Genres</p>
+      <div class="seg mini mmSrc"><button id="mEN" aria-pressed="true" title="Every Noise's 6,291 genres, songs from Spotify">Every Noise</button><button id="mRym" aria-pressed="false" hidden title="RateYourMusic's charts and genre pages, archived (Y)">RYM</button></div>
+      <p class="mmHead">Show</p>
+      <button id="mExplore" aria-pressed="true"><strong>All</strong><span>Every genre, with filters</span></button>
       <button id="mode" aria-pressed="false" title="W"><strong>Weird</strong><span>The genres that fit in least</span></button>
-      <button id="mUnder" aria-pressed="false" title="U"><strong>Underground</strong><span>Leaves out music made to sell</span></button>
       <button id="mWorld" aria-pressed="false" title="G"><strong>World</strong><span>Music that belongs to a place</span></button>
-      <button id="mRym" aria-pressed="false" hidden title="Y"><strong>RYM</strong><span>RateYourMusic charts, archived</span></button>
+      <button id="mUnder" aria-pressed="false" title="U"><strong>Underground</strong><span>Leaves out music made to sell</span></button>
     </div>
   </div>
   <button id="toggleFilters" class="btn" aria-expanded="true" aria-controls="filters" title="Show or hide filters (F)"><svg class="ic"><use href="#i-filter"/></svg><span class="lbl">Filters</span><b id="fCount" hidden></b></button>
@@ -220,6 +222,15 @@
     <button id="skip" class="btn icon bare" aria-label="Next song in this genre" title="Next song in this genre (J)" disabled><svg class="ic"><use href="#i-skip"/></svg></button>
     <button id="dBy" class="btn icon bare" aria-label="Another song by this artist" title="Another song by this artist (A)" disabled><svg class="ic"><use href="#i-byartist"/></svg></button>
     <button id="random" class="btn icon bare" aria-label="Shuffle" title="Shuffle: a random genre from the current results (N)"><svg class="ic"><use id="nextIc" href="#i-next"/></svg></button>
+    <div class="menu pfWrap">
+      <button id="pfBtn" class="btn bare pfBtn" aria-expanded="false" aria-controls="pfMenu" title="Play from: what Shuffle picks from"><span id="pfLbl">All</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+      <div id="pfMenu" class="panel pop up right" role="group" aria-label="Play from" hidden>
+        <p class="mmHead">Play from</p>
+        <div id="pfSrc" class="seg mini mmSrc"></div>
+        <div id="pfFlt" class="seg mini mmSrc"></div>
+        <p class="mmNote">Shuffle (N) picks a genre from here, and the map shows it.</p>
+      </div>
+    </div>
   </div>
   <div class="wave"><canvas id="wave" aria-hidden="true"></canvas><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><span id="time"></span></div>
   <p id="ytNote">Playing from YouTube. <button id="ytToPreview" class="link">Play the preview instead</button></p>
@@ -279,6 +290,6 @@
 <script src="audio-grabber.js?v=20261205a"></script>
 <script src="sync.js?v=20261210a"></script>
 <script src="genre-links.js?v=20261211a"></script>
-<script src="app.js?v=20261212a"></script>
+<script src="app.js?v=20261212b"></script>
 </body>
 </html>

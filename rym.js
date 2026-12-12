@@ -1343,6 +1343,7 @@
   function doWant() {
     const w = state.want; if (!w || !state.pack) return;
     state.want = null;
+    if (w.list) return shuffle(); // the website's Play from: a genre of the list as it is narrowed now
     if (w.shuffle) {
       const pool = state.pack.genres.filter(g => g._play > 0 && g.slug !== state.genre);
       const g = pool[Math.floor(Math.random() * pool.length)];
@@ -1357,6 +1358,7 @@
     if (state.genre !== g.slug) select(g.slug);
     const row = rowAt(g.slug);
     if (row) row.scrollIntoView({ block: "nearest" });
+    if (w.play && !w.key) { playGenre(g); return; } // a favorite genre from Play from: its top album
     if (!w.key || !w.key.startsWith("a|")) return;
     const a = g.albums.find(x => keyA(g, x) === w.key);
     if (!a) return;
@@ -1395,6 +1397,10 @@
     toggle, next: () => step(1), prev: () => step(-1), shuffle, shuffleAll, now: () => state.now,
     genre: () => state.genre,
     available: () => !!window.RYM_PACK,
+    isOpen: () => !!state.open,
+    stepKey: d => { const l = state.player || state.last; if (!l) return null; const list = playableIn(l.g), a = list[list.indexOf(l.a) + d]; return a ? keyA(l.g, a) : null; }, // the album d on in the genre that plays
+    shuffleList: () => { state.want = { list: true }; if (state.pack && state.open) doWant(); },
+    wantPlay: (slug, key) => { state.want = { slug, key: key || null, play: true }; if (state.pack && state.open) doWant(); },
     setOnly: fn => { state.only = fn || null; if (state.pack && state.open) { renderList(); if (state.mount) state.mount.list.scrollTop = 0; } },
     load: () => loadPack().then(p => p.genres), playOn, setHost: el => { nowBox = el; }, onNow: () => !!(state.onNow && (state.player || state.last)),
     isFav: k => isFav(k), favNow: () => { const p = state.player || state.last; if (!p) return false; favA(p.g, p.a); announce(); return isFav(keyA(p.g, p.a)); },

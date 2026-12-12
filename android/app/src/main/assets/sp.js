@@ -237,7 +237,7 @@ async function searchAlbum(artist, album, year) {
 async function playAlbum(id) {
   if (!okId(id)) throw new SpErr("", "id");
   if (!on()) throw new SpErr("", "off");
-  player.stop(); await new Promise(r => setTimeout(r, 300)); // its pause goes first
+  const was = !!cur; player.stop(); if (was) await new Promise(r => setTimeout(r, 300)); // its pause goes first, when a song of ours was playing there
   const go = async () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device || await findDevice() }), { context_uri: "spotify:album:" + id, offset: { position: 0 }, position_ms: 0 });
   try { await go(); }
   catch (e) { if (e.kind !== 404 && e.kind !== 502) throw e; await wakeThenPlay(go); } // the phone's Spotify had gone to sleep
@@ -247,6 +247,9 @@ async function playAlbum(id) {
 const remote = {
   pause: () => api("PUT", "/me/player/pause" + onDev()),
   resume: async () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device || await findDevice() })),
+  next: () => api("POST", "/me/player/next" + onDev()), // a song on or back in the album
+  prev: () => api("POST", "/me/player/previous" + onDev()),
+  now: async () => { const d = await api("GET", "/me/player/currently-playing"); const t = d && d.item; return t ? { title: t.name, artist: (t.artists || []).map(x => x.name).join(", "), n: t.track_number, album: t.album && t.album.name, on: !!d.is_playing } : null; },
 };
 
 Object.assign(S, { link, unlink, status, setPlay, save, isSaved, byArtist, okId, player, redirect: REDIRECT, playAlbum, remote, openApp: id => openOut(okId(id) ? "https://open.spotify.com/track/" + id : "spotify:"), searchAlbum });
