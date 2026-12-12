@@ -967,33 +967,40 @@ function tick() {
 setInterval(() => { if (!document.hidden && ((view === "now" && $("page").hidden) || !$("mini").hidden)) tick(); }, 500);
 $("miniFold").onclick = () => { store.set("miniFold", !store.get("miniFold", false)); renderNow(); };
 let seeking = false;
-{ // the seek bar follows the finger itself, but only once the finger goes sideways: a finger that goes up or down is
-  // scrolling the Now view (the phone takes that drag over), so it never moves the song
-  const bar = $("seek"); let lastGo = 0, press = null, lastPress = 0;
-  const at = e => { const r = bar.getBoundingClientRect(); return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 1000); };
+// A slider moved by the finger only on a sideways drag or a tap. The slider itself takes no touches (pointer-events: none
+// in the CSS), so a scroll that starts on it can never move it: Android's own slider jumped to the finger as soon as it
+// landed, and told the song so when the finger let go, even after scrolling. zone: the area around it that takes the finger.
+window.Scrub = (zone, input, o) => { // o: can() something to move; move(v) the slider follows; go(v) the song goes there; end()
+  let press = null, drag = false;
+  const at = e => { const r = input.getBoundingClientRect(); return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / (r.width || 1))) * +input.max); };
+  const stop = () => { press = null; drag = false; if (o.end) o.end(); };
+  zone.addEventListener("pointerdown", e => { if (o.can()) press = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+  zone.addEventListener("pointermove", e => {
+    if (!press) return;
+    if (!drag) {
+      const dx = Math.abs(e.clientX - press.x), dy = Math.abs(e.clientY - press.y);
+      if (dy > 8 && dy >= dx) return stop(); // up or down: a scroll
+      if (dx < 10) return;
+      drag = true; try { zone.setPointerCapture(e.pointerId); } catch {}
+    }
+    o.move(at(e));
+  });
+  zone.addEventListener("pointerup", e => {
+    if (!press) return;
+    const tap = !drag && Date.now() - press.t < 500 && Math.abs(e.clientX - press.x) < 10 && Math.abs(e.clientY - press.y) < 10; // a tap goes to that spot
+    if (drag || tap) { o.move(at(e)); o.go(at(e)); }
+    stop();
+  });
+  zone.addEventListener("pointercancel", stop); // the page took the finger for scrolling
+  return { dragging: () => drag };
+};
+{ // the Now screen's seek bar
+  const bar = $("seek"); let lastGo = 0;
   const show = v => { bar.value = v; bar.style.setProperty("--p", v / 10 + "%"); $("tPos").textContent = mmss(v / 1000 * dur()); };
   const go = v => { const d = dur(); lastGo = Date.now(); if (playing && d > 0) (full ? eng : NP).seek(v / 1000 * d); };
-  const drop = () => { press = null; seeking = false; lastPress = Date.now(); tick(); }; // back to where the song is
-  bar.addEventListener("pointerdown", e => { if (!playing || !(dur() > 0)) return; press = { x: e.clientX, y: e.clientY, t: Date.now() }; lastPress = Date.now(); });
-  bar.addEventListener("pointermove", e => {
-    if (!press) return;
-    if (!seeking) {
-      const dx = Math.abs(e.clientX - press.x), dy = Math.abs(e.clientY - press.y);
-      if (dy > 8 && dy >= dx) return drop(); // up or down: a scroll
-      if (dx < 10) return;
-      seeking = true; try { bar.setPointerCapture(e.pointerId); } catch {}
-    }
-    show(at(e));
-  });
-  bar.addEventListener("pointerup", e => {
-    if (!press) return;
-    const tap = !seeking && Date.now() - press.t < 500 && Math.abs(e.clientX - press.x) < 10 && Math.abs(e.clientY - press.y) < 10; // a tap goes to that spot
-    if (seeking || tap) { show(at(e)); go(+bar.value); }
-    press = null; seeking = false; lastPress = Date.now();
-  });
-  bar.addEventListener("pointercancel", () => { if (seeking) go(+bar.value); drop(); }); // the page took the drag for scrolling
-  bar.oninput = e => { if (press || Date.now() - lastPress < 800) { if (!seeking) tick(); return; } $("tPos").textContent = mmss(e.target.value / 1000 * dur()); }; // the slider's own moves under a finger don't count
-  bar.onchange = e => { if (press || Date.now() - lastPress < 800) return; if (Date.now() - lastGo > 600) go(+e.target.value); }; // keyboard and screen readers
+  Scrub($("seekZone"), bar, { can: () => !rymOn() && !!playing && dur() > 0, move: v => { seeking = true; show(v); }, go, end: () => { seeking = false; tick(); } });
+  bar.oninput = e => { $("tPos").textContent = mmss(e.target.value / 1000 * dur()); };
+  bar.onchange = e => { if (Date.now() - lastGo > 600) go(+e.target.value); }; // keyboard and screen readers: no finger reaches the slider itself
 }
 const soundsOn = () => window.Sounds && Sounds.on();
 $("toggle").onclick = toggle; $("miniToggle").onclick = () => soundsOn() ? Sounds.toggle() : toggle(); $("next").onclick = next; $("miniNext").onclick = () => soundsOn() ? Sounds.next() : next(); $("prev").onclick = goBack;
