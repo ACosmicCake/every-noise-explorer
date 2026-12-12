@@ -44,7 +44,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         TYPES.put("svg", "image/svg+xml"); TYPES.put("png", "image/png"); TYPES.put("json", "application/json");
     }
 
-    private WebView web;
+    private KeepAliveWebView web;
     private SharedPreferences prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
     private String spotifyBack; // a sign-in that came back before the page was ready
@@ -69,7 +69,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     private void freshPage() {
         if (isFinishing() || isDestroyed()) return;
         final WebView old = web;
-        web = new WebView(this);
+        web = new KeepAliveWebView(this);
         web.setBackgroundColor(0xFF0D0D10);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -200,17 +200,24 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         public void ytNow(String title, String artist, String genre, boolean on) { // YouTube in the page has the sound
             main.post(() -> {
                 PlayerService p = PlayerService.me;
-                if (p != null) { p.external(title, artist, genre, on); return; }
-                if (!on) return;
-                try {
-                    startForegroundService(new Intent(MainActivity.this, PlayerService.class).setAction(PlayerService.EXT)
-                            .putExtra("title", title).putExtra("artist", artist).putExtra("genre", genre).putExtra("on", true));
-                } catch (RuntimeException e) { /* not allowed from the background */ }
+                if (p != null) p.external(title, artist, genre, on);
+                else if (on) {
+                    try {
+                        startForegroundService(new Intent(MainActivity.this, PlayerService.class).setAction(PlayerService.EXT)
+                                .putExtra("title", title).putExtra("artist", artist).putExtra("genre", genre).putExtra("on", true));
+                    } catch (RuntimeException e) { /* not allowed from the background */ }
+                }
+                if (web != null) web.keepAlive(on || p != null); // YouTube goes on when the app is behind another app
             });
         }
 
         @JavascriptInterface
-        public void ytEnd() { main.post(() -> { if (PlayerService.me != null) PlayerService.me.endExternal(); }); }
+        public void ytEnd() {
+            main.post(() -> {
+                if (web != null) web.keepAlive(false);
+                if (PlayerService.me != null) PlayerService.me.endExternal();
+            });
+        }
 
         @JavascriptInterface
         public void queue(String url, String title, String artist, String genre) {

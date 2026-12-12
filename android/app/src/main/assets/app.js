@@ -413,7 +413,7 @@ function start(g) { // from the top of the genre's current song
   if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
   if (wholeRelease(g)) return clip(g);
   if (SPP.on() && spId(id)) return spStart(g);
-  if ((YTP.on() || g.full) && seen) return ytStart(g); // a whole song found on YouTube ahead needs no key
+  if ((YTP.on() || g.full) && (seen || NATIVE)) return ytStart(g); // a whole song found on YouTube ahead needs no key; in the app it plays on in the background
   clip(g);
 }
 function spStart(g) {
@@ -423,7 +423,7 @@ function spStart(g) {
   SPP.start(id, after).catch(e => {
     if (t !== turn || playing !== g || eng !== SPP) return;
     if (e.message) toast(e.message);
-    if (YTP.on() && seen) return ytStart(g);
+    if (YTP.on() && (seen || NATIVE)) return ytStart(g);
     clip(g);
   });
 }
@@ -774,7 +774,7 @@ window.fromNative = ev => {
   if (ev === "playing") began();
   renderNow();
 };
-function visibility(on) { // YouTube plays on with the screen off too (the phone's media service keeps the app awake)
+function visibility(on) { // YouTube plays on with the screen off or another app in front (the phone keeps the page and player awake)
   seen = on; SPP.seen(on);
   if (on && ytHeld && full && eng === YTP) { ytHeld = false; YTP.resume(); }
   if (on) renderNow();
