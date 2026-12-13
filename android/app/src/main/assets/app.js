@@ -377,7 +377,7 @@ const NP = NATIVE ? {
   on: () => !audio.paused, pos: () => audio.currentTime, dur: () => audio.duration || 0, seek: s => { audio.currentTime = s; },
 };
 if (audio) { audio.onended = () => fromNative("ended"); audio.onerror = () => fromNative("error"); audio.onplaying = () => fromNative("playing"); audio.onpause = () => fromNative("state"); }
-const SPP = Sp.player, YTP = window.YouTubePlayer;
+const SPP = Sp.player, YTP = window.YouTubePlayer; let spNext = null; // { id, up }: the song Spotify was handed to play after this one, and where it sits
 let playing = null, full = false, eng = null, failed = null, misses = 0, turn = 0, back = [], fwd = [], seen = !document.hidden, ytHeld = false, nativeOn = false;
 let keep = store.get("en-keep", true), stay = false, auto = store.get("en-auto", true), autoN = store.get("en-auto-n", 3), ranIn = null, ran = 0, lastId = "";
 let ctx = null; // playing down a list of songs (My songs, History): { name, list: [stored songs], at }
@@ -419,7 +419,7 @@ function start(g) { // from the top of the genre's current song
 function spStart(g) {
   const id = g.track_id, t = turn; full = true; eng = SPP; stopNative(); YTP.stop(); renderNow();
   const nx = fwd.length ? null : peekNext(), after = nx && spId(nx.song.track_id) && !wholeRelease(nx.song) ? nx.song.track_id : ""; // back in the queue: Spotify doesn't go on by itself
-  if (after) upcoming = nx.up;
+  if (after) upcoming = nx.up; spNext = after ? { id: after, up: nx.up } : null;
   SPP.start(id, after).catch(e => {
     if (t !== turn || playing !== g || eng !== SPP) return;
     if (e.message) toast(e.message);
@@ -441,7 +441,7 @@ function play(g, goingBack) { // the genre's current song: start it, or pause an
   ytHold = false; quitSounds();
   if (playing !== g) { if (playing && !goingBack) remember(); playing = g; misses = 0; ctx = null; loadSongs(g); start(g); }
   else if (failed) start(g);
-  else if (full) eng.resume(); else if (nativeOn) NP.toggle(); else start(g);
+  else if (full && (eng !== SPP || SPP.current())) eng.resume(); else if (nativeOn) NP.toggle(); else start(g); // Spotify let go of it (it played something else): start it again
   renderNow();
 }
 // one queue of what you heard: Back steps back through it, Next steps forward again, and a new song goes on the end without losing any
@@ -846,7 +846,12 @@ YTP.onfail = () => { if (full && eng === YTP && playing) { if (playing.yt) { toa
 YTP.onswitch = () => { renderSettings(); if (playing && full) { const was = !isPaused(); pauseAll(); full = false; if (was) start(playing); } renderNow(); };
 Sp.onstate = why => { if (why === "elsewhere") toast("Spotify is playing something else now."); renderNow(); };
 Sp.onended = () => { if (full && eng === SPP) ended(); };
-Sp.ontrack = () => { if (full && eng === SPP) { const u = upcoming; advanced(); if (u && playing && eng === SPP) { const nx = peekNext(), after = nx && spId(nx.song.track_id) ? nx.song.track_id : ""; if (after) upcoming = nx.up; SPP.setNext(after); } } };
+// Spotify went on to the next song by itself: the screen goes with it, to the song Spotify was handed for after this one
+Sp.ontrack = () => { if (full && eng === SPP) {
+  if (spNext && spNext.id === SPP.current()) upcoming = spNext.up; spNext = null; // even if something cleared what comes next meanwhile
+  const u = upcoming; advanced();
+  if (u && playing && eng === SPP) { const nx = peekNext(), after = nx && spId(nx.song.track_id) ? nx.song.track_id : ""; if (after) { upcoming = nx.up; spNext = { id: after, up: nx.up }; } SPP.setNext(after); }
+} };
 Sp.onfail = e => { if (full && eng === SPP && playing) { toast(e.message || "Spotify couldn't play it."); clip(playing); } };
 Sp.onchange = msg => { if (msg) toast(msg); renderSettings(); renderNow(); };
 $("ytToPreview").onclick = () => { if (playing) clip(playing); };
