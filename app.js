@@ -543,7 +543,7 @@ const at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.le
 function setHover(g, px, py) {
   const tip = $("tip");
   if (g !== hover) {
-    hover = g; cv.classList.toggle("hit", !!g); paintFx();
+    hover = g; cv.classList.toggle("hit", !!g); paintFx(); prep(g);
     if (g) tip.replaceChildren(el("strong", { textContent: g.track }), el("div", { textContent: g.artist }),
       isUnder() ? el("div", { textContent: `Underground score ${Math.round(g.uscore)}. ${underReasons(g)[0]}` }) : isWorld() && g.world ? el("div", { textContent: `${g.kind}. ${g.places.join(", ")}.` }) : isWeird() ? el("div", { textContent: `Weirdness ${Math.round(g.score)}. ${reasons(g)[0]}` }) : el("div", { textContent: [...new Set([S.ax, S.ay].concat(S.ac === "original" ? [] : S.ac))].map(d => `${DIM[d].name} ${Math.round(g[d])}`).join(", ") }));
   }
@@ -773,13 +773,39 @@ async function playAt(g, n) { // a row may still need its song found
   if (k < 0) return SpotifyLink.toast(k === -2 ? "Couldn't reach the song search. Try again in a moment." : `No playable song found for ${s.artist}.`, true);
   playSong(g, k); showSongs(g);
 }
-async function fillRow(g, s) { // -1: nothing exists, so the row goes; -2: couldn't ask
-  let k; try { k = await addSongs(g, s.artist, 2, g.songs.indexOf(s), s.track); } catch { return -2; }
-  const i = g.songs.indexOf(s); if (i < 0) return -1;
+function fillRow(g, s) { // the place of the song found for the row; -1: nothing exists, so the row goes; -2: couldn't ask
+  const p = s.filling ||= fillRowNow(g, s).then(r => { if (r.k === -2) s.filling = null; return r; }); // one search, shared by a look-ahead and the play that wants it
+  return p.then(r => r.song ? g.songs.indexOf(r.song) : r.k);
+}
+async function fillRowNow(g, s) {
+  let k; try { k = await addSongs(g, s.artist, 2, g.songs.indexOf(s), s.track); } catch { return { k: -2 }; }
+  const song = k >= 0 ? g.songs[k] : null, i = g.songs.indexOf(s); if (i < 0) return { k: -1, song };
   g.songs.splice(i, 1); g.at = Math.max(0, g.songs.findIndex(o => o.track_id === g.track_id));
   if (k < 0) { (g.none = g.none || new Set()).add(s.artist); if (g === S.sel) showSongs(g); }
-  return k;
+  return { k, song };
 }
+// while a song plays, the one Keep playing will pick next is made ready: a key artist's song still to be found is looked up,
+// and a preview is fetched, so the next song starts without waiting on searches
+let aheadT = 0, aheadClip = null, aheadFor = "";
+function lookAhead() {
+  if (!playing || aheadFor === playing.track_id) return; // once a song (began() runs on every update from the player)
+  aheadFor = playing.track_id; clearTimeout(aheadT);
+  aheadT = setTimeout(() => {
+    const g = playing; if (!keep || stay || fwd.length || !g || !g.songs || isPaused()) return;
+    const list = g.songs, can = s => s.want || s.yt || SP.on() && !s.url || s.preview || s.url || s.spare;
+    for (let k = 1; k < list.length; k++) {
+      const s = list[(g.at + k) % list.length];
+      if (!can(s) || g.played && g.played.has(s.track_id)) continue;
+      if (s.want) { fillRow(g, s).then(() => { if (g === S.sel) showSongs(g); }, () => {}); return; }
+      const url = !s.yt && !(SP.on() && spId(s.track_id)) && !YTP.on() && (s.url || (s.preview ? "https://p.scdn.co/mp3-preview/" + s.preview : s.spare));
+      if (url && (!aheadClip || aheadClip.src !== url)) { aheadClip = new Audio(); aheadClip.crossOrigin = "anonymous"; aheadClip.preload = "auto"; aheadClip.src = url; } // into the browser's cache
+      return;
+    }
+  }, 2500); // after the song has got going, so this doesn't slow it
+}
+// a genre about to be clicked (the pointer rests on it, or it is opened): its song list is fetched, and Spotify's card made ready
+let prepT = 0;
+function prep(g) { clearTimeout(prepT); if (g) prepT = setTimeout(() => { shard(g.i % SHARDS); SP.warm(g.track_id); }, 120); }
 async function playArtist(g, artist) { // each press plays their next song, round and round
   wake(); SP.wake();
   const t = ++turn, me = Apple.norm(artist); let list;
@@ -957,7 +983,7 @@ async function playRelease(g, r) {
   playSong(g, g.songs.findIndex(o => o.track_id === tr[0].track_id)); showSongs(g); markFree();
 }
 function began() {
-  misses = 0; if (playing !== ranIn) { ranIn = playing; ran = 0; lastId = ""; } if (playing && playing.track_id !== lastId) { lastId = playing.track_id; ran++; }
+  lookAhead(); misses = 0; if (playing !== ranIn) { ranIn = playing; ran = 0; lastId = ""; } if (playing && playing.track_id !== lastId) { lastId = playing.track_id; ran++; }
   if (playing && !heard.has(playing.slug)) { heard.add(playing.slug); saveHeard(); if (isWeird()) refreshWeirdPanel(); }
 }
 // ---- moving on by itself: after a few songs, one step further in the direction of the current mode
@@ -1370,7 +1396,7 @@ function similar(g, n) {
 }
 function select(g, autoplay) {
   const was = !!S.sel;
-  S.sel = g; kin = g ? similar(g, 10) : []; kinSet = new Set(kin); chromeDirty = true;
+  S.sel = g; kin = g ? similar(g, 10) : []; kinSet = new Set(kin); chromeDirty = true; prep(g);
   $("detail").hidden = !g; g ? document.body.dataset.detail = "" : delete document.body.dataset.detail;
   if (g) {
     if (!wide() && filtersOpen()) setFilters(false);

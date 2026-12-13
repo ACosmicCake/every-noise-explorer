@@ -7,7 +7,7 @@ const KEY = "en-sp-embed", API_URL = "https://open.spotify.com/embed/iframe-api/
 const get = () => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
 const idle = () => ({ paused: true, pos: 0, dur: 0, at: 0 });
 let enabled = get(), broken = "", api = null, ctl = null, making = null, st = idle(), want = "", old = "", begun = false, over = false, played = false, watch = 0, asking = false, fails = 0;
-let loading = null, kicks = 0, kickTimer = 0; // loading: the song the player was told to load, until it says it has it
+let loading = "", kicks = 0, kickTimer = 0, kickEnd = 0; // loading: the song the player was told to load, until it says it has it
 const uri = id => "spotify:track:" + id;
 const host = () => document.getElementById("spCard");
 const now = () => st.paused ? st.pos : Math.min(st.dur || Infinity, st.pos + Date.now() - st.at);
@@ -33,7 +33,7 @@ function make(id) {
   }), e => { making = null; throw e; });
 }
 function reset() { // drops the player, so the next song makes one that sees a new login
-  clearTimeout(watch); stopKicks(); loaded(); if (ctl) try { ctl.destroy(); } catch {}
+  clearTimeout(watch); stopKicks(); loading = ""; if (ctl) try { ctl.destroy(); } catch {}
   ctl = making = null; want = ""; begun = over = false; st = idle(); old = ""; const h = host(); if (h) { h.classList.remove("ready"); h.replaceChildren(); }
 }
 function first(u) { // late news about the song before is ignored until ours begins
@@ -55,7 +55,7 @@ function update(e) {
 function drop() { clearTimeout(watch); stopKicks(); want = ""; st = idle(); if (ctl) ctl.pause(); tell("onfail"); }
 function refused(e) { // Spotify won't play this one here
   const d = e.data || {}, m = String(d.message || "").match(/spotify:track:(\w+)/);
-  if (want && !begun && /no list|not loaded|cannot perform/i.test(d.message || "")) return kick(want, 400); // asked to play before the song had loaded: ask again
+  if (want && !begun && /no list|not loaded|cannot perform/i.test(d.message || "")) return kick(want, 250); // asked to play before the song had loaded: ask again
   if (want && !begun && d.recoverable === false && (!m || m[1] === want)) drop();
 }
 function late(id) {
@@ -64,31 +64,28 @@ function late(id) {
   if (played) return drop();
   asking = true; st = { ...st, paused: true }; tell("onchange"); tell("onask"); // nothing has played yet: the browser probably wants a click on Spotify's own button
 }
-// Spotify's player drops play() if it arrives before the song has finished loading ("no list was loaded"),
-// so a new song is played once the player says it has it, and play() is asked again until the song begins.
-let onLoad = null;
-function loaded(u) { if (onLoad && (!u || u === uri(loading))) { const f = onLoad; onLoad = null; f(); } }
-function swap(c, id) { // load another song into the player; resolves when it is in, or after a short wait
-  loaded(); loading = id; c.now = id;
-  return new Promise(res => { const t = setTimeout(() => { onLoad = null; res(); }, 1500); onLoad = () => { clearTimeout(t); res(); }; c.loadUri(uri(id)); });
-}
+// Spotify's player drops play() if it arrives before the song has finished loading ("no list was loaded").
+// So play() goes straight after the load (it works when the song loads fast), again the moment the player says
+// it has the song, again soon after that error, and now and then until the song begins.
+function loaded(u) { if (!loading || u && u !== uri(loading)) return; const id = loading; loading = ""; if (want === id && !begun && !st.paused) kick(id, 0); }
+function swap(c, id) { loading = id; c.now = id; c.loadUri(uri(id)); } // another song into the player
 function stopKicks() { clearTimeout(kickTimer); kicks = 0; }
 function kick(id, wait) { // play(), again a few times while nothing has begun
   clearTimeout(kickTimer);
   kickTimer = setTimeout(() => {
-    if (want !== id || begun || st.paused || !ctl || kicks >= 6) return;
-    kicks++; ctl.play(); kick(id, 1000 + kicks * 300);
+    if (want !== id || begun || st.paused || !ctl || Date.now() > kickEnd) return;
+    kicks++; ctl.play(); kick(id, Math.min(1500, 400 + kicks * 200));
   }, wait);
 }
 function go(id) { // play the song now loaded; the browser may still want a click on Spotify's own button
-  stopKicks(); clearTimeout(watch); kick(id, 0); watch = setTimeout(() => late(id), 9000);
+  stopKicks(); kickEnd = Date.now() + 8500; clearTimeout(watch); kick(id, 0); watch = setTimeout(() => late(id), 9000);
 }
 async function start(id) {
   clearTimeout(watch); stopKicks(); old = want && begun ? uri(want) : old; want = id; begun = over = false; st = { paused: false, pos: 0, dur: 0, at: Date.now() };
   const fresh = !ctl;
   try {
     const c = await make(id); if (want !== id) return;
-    if (!fresh || c.now !== id) await swap(c, id);
+    if (!fresh || c.now !== id) swap(c, id);
     if (want !== id || st.paused) return;
     go(id);
   } catch (e) { if (want === id) { want = ""; st = idle(); if (++fails > 1) broken = e.message; } throw e; } // one bad moment is forgiven
@@ -98,14 +95,14 @@ const E = window.SpotifyEmbed = {
   supported: /^https?:$/.test(location.protocol),
   on: () => enabled && !broken && E.supported, enabled: () => enabled, broken: () => broken, asking: () => asking,
   set(v) { enabled = v; broken = ""; try { v ? localStorage.setItem(KEY, "1") : localStorage.removeItem(KEY); } catch {} if (v) load().catch(() => {}); else reset(); },
-  warm() { if (E.on()) load().catch(() => {}); },
+  warm(id) { if (!E.on()) return; if (id && /^[A-Za-z0-9]{22}$/.test(id) && !ctl && !making) make(id).catch(() => {}); else load().catch(() => {}); }, // with a song: the player is made ahead, holding it, so a click only has to play
   api: load, // Spotify's script, shared with RYM mode's album player (it allows one loader per page)
   start, reset, paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000,
   pause() { clearTimeout(watch); stopKicks(); if (!want && st.paused) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; if (ctl) ctl.pause(); tell("onchange"); },
   resume() {
     if (!want) return; if (!ctl) return start(want).catch(() => tell("onfail"));
     const id = want; st = { ...st, paused: false, at: Date.now() }; asking = false; tell("onchange");
-    if (over) { over = begun = false; st.pos = 0; swap(ctl, id).then(() => { if (want === id && !st.paused) go(id); }); return; } // played to the end: from the top
+    if (over) { over = begun = false; st.pos = 0; swap(ctl, id); go(id); return; } // played to the end: from the top
     if (begun) ctl.resume(); else go(id);
   },
   seek(s) { if (ctl) { st = { ...st, pos: s * 1000, at: Date.now() }; ctl.seek(s); } },

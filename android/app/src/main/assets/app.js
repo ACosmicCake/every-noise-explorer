@@ -377,7 +377,7 @@ const NP = NATIVE ? {
   on: () => !audio.paused, pos: () => audio.currentTime, dur: () => audio.duration || 0, seek: s => { audio.currentTime = s; },
 };
 if (audio) { audio.onended = () => fromNative("ended"); audio.onerror = () => fromNative("error"); audio.onplaying = () => fromNative("playing"); audio.onpause = () => fromNative("state"); }
-const SPP = Sp.player, YTP = window.YouTubePlayer; let spNext = null; // { id, up }: the song Spotify was handed to play after this one, and where it sits
+const SPP = Sp.player, YTP = window.YouTubePlayer; setTimeout(() => SPP.warm(), 1500); let spNext = null; // { id, up }: the song Spotify was handed to play after this one, and where it sits
 let playing = null, full = false, eng = null, failed = null, misses = 0, turn = 0, back = [], fwd = [], seen = !document.hidden, ytHeld = false, nativeOn = false;
 let keep = store.get("en-keep", true), stay = false, auto = store.get("en-auto", true), autoN = store.get("en-auto-n", 3), ranIn = null, ran = 0, lastId = "";
 let ctx = null; // playing down a list of songs (My songs, History): { name, list: [stored songs], at }
@@ -554,8 +554,17 @@ async function playRelease(g, r) {
   for (const x of tr) { x.via = "free release"; if (!g.songs.some(o => o.track_id === x.track_id)) g.songs.push(x); }
   ctx = null; playSong(g, g.songs.findIndex(o => o.track_id === tr[0].track_id)); renderPage();
 }
+let aheadFor = "";
+function lookAhead() { // while a song plays: a key artist's song that Keep playing will look up next is searched now, so it starts at once
+  const g = playing; if (!g || !g.songs || aheadFor === g.track_id) return; aheadFor = g.track_id;
+  setTimeout(() => {
+    if (playing !== g || !keep || stay || story || ctx) return;
+    const len = g.songs.length, gap = x => (x - (g.at || 0) + len) % len, w = freshWant(g), n = freshIn(g);
+    if (w >= 0 && (n < 0 || gap(w) < gap(n))) artistSongs(g, g.songs[w].artist).catch(() => {}); // kept by artistSongs for when it is needed
+  }, 2500);
+}
 function began() { // a song is really playing
-  misses = 0;
+  lookAhead(); misses = 0;
   if (playing !== ranIn) { ranIn = playing; ran = 0; lastId = ""; }
   if (playing && playing.track_id !== lastId) { lastId = playing.track_id; ran++; }
   if (playing && !heard.has(playing.slug)) { heard.add(playing.slug); saveHeard(); }
@@ -803,7 +812,7 @@ window.fromNative = ev => {
   renderNow();
 };
 function visibility(on) { // YouTube plays on with the screen off or another app in front (the phone keeps the page and player awake)
-  seen = on; SPP.seen(on);
+  seen = on; SPP.seen(on); if (on) SPP.warm(); // back on screen: Spotify made ready before the next press of play
   if (on && ytHeld && full && eng === YTP) { ytHeld = false; YTP.resume(); }
   if (on) renderNow();
 }
@@ -844,7 +853,7 @@ YTP.onchange = () => { if (!full || eng !== YTP) { if (!YTP.paused()) YTP.stop()
 YTP.onended = () => { if (full && eng === YTP) ended(); };
 YTP.onfail = () => { if (full && eng === YTP && playing) { if (playing.yt) { toast("That video won't play here."); return missed(playing, playing.track_id); } toast("That video won't play here. Playing the preview."); clip(playing); } };
 YTP.onswitch = () => { renderSettings(); if (playing && full) { const was = !isPaused(); pauseAll(); full = false; if (was) start(playing); } renderNow(); };
-Sp.onstate = why => { if (why === "elsewhere") toast("Spotify is playing something else now."); renderNow(); };
+Sp.onstate = why => { if (why === "elsewhere") toast("Spotify is playing something else now."); if (full && eng === SPP && SPP.begun() && !SPP.paused()) lookAhead(); renderNow(); };
 Sp.onended = () => { if (full && eng === SPP) ended(); };
 // Spotify went on to the next song by itself: the screen goes with it, to the song Spotify was handed for after this one
 Sp.ontrack = () => { if (full && eng === SPP) {
