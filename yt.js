@@ -27,9 +27,14 @@ function score(item, artist, track) {
     if (t.includes(w) && !s.includes(w)) n -= 3;
   return n;
 }
-async function find(g) { // a song's video id, or "" when YouTube has none worth playing
+const finding = new Map(); // one search per song, shared by a look-ahead and the play that needs it
+function find(g) { // a song's video id, or "" when YouTube has none worth playing
   const k = songKey(g.artist, g.track);
-  if (k in ids) return ids[k];
+  if (k in ids) return Promise.resolve(ids[k]);
+  if (!finding.has(k)) finding.set(k, search(g, k).finally(() => finding.delete(k)));
+  return finding.get(k);
+}
+async function search(g, k) {
   if (!okKey(key)) throw new Error("");
   if (usedUp()) throw new Error("YouTube's searches for today are used up. Songs found before still play.");
   const q = new URLSearchParams({ part: "snippet", type: "video", videoEmbeddable: "true", maxResults: "5", q: `${g.artist} ${g.track}`, key });
@@ -77,7 +82,7 @@ function make(id) {
     const box = host().querySelector(".yt"), d = el("div"); box.replaceChildren(d);
     const t = setTimeout(() => { making = null; rej(new Error("YouTube's player didn't start.")); }, 12000);
     new YT.Player(d, {
-      videoId: id, width: "100%", height: "100%",
+      ...(id ? { videoId: id } : {}), width: "100%", height: "100%", // no id: made ahead, empty, so the first song only has to load
       playerVars: { autoplay: 1, playsinline: 1, rel: 0, origin: location.origin },
       events: {
         onReady: e => { clearTimeout(t); player = e.target; player.setVolume(vol); res(player); },
@@ -112,6 +117,8 @@ const Y = window.YouTubePlayer = {
   onchange: null, onended: null, onfail: null,
   on: () => okKey(key) && !broken, ready: () => okKey(key) && !broken && !usedUp(), known: g => songKey(g.artist, g.track) in ids,
   find, start,
+  warm() { if (Y.on() && !player && !making) make("").catch(() => {}); }, // YouTube's player made while nothing waits for it
+  prefind(g) { if (Y.ready() && g && g.artist && g.track && !(songKey(g.artist, g.track) in ids)) find(g).catch(() => {}); }, // the next song's video, looked up while this one plays
   paused: () => st !== "playing", begun: () => begun,
   pos: () => { try { return player ? player.getCurrentTime() || 0 : 0; } catch { return 0; } },
   dur: () => { try { return player ? player.getDuration() || 0 : 0; } catch { return 0; } },
@@ -141,7 +148,7 @@ function render() {
   save.onclick = () => {
     const v = input.value.trim();
     if (!okKey(v)) { msg.textContent = "That doesn't look like a YouTube API key. They start with AIza."; msg.hidden = false; return; }
-    key = v; broken = ""; outUntil = 0; write(K.key, v); write(K.out, null); render(); if (Y.onswitch) Y.onswitch();
+    key = v; broken = ""; outUntil = 0; write(K.key, v); write(K.out, null); render(); if (Y.onswitch) Y.onswitch(); Y.warm();
   };
   input.onkeydown = e => { if (e.key === "Enter") save.click(); };
   const a = (t, href) => el("a", { textContent: t, href, target: "_blank", rel: "noopener" });
@@ -157,6 +164,7 @@ function render() {
     el("p", { className: "hint", textContent: "The key stays in this browser and goes only to Google's YouTube API. It allows about 100 new songs a day; songs found once are remembered." }));
 }
 Y.render = render;
-document.addEventListener("DOMContentLoaded", render);
-if (document.readyState !== "loading") setTimeout(render);
+const ready = () => { render(); setTimeout(() => Y.warm(), 1500); }; // after the page has settled
+document.addEventListener("DOMContentLoaded", ready);
+if (document.readyState !== "loading") setTimeout(ready);
 })();

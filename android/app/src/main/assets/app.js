@@ -560,7 +560,9 @@ function lookAhead() { // while a song plays: a key artist's song that Keep play
   setTimeout(() => {
     if (playing !== g || !keep || stay || story || ctx) return;
     const len = g.songs.length, gap = x => (x - (g.at || 0) + len) % len, w = freshWant(g), n = freshIn(g);
-    if (w >= 0 && (n < 0 || gap(w) < gap(n))) artistSongs(g, g.songs[w].artist).catch(() => {}); // kept by artistSongs for when it is needed
+    if (w >= 0 && (n < 0 || gap(w) < gap(n))) return void artistSongs(g, g.songs[w].artist).catch(() => {}); // kept by artistSongs for when it is needed
+    const x = n >= 0 && g.songs[n]; // a song that will play from YouTube: its video looked up now, not when it is due
+    if (x && !x.yt && !x.full && !wholeRelease(x) && !(SPP.on() && spId(x.track_id)) && YTP.ready() && (seen || NATIVE)) YTP.prefind(x);
   }, 2500);
 }
 function began() { // a song is really playing
