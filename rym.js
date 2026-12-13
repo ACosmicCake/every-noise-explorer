@@ -1123,7 +1123,7 @@
     return .2126 * r + .7152 * g + .0722 * b > .3 ? "#111" : "#fff";
   }
   function closeGenre(quiet) { // quiet: leaving the mode, which keeps the genre for coming back
-    if ((PHONE || quiet) && !state.onNow) stopPlayer(); // the website's album plays on in the bar, as songs do in the other modes; so does one on the phone's Now screen
+    if (PHONE && !state.onNow) stopPlayer(); // the website's album plays on in the bar, as songs do in the other modes, also when you go to Every Noise; so does one on the phone's Now screen
     if (state.mount) state.mount.face = null;
     state.genre = null;
     if (PHONE) { const p = $("page"); if (p.dataset.rym) { delete p.dataset.rym; p.hidden = true; p.replaceChildren(); } }
@@ -1394,6 +1394,7 @@
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
     list: () => state.list || [],
     stop: () => { state.onNow = false; stopPlayer(); }, // something else plays now
+    onAir: () => !PHONE && !!state.player, // an album is in the website's bar, playing or paused
     toggle, next: () => step(1), prev: () => step(-1), shuffle, shuffleAll, now: () => state.now,
     genre: () => state.genre,
     available: () => !!window.RYM_PACK,
