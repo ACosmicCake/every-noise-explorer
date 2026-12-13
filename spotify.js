@@ -247,6 +247,7 @@ const P = {
   pause() { by.pause(); }, resume() { by.resume(); }, seek(s) { by.seek(s); },
   volume(v) { vol = v; if (sdk) sdk.setVolume(v).catch(() => {}); },
   wake() { if (on() && sdk && sdk.activateElement) sdk.activateElement(); }, // must run inside a click
+  warm(id) { if (!on() && E && E.on()) E.warm(id); }, // a song about to be clicked: Spotify's card is made ahead, holding it
 };
 let hinted = false, short = false;
 if (E) Object.assign(E, {
@@ -411,6 +412,7 @@ function init() {
   if (invited) open();
   if (card()) E.warm();
   if (on()) boot().catch(() => {}); // so the first click can start it
+  setInterval(() => { if (token && Date.now() > token.expires - 5 * 60000) accessToken(true).catch(() => {}); }, 60000); // a fresh key ahead, so no song waits for one
 }
 document.readyState === "loading" ? addEventListener("DOMContentLoaded", init) : init();
 // RYM mode's "Find on Spotify": the album only when the artist and the title are the same once case, accents, punctuation

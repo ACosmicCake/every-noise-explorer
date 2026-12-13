@@ -61,12 +61,15 @@ window.spotifyBack = async query => {
   } catch (e) { notice = e.message; tell("onchange", notice); }
 };
 function unlink(msg = "") { token = null; saved.clear(); write(K.tok, null); notice = msg; stopWatch(); cur = ""; tell("onchange", msg); }
+let refreshing = null; // one refresh at a time: a second one with the same refresh token could be refused, and unlink Spotify
 async function access(force) {
   if (!token) throw new SpErr("Spotify isn't linked.", "unlinked");
   if (!force && Date.now() < token.expires - 60000) return token.access;
-  try { keep(await tokenRequest({ grant_type: "refresh_token", refresh_token: token.refresh, client_id: token.id }), token); }
-  catch (e) { if (e.kind === "invalid_grant" || e.kind === "invalid_client") unlink(e.message); throw e; }
-  return token.access;
+  return refreshing ||= (async () => {
+    try { keep(await tokenRequest({ grant_type: "refresh_token", refresh_token: token.refresh, client_id: token.id }), token); }
+    catch (e) { if (e.kind === "invalid_grant" || e.kind === "invalid_client") unlink(e.message); throw e; }
+    return token.access;
+  })().finally(() => { refreshing = null; });
 }
 async function api(method, path, body, retried) {
   const t = await access(retried);
@@ -108,6 +111,7 @@ let gen = 0, chain = Promise.resolve(), startedAt = 0, asked = 0, playBody = nul
 const inTurn = fn => { const p = chain.then(fn); chain = p.catch(() => {}); return p; };
 const on = () => !!token && token.premium !== false && play && /user-modify-playback-state/.test(token.scope || "");
 const now = () => st.paused ? st.pos : Math.min(st.dur || Infinity, st.pos + Date.now() - st.at);
+const known = () => { try { return device = localStorage.getItem("en-sp-device") || ""; } catch { return ""; } };
 const onDev = () => device ? "?device_id=" + encodeURIComponent(device) : ""; // pause this phone's Spotify, not whatever is active
 // This phone's Spotify, as Spotify Connect sees it. When it isn't there (the Spotify app isn't running), the app is
 // opened by itself and this waits up to 20 seconds for it to show up, so playing needs nothing from the person.
@@ -159,7 +163,7 @@ async function start(id, next) { // plays id, then next (if given) by itself
   if (!okId(id)) throw new SpErr("", "id");
   cur = id; after = okId(next) ? next : ""; begun = false; st = { paused: false, pos: 0, dur: 0, at: Date.now() }; gen++; startedAt = Date.now(); asked = 0;
   const body = playBody = { uris: ["spotify:track:" + id, ...(after ? ["spotify:track:" + after] : [])] };
-  const go = () => inTurn(async () => { if (cur !== id) return; const dev = device || await findDevice(); if (cur !== id) return; return api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: dev }), body); }); // a newer song may have been asked for meanwhile
+  const go = () => inTurn(async () => { if (cur !== id) return; const dev = device || known() || await findDevice(); if (cur !== id) return; return api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: dev }), body); }); // a newer song may have been asked for meanwhile; this phone's Spotify from last time is tried without a lookup
   try { await go(); }
   catch (e) {
     if (e.kind !== 404 && e.kind !== 502) throw e;
@@ -204,8 +208,14 @@ async function check() { // what the Spotify app is doing
   }
   poll(st.paused ? 4000 : Math.max(400, Math.min(2000, st.dur - now() + 400))); // near the end, look again just after it: the next song shows as it starts
 }
+// Made ready before the first song: a fresh key, and this phone's Spotify found, so pressing play sends just the play
+function warm() {
+  if (!on()) return;
+  access(Date.now() > token.expires - 10 * 60000).catch(() => {});
+  if (!device) lookDevice().catch(() => {}); // never opens Spotify by itself; that waits for a press of play
+}
 const player = {
-  on, start, setNext,
+  on, start, setNext, warm,
   paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000, current: () => cur,
   pause() { if (!cur) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; api("PUT", "/me/player/pause" + onDev()).catch(() => {}); tell("onstate"); poll(3000); },
   resume() { if (!cur) return; if (!begun) return start(cur, after).catch(e => tell("onfail", e)); st = { ...st, paused: false, at: Date.now() }; (async () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device || await findDevice() })))().catch(e => tell("onfail", e)); tell("onstate"); poll(1500); },
