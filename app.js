@@ -672,6 +672,8 @@ function setSong(g, n) { if (!g.songs || !g.songs[n]) return; g.at = n; const { 
 const SP = SpotifyLink.player, YTP = window.YouTubePlayer;
 let full = false, eng = SP, misses = 0, turn = 0, keep = true; // full: a whole-song player is in use, eng: which one (SP or YTP)
 let spShort = false; // Spotify's player here gives only previews (not logged in): go to YouTube first
+try { spShort = Date.now() < +localStorage.getItem("en-sp-short"); } catch {} // remembered for a few hours, so the first song doesn't try Spotify's preview first
+const setShort = v => { spShort = v; try { v ? localStorage.setItem("en-sp-short", Date.now() + 6 * 3600e3) : localStorage.removeItem("en-sp-short"); } catch {} };
 try { keep = localStorage.getItem("en-keep") !== "0"; } catch {}
 const isPaused = () => full ? eng.paused() : audio.paused, pos = () => full ? eng.pos() : audio.currentTime, dur = () => (full ? eng.dur() : audio.duration) || 0;
 let ytHold = false; // paused while a song was still being looked up on YouTube: it arrives paused
@@ -796,13 +798,15 @@ function lookAhead() {
     for (let k = 1; k < list.length; k++) {
       const s = list[(g.at + k) % list.length];
       if (!can(s) || g.played && g.played.has(s.track_id)) continue;
-      if (s.want) { fillRow(g, s).then(() => { if (g === S.sel) showSongs(g); }, () => {}); return; }
+      if (s.want) { fillRow(g, s).then(k => { if (g === S.sel) showSongs(g); if (k >= 0 && viaYt(g.songs[k])) YTP.prefind(g.songs[k]); }, () => {}); return; }
+      if (viaYt(s)) return YTP.prefind(s); // its video looked up now, not when it is due
       const url = !s.yt && !(SP.on() && spId(s.track_id)) && !YTP.on() && (s.url || (s.preview ? "https://p.scdn.co/mp3-preview/" + s.preview : s.spare));
       if (url && (!aheadClip || aheadClip.src !== url)) { aheadClip = new Audio(); aheadClip.crossOrigin = "anonymous"; aheadClip.preload = "auto"; aheadClip.src = url; } // into the browser's cache
       return;
     }
   }, 2500); // after the song has got going, so this doesn't slow it
 }
+const viaYt = s => !!s && !s.yt && !s.full && !wholeRelease(s) && YTP.ready() && !(SP.on() && spId(s.track_id) && !spShort); // start() will look it up on YouTube
 // a genre about to be clicked (the pointer rests on it, or it is opened): its song list is fetched, and Spotify's card made ready
 let prepT = 0;
 function prep(g) { clearTimeout(prepT); if (g) prepT = setTimeout(() => { shard(g.i % SHARDS); SP.warm(g.track_id); }, 120); }
@@ -1024,12 +1028,12 @@ SP.onfail = () => { if (full && eng === SP && playing) { if (YTP.on()) ytStart(p
 YTP.onfail = () => { if (full && eng === YTP && playing) { if (playing.yt) missed(playing, playing.track_id); else clip(playing); syncPlay(); } }; // the video won't play here: the preview, or the next song
 SP.onshort = () => { // Spotify's player only gives previews in this browser: whole songs from YouTube instead, from now on
   if (!YTP.ready()) return;
-  spShort = true; const g = playing;
+  setShort(true); const g = playing;
   if (g && full && eng === SP) { SP.pause(); ytStart(g); }
 };
-SP.onrelogin = was => { const g = playing; SpotifyEmbed.reset(); spShort = false; if (g && full && eng === SP) { if (was) start(g); else playing = null; } syncPlay(); };
+SP.onrelogin = was => { const g = playing; SpotifyEmbed.reset(); setShort(false); if (g && full && eng === SP) { if (was) start(g); else playing = null; } syncPlay(); };
 SP.onswitch = YTP.onswitch = () => { // Spotify or YouTube turned on or off: the song playing starts again the new way
-  spShort = false; const g = playing; if (!g) return;
+  setShort(false); const g = playing; if (!g) return;
   const was = !isPaused(); pauseAll(); YTP.stop(); full = false;
   if (was) start(g); else playing = null; syncPlay(); if (S.sel) showSongs(S.sel);
 };
