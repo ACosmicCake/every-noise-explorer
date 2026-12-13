@@ -840,11 +840,13 @@
   function songList(p) { // the phone: a line for the album, as the website's bar has, and its songs, each a press away
     const box = el("ol", { class: "rymSongs" }), seekr = el("input", { type: "range", min: 0, max: 1000, value: 0, class: "rymSeek", "aria-label": "Position in the album" }), time = el("span", { class: "rymTime" });
     let dragging = false;
-    seekr.addEventListener("input", () => { dragging = true; });
-    seekr.addEventListener("change", () => { dragging = false; const pr = progress(); if (pr) seek(seekr.value / 1000 * pr.dur); });
+    const zone = el("div", { class: "scrub" }, seekr), toAt = v => { const pr = progress(); if (pr) seek(v / 1000 * pr.dur); };
+    if (window.Scrub) window.Scrub(zone, seekr, { can: () => !!progress(), move: v => { dragging = true; seekr.value = v; }, go: toAt, end: () => { dragging = false; } }); // the phone: only a sideways drag or a tap moves it, never a scroll
+    seekr.addEventListener("input", () => { if (!window.Scrub) dragging = true; });
+    seekr.addEventListener("change", () => { dragging = false; toAt(+seekr.value); }); // keyboard and screen readers
     const sb = (d, label, path) => { const b = el("button", { type: "button", class: "rymSkip", "aria-label": label, title: label, onclick: () => skipSong(d) }); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="currentColor"/></svg>`; return b; };
     const back = sb(-1, "Previous song", "M11.5 6.5v11L4 12zM20 6.5v11L12.5 12z"), on = sb(1, "Next song", "M4 6.5v11l7.5-5.5zM12.5 6.5v11L20 12z");
-    const bar = el("div", { class: "rymYtBar", hidden: true }, back, seekr, on, time), wrap = el("div", {}, bar, box);
+    const bar = el("div", { class: "rymYtBar", hidden: true }, back, zone, on, time), wrap = el("div", {}, bar, box);
     const fill = () => {
       if (state.player !== p) return;
       const pr = progress(); bar.hidden = !pr;

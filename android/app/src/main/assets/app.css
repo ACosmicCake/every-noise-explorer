@@ -43,7 +43,9 @@ main { position: absolute; inset: 0 0 calc(var(--nav) + var(--mini)) 0; }
 #ytSong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600; }
 .seek { display: flex; align-items: center; gap: 6px; flex: none; font-size: 11px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .seek span { width: 30px; } .seek span:last-child { text-align: right; }
-#seek { height: 36px; touch-action: pan-y; } /* a bigger target; a drag up or down on it scrolls the page, sideways moves the song */
+/* a slider takes no touches itself: the area around it does (Scrub in app.js), where a drag up or down scrolls the page and
+   only a sideways drag or a tap moves the song */
+.scrub { flex: 1; min-width: 0; height: 36px; display: flex; align-items: center; touch-action: pan-y; } .scrub > input { pointer-events: none; }
 input[type=range] { flex: 1; min-width: 0; height: 24px; margin: 0; background: none; -webkit-appearance: none; appearance: none; }
 input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(var(--ink), var(--ink)) 0 / var(--p, 0%) 100% no-repeat, var(--line); }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 7px; background: var(--ink); }
