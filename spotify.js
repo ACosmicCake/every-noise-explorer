@@ -163,6 +163,7 @@ function boot() { // resolves once this page is a Spotify device
     const timer = setTimeout(() => { if (!device) no("Spotify's player didn't start."); }, 15000);
     const make = () => {
       if (!token) return no("Spotify isn't linked.");
+      if (sdk) try { sdk.disconnect(); } catch {} // the one that dropped out: two players here would fight over the song
       sdk = new Spotify.Player({ name: "Every Noise Explorer", volume: vol, getOAuthToken: cb => accessToken().then(cb, () => {}) });
       sdk.addListener("ready", d => { device = d.device_id; clearTimeout(timer); res(); });
       sdk.addListener("not_ready", () => { device = ""; ready = null; });
@@ -205,8 +206,10 @@ async function startSong(id) {
     await boot();
     if (want !== id || st.paused) return;
     const go = () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), false, { uris: ["spotify:track:" + id] });
-    try { await go(); }
-    catch (e) { if (e.kind !== 404) throw e; await new Promise(r => setTimeout(r, 1200)); if (want !== id) return; await go(); } // a new device can take a moment
+    for (let n = 0; ; n++) { // a new device can take a moment before Spotify knows it
+      try { await go(); break; }
+      catch (e) { if (e.kind !== 404 || n >= 3) throw e; await new Promise(r => setTimeout(r, 500 + n * 500)); if (want !== id) return; }
+    }
     if (want === id && st.paused && !begun) sdk.pause().catch(() => {});
     if (want === id && !begun) watch = setTimeout(() => { if (want === id) fail(); }, 8000);
   } catch (e) { if (want === id) { want = ""; st = { paused: true, pos: 0, dur: 0, at: 0 }; } throw e; }
