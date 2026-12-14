@@ -37,6 +37,9 @@ async function page(browser, { storage = {}, spotify = "fail" } = {}) {
   await p.waitForFunction(() => document.querySelectorAll("#random").length && window.SpotifyLink);
   return { p, ctx, errors };
 }
+// a genre whose first song Spotify could play (a Spotify id and a preview, no video found ahead), the only result of
+// its search, so these checks don't depend on which genre Shuffle picks
+const playSpotifySong = async p => { await p.goto(BASE + "#q=madchester", { waitUntil: "load" }); await p.waitForFunction(() => window.SpotifyLink); await p.click("#random"); await p.waitForFunction(() => document.querySelector("#dGenre").textContent === "madchester", null, { timeout: 5000 }); };
 const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].length || true).then(() => p.evaluate(() => !document.querySelector("#dPlay").getAttribute("aria-label").startsWith("Play")));
 
 (async () => {
@@ -73,7 +76,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       const silent = `window.onSpotifyIframeApiReady && window.onSpotifyIframeApiReady({ createController(el, o, cb) { const f = document.createElement("iframe"); el.replaceWith(f); const L = {};
         const c = { addListener: (k, fn) => (L[k] = fn), loadUri() {}, play() {}, resume() {}, pause() {}, togglePlay() {}, seek() {}, destroy() {} }; cb(c); setTimeout(() => L.ready && L.ready(), 50); } });`; // loads, but never plays
       const { p, ctx } = await page(browser, { storage: { "en-sp-embed": "1" }, spotify: silent });
-      await p.click("#random");
+      await playSpotifySong(p);
       await p.waitForFunction(() => /preview while Spotify/.test(document.querySelector("#dWhy").textContent), null, { timeout: 5000 });
       expect(await p.evaluate(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause"), "the bar doesn't show it playing");
       await p.waitForFunction(() => /Press play on the Spotify card/.test(document.querySelector("#dWhy").textContent), null, { timeout: 20000 }); // the browser wants a click on Spotify's own button
@@ -83,7 +86,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
 
     await check("when Spotify's player can't load, the bar says so and the preview plays", async () => {
       const { p, ctx } = await page(browser, { storage: { "en-sp-embed": "1" } });
-      await p.click("#random");
+      await playSpotifySong(p);
       await p.waitForFunction(() => /Spotify couldn't play this one here.*preview/.test(document.querySelector("#dWhy").textContent), null, { timeout: 20000 });
       await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 5000 });
       await ctx.close();
