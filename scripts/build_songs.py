@@ -343,7 +343,7 @@ def main():
             if name and not any(i == n for _, n in entry[1] + entry[2]):
                 entry[1 if len(r) > 4 else 2].append((at, i))  # the genres where they come highest go first
         for r in rows:  # after the artist index, which tells key rows by their length
-            if r[0].startswith("a:") and full.get(r[1]):
+            if (r[0].startswith("a:") or valid(r[0], r[1])) and full.get(r[1]):  # Apple songs, and Spotify ones (fetch_full.py --spotify)
                 r[4:] = [r[4] if len(r) > 4 else 0, full[r[1]]]  # [preview, id, artist, song, key, whole song on YouTube]
                 by_full += 1
         if rows:
@@ -364,7 +364,7 @@ def main():
     print(f"{songs} songs in {covered} of {len(genres)} genres; {blank} key artists still without a song")
     print(f"from Apple: {from_apple} songs for key artists with none, {swapped} in place of a song borrowed by {REUSED}+ genres")
     print(f"{by_video} songs are YouTube videos chosen by hand, {by_auto} from the artist's own YouTube channel (no song anywhere else)")
-    print(f"{by_full} Apple previews also have the whole song on YouTube")
+    print(f"{by_full} songs (Apple previews, and Spotify songs looked up with fetch_full.py --spotify) also have the whole song on YouTube")
     print(f"live recordings and remixes swapped for the studio version: {studio_en} from Every Noise's lists, {studio_apple} from Apple")
     (WORK / "apple_unfit.tsv").write_text("genre\tartist\tApple's styles for the act by that name\n" + "\n".join(unfit) + "\n", encoding="utf-8")
     print(f"{len(unfit)} key artists whom Apple knows only under another style: {WORK / 'apple_unfit.tsv'}")

@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
-from fetch_full import apple_songs, whose, ws, STANDIN, UA, save, OUT
+from fetch_full import apple_songs, spotify_songs, whose, ws, STANDIN, UA, save, OUT
 
 AUDIT, DROP = ROOT / "work/full_audit.json", ROOT / "work/full_drop.json"
 
@@ -32,7 +32,8 @@ def oembed(vid):
 
 
 def main():
-    songs = apple_songs()
+    songs = {f"am:{i}": v for i, v in apple_songs().items()}
+    songs.update(spotify_songs(10**6))  # Spotify songs are keyed by their bare id (fetch_full.py --spotify)
     full = json.loads(OUT.read_text(encoding="utf-8"))
     seen = json.loads(AUDIT.read_text(encoding="utf-8")) if AUDIT.exists() else {}
     live = set()  # the videos the built song lists already play go first
@@ -52,9 +53,9 @@ def main():
     save(AUDIT, seen)
     drop = {}
     for key, vid in full.items():
-        if not vid or vid not in seen or key[3:] not in songs:
+        if not vid or vid not in seen or key not in songs:
             continue
-        artist, title = songs[key[3:]]
+        artist, title = songs[key]
         info = seen[vid]
         if not info:
             drop[vid] = "gone or not embeddable"

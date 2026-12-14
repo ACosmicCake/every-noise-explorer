@@ -7,8 +7,9 @@
 <meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://accounts.spotify.com https://api.spotify.com https://api.gbif.org https://api.inaturalist.org https://archive.org https://commons.wikimedia.org https://itunes.apple.com https://labs.api.listenbrainz.org https://www.googleapis.com; media-src https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#16161B"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://p.scdn.co" crossorigin><link rel="preconnect" href="https://open.spotify.com"><link rel="dns-prefetch" href="https://api.spotify.com"><link rel="dns-prefetch" href="https://www.youtube.com"><link rel="dns-prefetch" href="https://www.googleapis.com"><!-- songs start sooner: the connections are ready before the first click -->
-<link rel="stylesheet" href="style.css?v=20261212b">
+<link rel="stylesheet" href="style.css?v=20261214m">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -108,6 +109,7 @@
   <div class="menu">
     <button id="moreBtn" class="btn icon" aria-expanded="false" aria-controls="moreMenu" aria-label="Menu" title="Favorites, settings (Spotify and YouTube), download, theme and help"><svg class="ic"><use href="#i-menu"/></svg></button>
     <div id="moreMenu" class="panel pop right" hidden>
+      <button id="forBtn"><svg class="ic"><use href="#i-dig"/></svg><span class="lbl">For you</span></button>
       <button id="favBtn"><svg class="ic"><use href="#i-star"/></svg><span class="lbl">Your favorites</span></button>
       <button id="histBtn"><svg class="ic"><use href="#i-clock"/></svg><span class="lbl">Listening history</span></button>
       <button id="spBtn"><svg class="ic"><use href="#i-gear"/></svg><span class="lbl" id="spLabel">Settings: Spotify and YouTube</span></button>
@@ -214,7 +216,7 @@
 
 <section id="dock" aria-label="Player">
   <div id="ytCard" hidden aria-label="YouTube player"><div class="yt"></div></div>
-  <button id="dName" class="now" aria-label="Show this genre"><svg class="petal" id="dPetal" viewBox="-50 -50 100 100" aria-hidden="true"></svg><span class="txt"><strong id="dGenre"></strong><span id="dTrack"></span></span></button>
+  <button id="dName" class="now" aria-label="Show this genre"><svg class="petal" id="dPetal" viewBox="-50 -50 100 100" aria-hidden="true"></svg><span class="txt"><strong id="dGenre"></strong><span id="dTrack"></span><span id="dWhy" hidden></span></span></button>
   <div class="ctl">
     <button id="prev" class="btn icon bare" aria-label="Previous" title="Previous (P)" disabled><svg class="ic"><use href="#i-prev"/></svg></button>
     <button id="sPrev" class="btn icon bare" aria-label="Previous song in this album" title="Previous song in this album (,)" hidden><svg class="ic"><use href="#i-sback"/></svg></button>
@@ -223,15 +225,6 @@
     <button id="skip" class="btn icon bare" aria-label="Next song in this genre" title="Next song in this genre (J)" disabled><svg class="ic"><use href="#i-skip"/></svg></button>
     <button id="dBy" class="btn icon bare" aria-label="Another song by this artist" title="Another song by this artist (A)" disabled><svg class="ic"><use href="#i-byartist"/></svg></button>
     <button id="random" class="btn icon bare" aria-label="Shuffle" title="Shuffle: a random genre from the current results (N)"><svg class="ic"><use id="nextIc" href="#i-next"/></svg></button>
-    <div class="menu pfWrap">
-      <button id="pfBtn" class="btn bare pfBtn" aria-expanded="false" aria-controls="pfMenu" title="Play from: what Shuffle picks from"><span id="pfLbl">All</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
-      <div id="pfMenu" class="panel pop up right" role="group" aria-label="Play from" hidden>
-        <p class="mmHead">Play from</p>
-        <div id="pfSrc" class="seg mini mmSrc"></div>
-        <div id="pfFlt" class="seg mini mmSrc"></div>
-        <p class="mmNote">Shuffle (N) picks a genre from here, and the map shows it.</p>
-      </div>
-    </div>
   </div>
   <div class="wave"><canvas id="wave" aria-hidden="true"></canvas><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><span id="time"></span></div>
   <p id="ytNote">Playing from YouTube. <button id="ytToPreview" class="link">Play the preview instead</button></p>
@@ -253,6 +246,10 @@
 <dialog id="histDialog" aria-labelledby="histTitle">
   <div class="ttl"><h2 id="histTitle">Listening history</h2><button id="histClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
   <div id="histBody"></div>
+</dialog>
+<dialog id="forDialog" aria-labelledby="forTitle">
+  <div class="ttl"><h2 id="forTitle">For you</h2><button id="forClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div id="forBody"></div>
 </dialog>
 <dialog id="favDialog" aria-labelledby="favTitle">
   <div class="ttl"><h2 id="favTitle">Your favorites</h2><button id="favClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
@@ -279,8 +276,8 @@
 <div id="toast" role="status" hidden></div>
 
 <script src="embed.js?v=20261213b"></script>
-<script src="spotify.js?v=20261213b"></script>
-<script src="yt.js?v=20261213c"></script>
+<script src="spotify.js?v=20261214m"></script>
+<script src="yt.js?v=20261214m"></script>
 <script src="data/genres.js?v=20261205a"></script>
 <script src="data/extra.js?v=20261205a"></script>
 <script src="weird-metrics.js?v=20261211a"></script>
@@ -289,8 +286,9 @@
 <script src="archive.js?v=20261205a"></script>
 <script src="apple.js?v=20261205a"></script>
 <script src="audio-grabber.js?v=20261205a"></script>
-<script src="sync.js?v=20261210a"></script>
+<script src="sync.js?v=20261214m"></script>
 <script src="genre-links.js?v=20261211a"></script>
-<script src="app.js?v=20261214a"></script>
+<script src="app.js?v=20261214m"></script>
+<script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {})); // sw.js: opens fast, works offline, installable</script>
 </body>
 </html>

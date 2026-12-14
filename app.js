@@ -675,14 +675,40 @@ let spShort = false; // Spotify's player here gives only previews (not logged in
 try { spShort = Date.now() < +localStorage.getItem("en-sp-short"); } catch {} // remembered for a few hours, so the first song doesn't try Spotify's preview first
 const setShort = v => { spShort = v; try { v ? localStorage.setItem("en-sp-short", Date.now() + 6 * 3600e3) : localStorage.removeItem("en-sp-short"); } catch {} };
 try { keep = localStorage.getItem("en-keep") !== "0"; } catch {}
-const isPaused = () => full ? eng.paused() : audio.paused, pos = () => full ? eng.pos() : audio.currentTime, dur = () => (full ? eng.dur() : audio.duration) || 0;
+// bridge: the preview playing while Spotify or YouTube gets the whole song going, so there is sound at once; it stops when the whole song begins
+let bridge = false, bridgeT = 0;
+const bridging = () => full && bridge && !audio.paused;
+const isPaused = () => bridging() ? false : full ? eng.paused() : audio.paused, pos = () => bridging() ? audio.currentTime : full ? eng.pos() : audio.currentTime, dur = () => (bridging() ? audio.duration : full ? eng.dur() : audio.duration) || 0;
+const previewOf = g => g.url || (g.preview ? "https://p.scdn.co/mp3-preview/" + g.preview : g.spare);
+function bridgeFor(g) { // after a moment without the whole song, the preview fills the silence
+  clearTimeout(bridgeT); bridge = false;
+  const id = g.track_id, t = turn, E = eng, url = !wholeRelease(g) && previewOf(g); if (!url) return;
+  bridgeT = setTimeout(() => {
+    if (t !== turn || playing !== g || g.track_id !== id || !full || eng !== E || E.begun() || ytHold) return;
+    bridge = true; audio.src = url; audio.volume = $("vol").value / 100;
+    audio.play().then(() => { if (bridge && t === turn) say(`Playing the preview while ${E === SP ? "Spotify" : "YouTube"} starts the whole song…`, true); syncPlay(); }, () => { bridge = false; });
+  }, 1200);
+}
+function endBridge() { // the whole song began: the preview fades out under it
+  clearTimeout(bridgeT); if (!bridge) return; bridge = false;
+  if (whyBridge) say("");
+  if (audio.paused) return;
+  const v = audio.volume; let n = 0;
+  const step = setInterval(() => { if (bridge || ++n >= 6) { clearInterval(step); if (!bridge) { audio.pause(); } audio.volume = $("vol").value / 100; return; } audio.volume = v * (1 - n / 6); }, 50);
+}
+// why a song isn't playing the usual way: a line under it in the bar, for this song only
+let why = "", whyFor = "", whyBridge = false;
+function say(msg, isBridge) { why = msg; whyBridge = !!(msg && isBridge); whyFor = playing ? playing.track_id : ""; showWhy(); }
+function showWhy() { const w = $("dWhy"); if (!w) return; const g = dockG(), t = why && !rymBar() && g && g === playing && g.track_id === whyFor ? why : ""; w.textContent = t; w.title = t; w.hidden = !t; }
 let ytHold = false; // paused while a song was still being looked up on YouTube: it arrives paused
-const pauseAll = () => { ytHold = true; audio.pause(); if (full) eng.pause(); for (const E of [SP, YTP]) if (!(full && E === eng) && !E.paused()) E.pause(); }; // everything, in case one was still starting
+const pauseAll = () => { ytHold = true; clearTimeout(bridgeT); bridge = false; audio.pause(); if (full) eng.pause(); for (const E of [SP, YTP]) if (!(full && E === eng) && !E.paused()) E.pause(); }; // everything, in case one was still starting
 const wholeRelease = g => !!g.url && g.via !== "Apple preview", spId = id => /^[0-9A-Za-z]{22}$/.test(id || "");
 function clip(g) {
+  const was = bridge && !audio.paused && audio.src === previewOf(g); clearTimeout(bridgeT); bridge = false;
   full = false; SP.pause(); YTP.stop();
   if (!g.preview && !g.url && !g.spare) return missed(g, g.track_id);
-  audio.src = g.url || (g.preview ? "https://p.scdn.co/mp3-preview/" + g.preview : g.spare); playClip(g);
+  if (was) { audio.volume = $("vol").value / 100; began(); return syncPlay(); } // the preview filling in for it is already playing
+  audio.src = previewOf(g); playClip(g);
 }
 function playClip(g) {
   const id = g.track_id;
@@ -693,7 +719,7 @@ function playClip(g) {
   });
 }
 function missed(g, id) { // this song can't be heard: say so, and move on if something is meant to follow
-  failed = g; syncPlay();
+  failed = g; say(keep ? "Nothing can play this song here, not even a preview. Moving on." : "Nothing can play this song here, not even a preview."); syncPlay();
   const t = turn;
   if (keep && ++misses < 8) setTimeout(() => { if (t === turn && playing === g && g.track_id === id) fwd.length ? goForward() : stay || g.of ? nextBy(true) : nextSong(true); }, 600);
 }
@@ -701,29 +727,34 @@ function start(g) { // from the top of the genre's current song
   if (window.EN_REALM) EN_REALM.pause(); // one sound at a time: a realm's player stops when music starts
   if (rymCarry()) RYMMode.stop(); // and an RYM album carried over from RYM mode gives the bar back
   if (!g.songs) { pauseAll(); full = false; return void loadSongs(g).then(() => { if (playing === g && !(g.played && g.played.size)) { start(g); syncPlay(); } }); } // its list first: a checked key artist's song may come before the example; the last song stops meanwhile
-  const id = g.track_id; turn++; failed = null; ytHold = false; peaks.fill(0); g.played = (g.played || new Set()).add(id); loadSongs(g); heardLater(g);
+  const id = g.track_id; turn++; failed = null; ytHold = false; peaks.fill(0); clearTimeout(bridgeT); bridge = false; why = ""; g.played = (g.played || new Set()).add(id); loadSongs(g); heardLater(g);
   if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
   if (wholeRelease(g)) return clip(g); // a free release plays whole as it is
-  if (SP.on() && spId(id) && !(spShort && YTP.ready())) return spStart(g);
+  if (SP.on() && spId(id) && !(spShort && (YTP.ready() || g.full))) return spStart(g);
   if (YTP.on() || g.full) return ytStart(g); // a whole song found on YouTube ahead needs no key
+  if (!SP.on() && !YTP.on() && !g.url && !hintedSetup) { hintedSetup = true; say("A 30-second preview. For whole songs, turn on Spotify or YouTube in the menu at the top right."); }
   clip(g);
 }
+let hintedSetup = false;
 function spStart(g) {
   const id = g.track_id; full = true; eng = SP; YTP.stop(); audio.pause();
+  bridgeFor(g);
   SP.start(id).catch(e => {
     if (playing !== g || g.track_id !== id || !full || eng !== SP) return;
-    if (YTP.on()) return ytStart(g); // Spotify can't play it here: YouTube, then the preview
+    if (YTP.on() || g.full) { say("Spotify couldn't play this one here, so it comes from YouTube."); return ytStart(g, true); } // Spotify can't play it here: YouTube, then the preview
     if (e.message) SpotifyLink.toast(e.message, true);
+    say(`Spotify couldn't play this one here${e.message ? ` (${e.message.replace(/\.$/, "")})` : ""}. Playing the 30-second preview.`);
     clip(g); syncPlay();
   });
 }
 function ytChosen(g) { // the video is known: no search, so no key is needed
   const id = g.track_id, t = turn; full = true; eng = YTP; SP.pause(); audio.pause(); syncPlay();
-  YTP.start(g.yt).catch(e => { if (t !== turn || playing !== g || g.track_id !== id) return; SpotifyLink.toast(e.message || "YouTube's player didn't start.", true); missed(g, id); });
+  YTP.start(g.yt).catch(e => { if (t !== turn || playing !== g || g.track_id !== id) return; SpotifyLink.toast(e.message || "YouTube's player didn't start.", true); missed(g, id); say("YouTube wouldn't play this video here. " + (keep ? "Moving on." : "")); });
 }
-function ytStart(g) { // the whole song on YouTube (found ahead, or looked up once and remembered), or the preview if it won't play
-  const id = g.track_id, t = turn; full = true; eng = YTP; SP.pause(); audio.pause(); syncPlay();
-  const back = msg => { if (t !== turn || playing !== g || g.track_id !== id) return; if (msg) SpotifyLink.toast(msg, true); clip(g); syncPlay(); };
+function ytStart(g, keepBridge) { // the whole song on YouTube (found ahead, or looked up once and remembered), or the preview if it won't play
+  const id = g.track_id, t = turn, on = keepBridge && bridge && !audio.paused; full = true; eng = YTP; SP.pause(); if (!on) audio.pause(); syncPlay();
+  if (!on) bridgeFor(g); else bridge = true;
+  const back = msg => { if (t !== turn || playing !== g || g.track_id !== id) return; if (msg) SpotifyLink.toast(msg, true); say(`${msg ? msg.replace(/\.$/, "") : "Not found on YouTube"}. Playing the 30-second preview.`); clip(g); syncPlay(); };
   (g.full ? Promise.resolve(g.full) : YTP.find(g)).then(v => {
     if (t !== turn || playing !== g || g.track_id !== id) return;
     if (!v) return back(""); // nothing on YouTube that fits: the preview
@@ -1015,21 +1046,23 @@ function renderAuto() {
   });
 }
 function ended() { if (keep && fwd.length) goForward(); else if (story && storyNext()) {} else if (keep && stay) nextBy(true); else if (keep && !autoStep()) nextSong(true); }
-audio.addEventListener("playing", () => { if (full) audio.pause(); else began(); }); // a preview that got going after another player took over
+audio.addEventListener("playing", () => { if (full && !bridge) audio.pause(); else if (!full) began(); }); // a preview that got going after another player took over
 ["play", "pause", "ended"].forEach(t => audio.addEventListener(t, () => {
-  syncPlay(); if (t === "ended" && !full) ended();
+  syncPlay(); if (t === "ended" && (!full || bridge && !eng.begun())) { bridge = false; ended(); } // a preview ended, or the one filling in for a whole song that never began
   if (t === "play" && !beat) beat = requestAnimationFrame(pulse);
 }));
 for (const E of [SP, YTP]) {
-  E.onchange = () => { if (!full || eng !== E) { if (!E.paused()) E === YTP ? YTP.stop() : SP.pause(); return; } /* one told to stop that started anyway, after a quick change of song */ if (!E.paused()) { if (E.begun()) began(); if (!beat) beat = requestAnimationFrame(pulse); } syncPlay(); };
+  E.onchange = () => { if (!full || eng !== E) { if (!E.paused()) E === YTP ? YTP.stop() : SP.pause(); return; } /* one told to stop that started anyway, after a quick change of song */ if (!E.paused()) { if (E.begun()) { endBridge(); began(); } if (!beat) beat = requestAnimationFrame(pulse); } syncPlay(); };
   E.onended = () => { if (full && eng === E) ended(); };
 }
-SP.onfail = () => { if (full && eng === SP && playing) { if (YTP.on()) ytStart(playing); else clip(playing); syncPlay(); } }; // Spotify can't play it here: YouTube, else the preview
-YTP.onfail = () => { if (full && eng === YTP && playing) { if (playing.yt) missed(playing, playing.track_id); else clip(playing); syncPlay(); } }; // the video won't play here: the preview, or the next song
+SP.onfail = () => { if (full && eng === SP && playing) { if (YTP.on() || playing.full) { say("Spotify didn't start this one here, so it comes from YouTube."); ytStart(playing, true); } else { say("Spotify didn't start this one here. Playing the 30-second preview."); clip(playing); } syncPlay(); } }; // Spotify can't play it here: YouTube, else the preview
+YTP.onfail = () => { if (full && eng === YTP && playing) { if (playing.yt) missed(playing, playing.track_id); else { say("YouTube won't play this video here. Playing the 30-second preview."); clip(playing); } syncPlay(); } }; // the video won't play here: the preview, or the next song
+SP.onask = () => { if (full && eng === SP && playing) say(bridge ? "Press play on the Spotify card for the whole song. The preview plays until then." : "Press play on the Spotify card to start."); };
 SP.onshort = () => { // Spotify's player only gives previews in this browser: whole songs from YouTube instead, from now on
-  if (!YTP.ready()) return;
-  setShort(true); const g = playing;
-  if (g && full && eng === SP) { SP.pause(); ytStart(g); }
+  const g = playing;
+  if (!YTP.ready()) { if (g && g.full && full && eng === SP) { SP.pause(); say("Spotify only gives previews in this browser, so this one comes from YouTube."); ytStart(g); } return; }
+  setShort(true);
+  if (g && full && eng === SP) { SP.pause(); say("Spotify only gives previews in this browser (not logged in to Spotify here?), so whole songs come from YouTube."); ytStart(g); }
 };
 SP.onrelogin = was => { const g = playing; SpotifyEmbed.reset(); setShort(false); if (g && full && eng === SP) { if (was) start(g); else playing = null; } syncPlay(); };
 SP.onswitch = YTP.onswitch = () => { // Spotify or YouTube turned on or off: the song playing starts again the new way
@@ -1106,7 +1139,7 @@ function drawWave() { // the preview's own waveform, drawn as it is heard
 }
 audio.addEventListener("timeupdate", () => { if (!beat) drawWave(); });
 $("seek").oninput = e => { seeking = true; if (!full && audio.duration && dockG() === playing) audio.currentTime = e.target.value / 1000 * audio.duration; drawWave(); };
-$("seek").onchange = e => { seeking = false; if (rymBar()) { const pr = window.RYMMode && RYMMode.progress && RYMMode.progress(); if (pr) RYMMode.seek(e.target.value / 1000 * pr.dur); return drawWave(); } if (full && dur() && dockG() === playing) eng.seek(e.target.value / 1000 * dur()); drawWave(); };
+$("seek").onchange = e => { seeking = false; if (rymBar()) { const pr = window.RYMMode && RYMMode.progress && RYMMode.progress(); if (pr) RYMMode.seek(e.target.value / 1000 * pr.dur); return drawWave(); } if (full && !bridging() && dur() && dockG() === playing) eng.seek(e.target.value / 1000 * dur()); drawWave(); };
 
 function showCard(on) { // Spotify's player must be seen whole while it is the one playing
   if (on === document.body.hasAttribute("data-card")) return;
@@ -1133,6 +1166,24 @@ function syncPlay() {
   const e = $("playErr"); if (e) e.hidden = !(failed && failed === S.sel);
   document.querySelectorAll(".row .play").forEach(x => x.firstChild.firstChild.setAttribute("href", isOn(x._g) ? "#i-pause" : "#i-play"));
   SpotifyLink.focus(S.sel || playing); syncSave(); markSongs(); markFree(); setAccent(); drawWave(); if (S.view === "map") paintFx();
+  showWhy(); mediaSync();
+}
+// ---------- the browser's own media controls: media keys, Chrome's media button, a phone's lock screen
+const MS = "mediaSession" in navigator ? navigator.mediaSession : null;
+let msKey = "";
+function mediaSync() {
+  if (!MS) return;
+  const rym = rymBar(), n = rym && window.RYMMode && RYMMode.now(), g = rym ? null : dockG();
+  const title = rym ? n && n.album : g && g.track, artist = rym ? n && n.artist : g && g.artist, album = rym ? n && n.genre : g && g.genre;
+  const key = [title, artist, album].join("|");
+  if (key !== msKey) { msKey = key; try { MS.metadata = title ? new MediaMetadata({ title, artist: artist || "", album: album || "", artwork: [{ src: "logo.svg", sizes: "any", type: "image/svg+xml" }] }) : null; } catch {} }
+  try { MS.playbackState = !(title) ? "none" : (rym ? n && n.playing : isOn(g)) ? "playing" : "paused"; } catch {}
+}
+if (MS) {
+  const click = id => () => { const b = $(id); if (b && !b.disabled && !b.hidden) b.click(); };
+  for (const [what, fn] of [["play", click("dPlay")], ["pause", click("dPlay")], ["nexttrack", click("skip")], ["previoustrack", click("prev")],
+    ["seekto", d => { if (rymBar()) { if (window.RYMMode && RYMMode.seek) RYMMode.seek(d.seekTime); } else if (full && !bridging() && dur()) eng.seek(d.seekTime); else if (!full) audio.currentTime = d.seekTime; }]])
+    try { MS.setActionHandler(what, fn); } catch {}
 }
 // ---------- favorites: genres and songs, kept in this browser only
 const favLoad = k => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : []; } catch { return []; } };
@@ -1319,7 +1370,7 @@ function syncBox() {
 }
 function playFav(s) { // a saved song, from favorites or the history: find it in its genre's list, or put it there
   const g = G.find(o => o.slug === s.g); if (!g) return;
-  for (const d of ["favDialog", "histDialog"]) if ($(d).open) $(d).close();
+  for (const d of ["favDialog", "histDialog", "forDialog"]) if ($(d).open) $(d).close();
   loadSongs(g).then(list => {
     let n = list.findIndex(o => o.track_id && o.track_id === s.track_id || o.page && o.page === s.page);
     if (n < 0) { const { id, g: _, genre, t, ...song } = s; n = Math.min(g.at + 1, list.length); list.splice(n, 0, song); }
@@ -1377,6 +1428,35 @@ function renderHist() {
     el("div", { className: "foot" }, ...(hist.length > some.length || histAll ? [more] : []), clear));
 }
 $("histBtn").onclick = () => { renderHist(); $("histDialog").showModal(); }; $("histClose").onclick = () => $("histDialog").close();
+// ---------- For you: genres you haven't heard that sound like the ones you star, save songs from and play most
+function forYou() {
+  ensureMetrics();
+  const seeds = new Map(), add = (slug, w) => { const g = bySlug.get(slug); if (g) seeds.set(g, (seeds.get(g) || 0) + w); };
+  for (const k of favG) add(k, 4);
+  for (const s of favS) if (s.g) add(s.g, 2);
+  const plays = new Map(); for (const h of hist) plays.set(h.g, (plays.get(h.g) || 0) + 1);
+  for (const [k, n] of plays) add(k, Math.min(4, n * .5));
+  const top = [...seeds].sort((a, b) => b[1] - a[1]).slice(0, 40), score = new Map(), from = new Map();
+  for (const [seed, w] of top) closest(seed, 25).forEach((g, r) => {
+    if (seeds.has(g) || heard.has(g.slug) || favG.includes(g.slug)) return;
+    const v = w / (1 + r * .15), was = score.get(g) || 0; score.set(g, was + v);
+    const f = from.get(g); if (!f || v > f[1]) from.set(g, [seed, v]);
+  });
+  return { picks: [...score].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([g]) => ({ g, like: from.get(g)[0] })), seeds: top.length };
+}
+function renderFor() {
+  const body = $("forBody"), { picks, seeds } = forYou();
+  if (!picks.length) return body.replaceChildren(el("p", { className: "quiet", textContent: seeds ? "You've heard everything that sounds like your favorites. Star a few more genres for new ideas." : "Star a few genres, save a few songs, or just listen for a while: genres you haven't heard that sound like them show up here." }));
+  const go = g => { $("forDialog").close(); playEn(g); };
+  const lucky = el("button", { className: "btn solid", textContent: "Play one for me" }); lucky.onclick = () => go(picks[Math.floor(Math.random() * Math.min(8, picks.length))].g);
+  const list = el("ul", { className: "favs" }, ...picks.map(({ g, like }) => {
+    const b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: g.genre }), el("small", { textContent: `Sounds like ${like.genre}` + (g.families && g.families.length ? " · " + g.families[0] : "") })));
+    b.title = `Play ${g.genre}`; b.onclick = () => go(g);
+    return el("li", {}, b);
+  }));
+  body.replaceChildren(el("p", { className: "quiet", textContent: `Genres you haven't heard yet that sound closest to the ${seeds} genre${seeds === 1 ? "" : "s"} you star, save songs from or play most. It changes as you listen.` }), el("div", { className: "foot" }, lucky), list);
+}
+$("forBtn").onclick = () => { renderFor(); $("forDialog").showModal(); }; $("forClose").onclick = () => $("forDialog").close();
 function syncSave() {
   const g = dockG(), s = g ? SpotifyLink.status(g) : {}, b = $("dSave"), fav = !!g && s.none && favAt(g) >= 0;
   b.disabled = !g || s.working; b.setAttribute("aria-pressed", s.none ? fav : !!s.saved);
@@ -1886,51 +1966,18 @@ function rymTest(f) {
 const rymGenres = () => loadRym().then(() => RYMMode.load()).then(list => { if (RG !== list) { RG = list; rymTests = {}; } return list; });
 const rymOnly = () => !window.RYM_PACK ? Promise.resolve() : (rymFlt === "all" ? loadRym().then(() => RYMMode.setOnly(null)) : rymGenres().then(() => RYMMode.setOnly(rymTest(rymFlt)))).catch(() => {});
 
-// ---------- Play from: what Shuffle (N) picks from. Spotify (Every Noise's genres), RYM, or your favorites, each all of it
-// or Weird, World or Underground. The map follows what plays: a genre of Every Noise shows on its map, RYM's on RYM's
-const SRCS = [["spotify", "Spotify"], ["rym", "RYM"], ["favs", "Favorites"]];
-let PF = { src: "spotify", flt: "all" }; try { PF = JSON.parse(localStorage.getItem("en-pf")) || PF; } catch {}
-if (!SRCS.some(([k]) => k === PF.src) || !FLTS.some(([k]) => k === PF.flt)) PF = { src: "spotify", flt: "all" };
-const pfSrc = () => PF.src === "rym" && !window.RYM_PACK ? "spotify" : PF.src; // RYM until its flag says the archive is here
-const pfName = () => `${SRCS.find(x => x[0] === pfSrc())[1]}${PF.flt === "all" ? "" : " · " + fltName(PF.flt)}`;
-function renderPF() {
-  const src = pfSrc();
-  $("pfSrc").replaceChildren(...SRCS.filter(([k]) => k !== "rym" || window.RYM_PACK).map(([k, t]) => { const b = el("button", { textContent: t }); b.setAttribute("aria-pressed", src === k); b.onclick = () => setPF(k, null); return b; }));
-  $("pfFlt").replaceChildren(...FLTS.map(([k, t]) => { const b = el("button", { textContent: t }); b.setAttribute("aria-pressed", PF.flt === k); b.onclick = () => setPF(null, k); return b; }));
-  $("pfLbl").textContent = pfName(); $("pfBtn").setAttribute("aria-label", "Play from: " + pfName());
-  pfTitle();
-}
-function pfTitle() { const t = `Shuffle: a random genre from ${pfName()}`; $("random").title = t + " (N)"; $("random").setAttribute("aria-label", t); }
-function setPF(src, flt) { PF = { src: src || PF.src, flt: flt || PF.flt }; try { localStorage.setItem("en-pf", JSON.stringify(PF)); } catch {} renderPF(); }
+// ---------- Shuffle (N): a random genre from the mode you are in. In Explore, Weird, Underground and World, one of the
+// results the map shows (search and filters included); in RYM, one of RYM's genres, narrowed the way RYM's Filters say
+const shuffleFrom = () => isRym() ? "RYM" + (rymFlt === "all" ? "" : " · " + fltName(rymFlt)) : { explore: "the results", weird: "Weird's results", underground: "Underground's results", world: "World's results" }[S.mode] || "the results";
+function pfTitle() { const t = `Shuffle: a random genre from ${shuffleFrom()}`; $("random").title = t + " (N)"; $("random").setAttribute("aria-label", t); }
+const renderPF = pfTitle;
+try { localStorage.removeItem("en-pf"); } catch {} // the old Play from choice
 const pickOne = (pool, now) => { let p = pool.filter(g => g !== now && !heard.has(g.slug)); if (!p.length) p = pool.length > 1 ? pool.filter(g => g !== now) : pool; return p[Math.floor(Math.random() * p.length)]; };
 function playEn(g) { if (!g) return; if (S.sel !== g) select(g, true); else play(g); centre(g); }
 function surprise() {
-  const src = pfSrc();
-  if (src === "spotify") { // the map shows Every Noise's genres as Play from is narrowed: then a genre of what it shows, search and filters included
-    const m = PF.flt === "all" ? "explore" : PF.flt;
-    if (S.mode !== m) setMode(m, false);
-    if (!results.length) return SpotifyLink.toast("Nothing matches. Loosen the filters or the search.");
-    return playEn(pickOne(results, dockG()));
-  }
-  if (src === "rym") { // RYM's map, narrowed the same way, and a genre of its list
-    if (rymFlt !== PF.flt) { rymFlt = PF.flt; try { localStorage.setItem("en-rym-flt", rymFlt); } catch {} }
-    if (!isRym()) { setMode("rym"); return loadRym().then(() => RYMMode.shuffleList()); }
-    showPick(); return rymOnly().then(() => { RYMMode.open({ genre: S.rymGenre, q: $("q").value }); RYMMode.shuffleList(); });
-  }
-  // your favorites: starred genres, and RYM genres and albums
-  const kept = (() => { try { return JSON.parse(localStorage.getItem("en-rym-favs")) || []; } catch { return []; } })();
-  const go = () => {
-    const set = PF.flt === "all" ? null : new Set(enPool(PF.flt)), test = RG ? rymTest(PF.flt) : null, by = new Map((RG || []).map(g => [g.slug, g]));
-    const pool = [...favG.map(k => bySlug.get(k)).filter(g => g && (!set || set.has(g))).map(g => ({ g })),
-      ...kept.map(f => ({ f, r: by.get(f.slug) })).filter(x => x.r && x.r._play > 0 && (!test || test(x.r)))];
-    if (!pool.length) return SpotifyLink.toast(`No favorites in ${pfName()} yet. Star a few genres first.`);
-    const fresh = pool.filter(x => x.g ? x.g !== dockG() && !heard.has(x.g.slug) : true), x = (fresh.length ? fresh : pool)[Math.floor(Math.random() * (fresh.length || pool.length))];
-    if (x.g) { if (isRym()) setMode("explore", false); return playEn(x.g); }
-    const key = x.f.album != null ? x.f.k : null;
-    if (!isRym()) { setMode("rym"); return loadRym().then(() => RYMMode.wantPlay(x.f.slug, key)); }
-    RYMMode.wantPlay(x.f.slug, key);
-  };
-  if (kept.length && window.RYM_PACK) rymGenres().then(go, go); else go();
+  if (isRym()) { showPick(); return rymOnly().then(() => { RYMMode.open({ genre: S.rymGenre, q: $("q").value }); RYMMode.shuffleList(); }); }
+  if (!results.length) return SpotifyLink.toast("Nothing matches. Loosen the filters or the search.");
+  return playEn(pickOne(results, dockG()));
 }
 
 // ---------- underground mode: take out what was made to sell, let in what shows signs of being made for its own sake
@@ -1944,7 +1991,7 @@ const rymBar = () => isRym() || rymCarry(); // the bar shows and controls RYM's 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261214a";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261214m";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -1988,7 +2035,7 @@ function rymDock() { // RYM mode: the bar shows the album playing, and its butto
   $("prev").disabled = !(n && n.prev); $("skip").disabled = !(n && n.next);
   rymSongBtns();
   for (const [id, t] of [["prev", "Previous album in this genre"], ["skip", "Next album in this genre"]]) { $(id).setAttribute("aria-label", t); $(id).title = t + " (" + { prev: "P", skip: "J" }[id] + ")"; }
-  pfTitle();
+  pfTitle(); showWhy(); mediaSync();
   petals($("dPetal"), [70, 45, 85, 55, 65], n && n.color ? css3(readable(n.color)) : "var(--rest)");
 }
 addEventListener("rym-now", () => { syncPlay(); if (isRym()) draw(); });
@@ -2372,9 +2419,9 @@ function setFilters(open) {
 $("toggleFilters").onclick = () => setFilters(!filtersOpen());
 $("fClose").onclick = () => { setFilters(false); $("toggleFilters").focus(); };
 $("aboutBtn").onclick = () => $("aboutDialog").showModal(); $("abClose").onclick = () => $("aboutDialog").close();
-for (const id of ["aboutDialog", "spDialog", "favDialog", "histDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
+for (const id of ["aboutDialog", "spDialog", "favDialog", "histDialog", "forDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
 // ---- menus: what the map shows and the top-right menu
-const MENUS = [["realmBtn", "realmMenu"], ["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"], ["pfBtn", "pfMenu"]];
+const MENUS = [["realmBtn", "realmMenu"], ["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"]];
 const menuOpen = () => MENUS.some(([, m]) => !$(m).hidden);
 function closeMenus(focusBack) {
   for (const [b, m] of MENUS) if (!$(m).hidden) { $(m).hidden = true; $(b).setAttribute("aria-expanded", "false"); if (focusBack) $(b).focus(); }

@@ -15,6 +15,7 @@ let key = read(K.key, ""), ids = read(K.ids, {}), outUntil = read(K.out, 0), bro
 const norm = t => String(t || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/\s*[([][^)\]]*(remaster|version|edit|mix|feat)[^)\]]*[)\]]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const songKey = (artist, track) => norm(artist) + "|" + norm(track);
 const usedUp = () => Date.now() < outUntil;
+const usedUpMsg = () => `YouTube's searches for today are used up until ${new Date(outUntil || Date.now()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Songs found before still play.`;
 
 // ---------- finding the video: the best of YouTube's first few answers
 function score(item, artist, track) {
@@ -36,14 +37,14 @@ function find(g) { // a song's video id, or "" when YouTube has none worth playi
 }
 async function search(g, k) {
   if (!okKey(key)) throw new Error("");
-  if (usedUp()) throw new Error("YouTube's searches for today are used up. Songs found before still play.");
+  if (usedUp()) throw new Error(usedUpMsg());
   const q = new URLSearchParams({ part: "snippet", type: "video", videoEmbeddable: "true", maxResults: "5", q: `${g.artist} ${g.track}`, key });
   let r;
   try { r = await fetch(`${SEARCH}?${q}`, { referrerPolicy: "strict-origin-when-cross-origin" }); } catch { throw new Error("Couldn't reach YouTube."); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
     const why = ((d.error || {}).errors || [{}])[0].reason || "";
-    if (/quota|dailyLimit|rateLimit/i.test(why)) { outUntil = nextReset(); write(K.out, outUntil); render(); throw new Error("YouTube's searches for today are used up. Songs found before still play."); }
+    if (/quota|dailyLimit|rateLimit/i.test(why)) { outUntil = nextReset(); write(K.out, outUntil); render(); throw new Error(usedUpMsg()); }
     if (/keyInvalid|badRequest|forbidden|accessNotConfigured|ipRefererBlocked|API_KEY/i.test(why + " " + ((d.error || {}).message || ""))) { broken = "YouTube didn't accept the key: " + ((d.error || {}).message || why); render(); }
     throw new Error(broken || "YouTube's search didn't answer.");
   }
@@ -55,7 +56,9 @@ async function search(g, k) {
 function remember(k, id) {
   ids[k] = id; const all = Object.keys(ids); if (all.length > 5000) for (const x of all.slice(0, 500)) delete ids[x];
   write(K.ids, ids);
+  if (window.GistSync) GistSync.changed(); // to the other device, so it needn't search again
 }
+addEventListener("en-yt-ids", () => { ids = read(K.ids, {}); }); // videos the other device found, brought by sync
 function nextReset() { // YouTube's quota starts again at midnight, Pacific time
   const now = new Date(), la = new Date(now.toLocaleString("en-US", { timeZone: "America/Los_Angeles" }));
   const left = (24 * 3600 - (la.getHours() * 3600 + la.getMinutes() * 60 + la.getSeconds())) * 1000;

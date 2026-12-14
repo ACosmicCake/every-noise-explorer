@@ -12,7 +12,14 @@ a video only when all of these hold:
   - YouTube lets it play embedded.
 Answers go into work/full.json ("am:<Apple id>": video id, or "" for none), and song lengths into work/apple_len.json,
 so the run can stop and pick up again. build_songs.py adds each video to its row; the page plays it whole and falls
-back to the preview if the video won't play."""
+back to the preview if the video won't play.
+
+  python scripts/fetch_full.py --spotify [N]
+does the same for songs that are on Spotify, so that a listener without Spotify (or whose Spotify only gives previews)
+hears the whole song from YouTube without a YouTube key or a search at play time. It takes the first N songs of each
+genre's list (4 unless given; the ones that play first), most popular genres first. Spotify gives no song lengths
+without an account, so for these only the artist's own "Topic" channel counts (YouTube's copy of the released
+recording). Answers go into the same work/full.json, keyed by the Spotify id. Then run audit_full.py and build_songs.py."""
 import json, re, sys, time, glob, urllib.parse, urllib.request
 from pathlib import Path
 
@@ -48,6 +55,21 @@ def apple_songs():
             for r in rows:
                 if r[0].startswith("a:") and r[1].startswith("am:"):
                     out[r[1][3:]] = (r[2], r[3])
+    return out
+
+
+def spotify_songs(per_genre=4):
+    """{Spotify id: (artist, title)} for the first songs of every genre's list, most popular genres first."""
+    order = {g["slug"]: g.get("rank", 10**6) for g in json.loads((ROOT / "data/genres.json").read_text(encoding="utf-8"))["genres"]} if (ROOT / "data/genres.json").exists() else {}
+    lists = []
+    for p in glob.glob(str(ROOT / "data/songs/*.js")):
+        t = Path(p).read_text(encoding="utf-8")
+        lists += json.loads(t[t.index("]=") + 2:].rstrip().rstrip(";")).items()
+    lists.sort(key=lambda x: order.get(x[0], 10**6))
+    out = {}
+    for _, rows in lists:
+        for r in [r for r in rows if re.fullmatch(r"[A-Za-z0-9]{22}", r[1] or "")][:per_genre]:
+            out.setdefault(r[1], (r[2], r[3]))
     return out
 
 
@@ -122,7 +144,36 @@ def choose(found, artist, title, secs):
     return next((vid for _, _, vid in sorted(best) if embeddable(vid)), "")
 
 
+def main_spotify(per_genre):
+    songs = spotify_songs(per_genre)
+    out = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
+    todo = [i for i in songs if i not in out]
+    print(f"{len(songs)} Spotify songs (the first {per_genre} of each genre), {len(songs) - len(todo)} looked for, {len(todo)} to go", flush=True)
+    fails = 0
+    for k, i in enumerate(todo, 1):
+        artist, title = songs[i]
+        try:
+            got = pick(artist, title, 0)
+        except Exception as e:
+            print("!!", artist, title, e, flush=True)
+            got = None
+        if got is None:
+            fails += 1
+            time.sleep(min(600, 30 * fails))
+            continue
+        fails = 0
+        out[i] = got
+        if k % 25 == 0 or k == len(todo):
+            save(OUT, out)
+            print(f"{time.strftime('%H:%M')} {k}/{len(todo)}, {sum(1 for v in out.values() if v)} found", flush=True)
+        time.sleep(1)
+    save(OUT, out)
+
+
 def main():
+    if "--spotify" in sys.argv:
+        rest = sys.argv[sys.argv.index("--spotify") + 1:]
+        return main_spotify(int(rest[0]) if rest and rest[0].isdigit() else 4)
     songs = apple_songs()
     out = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
     lens = lengths(list(songs), json.loads(LENS.read_text(encoding="utf-8")) if LENS.exists() else {})

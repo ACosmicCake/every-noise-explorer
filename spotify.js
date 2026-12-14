@@ -241,7 +241,7 @@ const sdkPlayer = {
 };
 let by = sdkPlayer; // whichever of the two started the current song
 const P = {
-  on: () => on() || card(), card: () => by === E && !!E, more, byArtist, onchange: null, onended: null, onfail: null, onswitch: null, onshort: null,
+  on: () => on() || card(), card: () => by === E && !!E, more, byArtist, onchange: null, onended: null, onfail: null, onswitch: null, onshort: null, onask: null,
   start(id) { const next = on() || !E ? sdkPlayer : E; if (next !== by) by.pause(); by = next; return by.start(id); },
   paused: () => by.paused(), begun: () => by.begun(), pos: () => by.pos(), dur: () => by.dur(),
   pause() { by.pause(); }, resume() { by.resume(); }, seek(s) { by.seek(s); },
@@ -252,7 +252,7 @@ const P = {
 let hinted = false, short = false;
 if (E) Object.assign(E, {
   onchange: () => by === E && P.onchange && P.onchange(), onended: () => by === E && P.onended && P.onended(), onfail: () => by === E && P.onfail && P.onfail(),
-  onask: () => toast("Press play on the Spotify card to start."),
+  onask: () => { toast("Press play on the Spotify card to start."); if (by === E && P.onask) P.onask(); },
   onlength(ms) {
     short = ms > 0 && ms < 31000; if (!short) return;
     if (P.onshort && window.YouTubePlayer && window.YouTubePlayer.ready()) return P.onshort(); // whole songs from YouTube instead
