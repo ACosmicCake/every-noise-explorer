@@ -108,6 +108,7 @@
   <div class="menu">
     <button id="moreBtn" class="btn icon" aria-expanded="false" aria-controls="moreMenu" aria-label="Menu" title="Favorites, settings (Spotify and YouTube), download, theme and help"><svg class="ic"><use href="#i-menu"/></svg></button>
     <div id="moreMenu" class="panel pop right" hidden>
+      <button id="forBtn"><svg class="ic"><use href="#i-dig"/></svg><span class="lbl">For you</span></button>
       <button id="favBtn"><svg class="ic"><use href="#i-star"/></svg><span class="lbl">Your favorites</span></button>
       <button id="histBtn"><svg class="ic"><use href="#i-clock"/></svg><span class="lbl">Listening history</span></button>
       <button id="spBtn"><svg class="ic"><use href="#i-gear"/></svg><span class="lbl" id="spLabel">Settings: Spotify and YouTube</span></button>
@@ -244,6 +245,10 @@
 <dialog id="histDialog" aria-labelledby="histTitle">
   <div class="ttl"><h2 id="histTitle">Listening history</h2><button id="histClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
   <div id="histBody"></div>
+</dialog>
+<dialog id="forDialog" aria-labelledby="forTitle">
+  <div class="ttl"><h2 id="forTitle">For you</h2><button id="forClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div id="forBody"></div>
 </dialog>
 <dialog id="favDialog" aria-labelledby="favTitle">
   <div class="ttl"><h2 id="favTitle">Your favorites</h2><button id="favClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>

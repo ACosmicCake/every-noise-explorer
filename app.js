@@ -1369,7 +1369,7 @@ function syncBox() {
 }
 function playFav(s) { // a saved song, from favorites or the history: find it in its genre's list, or put it there
   const g = G.find(o => o.slug === s.g); if (!g) return;
-  for (const d of ["favDialog", "histDialog"]) if ($(d).open) $(d).close();
+  for (const d of ["favDialog", "histDialog", "forDialog"]) if ($(d).open) $(d).close();
   loadSongs(g).then(list => {
     let n = list.findIndex(o => o.track_id && o.track_id === s.track_id || o.page && o.page === s.page);
     if (n < 0) { const { id, g: _, genre, t, ...song } = s; n = Math.min(g.at + 1, list.length); list.splice(n, 0, song); }
@@ -1427,6 +1427,35 @@ function renderHist() {
     el("div", { className: "foot" }, ...(hist.length > some.length || histAll ? [more] : []), clear));
 }
 $("histBtn").onclick = () => { renderHist(); $("histDialog").showModal(); }; $("histClose").onclick = () => $("histDialog").close();
+// ---------- For you: genres you haven't heard that sound like the ones you star, save songs from and play most
+function forYou() {
+  ensureMetrics();
+  const seeds = new Map(), add = (slug, w) => { const g = bySlug.get(slug); if (g) seeds.set(g, (seeds.get(g) || 0) + w); };
+  for (const k of favG) add(k, 4);
+  for (const s of favS) if (s.g) add(s.g, 2);
+  const plays = new Map(); for (const h of hist) plays.set(h.g, (plays.get(h.g) || 0) + 1);
+  for (const [k, n] of plays) add(k, Math.min(4, n * .5));
+  const top = [...seeds].sort((a, b) => b[1] - a[1]).slice(0, 40), score = new Map(), from = new Map();
+  for (const [seed, w] of top) closest(seed, 25).forEach((g, r) => {
+    if (seeds.has(g) || heard.has(g.slug) || favG.includes(g.slug)) return;
+    const v = w / (1 + r * .15), was = score.get(g) || 0; score.set(g, was + v);
+    const f = from.get(g); if (!f || v > f[1]) from.set(g, [seed, v]);
+  });
+  return { picks: [...score].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([g]) => ({ g, like: from.get(g)[0] })), seeds: top.length };
+}
+function renderFor() {
+  const body = $("forBody"), { picks, seeds } = forYou();
+  if (!picks.length) return body.replaceChildren(el("p", { className: "quiet", textContent: seeds ? "You've heard everything that sounds like your favorites. Star a few more genres for new ideas." : "Star a few genres, save a few songs, or just listen for a while: genres you haven't heard that sound like them show up here." }));
+  const go = g => { $("forDialog").close(); playEn(g); };
+  const lucky = el("button", { className: "btn solid", textContent: "Play one for me" }); lucky.onclick = () => go(picks[Math.floor(Math.random() * Math.min(8, picks.length))].g);
+  const list = el("ul", { className: "favs" }, ...picks.map(({ g, like }) => {
+    const b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: g.genre }), el("small", { textContent: `Sounds like ${like.genre}` + (g.families && g.families.length ? " · " + g.families[0] : "") })));
+    b.title = `Play ${g.genre}`; b.onclick = () => go(g);
+    return el("li", {}, b);
+  }));
+  body.replaceChildren(el("p", { className: "quiet", textContent: `Genres you haven't heard yet that sound closest to the ${seeds} genre${seeds === 1 ? "" : "s"} you star, save songs from or play most. It changes as you listen.` }), el("div", { className: "foot" }, lucky), list);
+}
+$("forBtn").onclick = () => { renderFor(); $("forDialog").showModal(); }; $("forClose").onclick = () => $("forDialog").close();
 function syncSave() {
   const g = dockG(), s = g ? SpotifyLink.status(g) : {}, b = $("dSave"), fav = !!g && s.none && favAt(g) >= 0;
   b.disabled = !g || s.working; b.setAttribute("aria-pressed", s.none ? fav : !!s.saved);
@@ -2389,7 +2418,7 @@ function setFilters(open) {
 $("toggleFilters").onclick = () => setFilters(!filtersOpen());
 $("fClose").onclick = () => { setFilters(false); $("toggleFilters").focus(); };
 $("aboutBtn").onclick = () => $("aboutDialog").showModal(); $("abClose").onclick = () => $("aboutDialog").close();
-for (const id of ["aboutDialog", "spDialog", "favDialog", "histDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
+for (const id of ["aboutDialog", "spDialog", "favDialog", "histDialog", "forDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
 // ---- menus: what the map shows and the top-right menu
 const MENUS = [["realmBtn", "realmMenu"], ["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"]];
 const menuOpen = () => MENUS.some(([, m]) => !$(m).hidden);
