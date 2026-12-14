@@ -332,6 +332,7 @@ a.ext { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
 .now .txt { display: grid; }
 .now strong { font-size: 20px; font-weight: 600; font-stretch: 85%; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dTrack { font-size: 13px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dWhy { font-size: 12px; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #dWhy[hidden] { display: none; }
 .ctl, .side { display: flex; align-items: center; gap: 8px; }
 #dock .go { background: var(--accent); color: var(--on); }
 #dock .ctl .ic { width: 24px; height: 24px; }

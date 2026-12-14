@@ -3,7 +3,8 @@
    Each device holds a GitHub token that may only touch gists (the "gist" scope). The token stays in this browser
    or app and is sent only to api.github.com. The gist holds one file, every-noise-favorites.json:
      { v: 1, at: <ms>, genres: [slug], songs: [song], sounds: [realm favorite], rym: [RYM genre or album],
-       rymAdded: [a RYM genre filled in with Fetch from RYM: { slug, at, url, desc, albums }] }
+       rymAdded: [a RYM genre filled in with Fetch from RYM: { slug, at, url, desc, albums }],
+       ytIds: [the YouTube video found for a song: { k: artist|title, v: video id or "" }] }
      song: { t: title, a: artist, g: genre slug, p: preview url, u: url, i: Spotify id, ...anything else the site keeps }
    A sync reads the gist, merges it with this device's favorites and writes both back. The merge is three-way, against
    what the last sync left (kept on this device): a favorite taken out on one device goes on the other too, and one
@@ -21,7 +22,13 @@ const LISTS = {
   sounds: f => String(f.k),
   rym: f => String(f.k),
   rymAdded: r => String(r.slug),
+  ytIds: x => String(x.k), // the YouTube video found for a song ({ k: artist|title, v: video id, or "" for none }), so no device searches for it twice
 };
+// the YouTube videos yt.js has found are kept by sync itself, so the site and the phone app share them whatever their pages read
+const YT = "en-yt-ids";
+const readYt = () => Object.entries(get(YT, {}) || {}).map(([k, v]) => ({ k, v: v || "" }));
+const writeYt = list => { put(YT, Object.fromEntries(list.map(x => [x.k, x.v || ""]))); try { dispatchEvent(new Event("en-yt-ids")); } catch {} };
+const ytSame = (a, b) => { if ((a || []).length !== (b || []).length) return false; const m = new Map((a || []).map(x => [x.k, x.v || ""])); return (b || []).every(x => m.get(x.k) === (x.v || "")); };
 let page = null, busy = false, again = false, error = "", timer = 0;
 
 // ---------- the merge
@@ -87,10 +94,11 @@ async function sync() {
     if (!id) { id = await findGist(get(K.tok)); put(K.gist, id); }
     let remote;
     try { remote = await readGist(id); } catch (e) { if (!e.gone) throw e; put(K.gist, null); put(K.base, null); id = await findGist(get(K.tok)); put(K.gist, id); remote = await readGist(id); }
-    const local = page.read(), merged = merge(local, remote, get(K.base));
-    if (!Object.keys(LISTS).every(n => same(merged[n], remote[n])))
+    const local = { ...page.read(), ytIds: readYt() }, merged = merge(local, remote, get(K.base)), favs = Object.keys(LISTS).filter(n => n !== "ytIds");
+    if (!favs.every(n => same(merged[n], remote[n])) || !ytSame(merged.ytIds, remote.ytIds))
       await gh("PATCH", "/gists/" + id, { files: { [FILE]: { content: JSON.stringify({ ...remote, v: 1, at: Date.now(), ...merged }, null, 1) } } });
-    if (!Object.keys(LISTS).every(n => same(merged[n], local[n]))) page.write(merged);
+    if (!favs.every(n => same(merged[n], local[n]))) page.write(merged);
+    if (!ytSame(merged.ytIds, local.ytIds)) writeYt(merged.ytIds);
     put(K.base, keysOf(merged)); put(K.last, Date.now());
   } catch (e) {
     error = e.message || "Couldn't reach GitHub. It will try again later.";
