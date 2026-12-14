@@ -18,8 +18,8 @@ back to the preview if the video won't play.
 does the same for songs that are on Spotify, so that a listener without Spotify (or whose Spotify only gives previews)
 hears the whole song from YouTube without a YouTube key or a search at play time. It takes the first N songs of each
 genre's list (4 unless given; the ones that play first), most popular genres first. Spotify gives no song lengths
-without an account, so for these only the artist's own "Topic" channel counts (YouTube's copy of the released
-recording). Answers go into the same work/full.json, keyed by the Spotify id. Then run audit_full.py and build_songs.py."""
+without an account, so for these only the artist's own "Topic" channel or their own channel counts (a label's or
+someone else's upload, whose length can't be checked, is left out). Answers go into the same work/full.json, keyed by the Spotify id. Then run audit_full.py and build_songs.py."""
 import json, re, sys, time, glob, urllib.parse, urllib.request
 from pathlib import Path
 
@@ -138,7 +138,7 @@ def choose(found, artist, title, secs):
         if m and not set(ws(m.group(0))) <= allowed:
             continue
         s = minutes(ln) * 60
-        if not s or (secs and abs(s - secs) > max(8, secs * 0.06)) or (not secs and not topic) or s > 20 * 60:
+        if not s or (secs and abs(s - secs) > max(8, secs * 0.06)) or (not secs and not own) or s > 20 * 60:
             continue
         best.append((0 if topic else 1 if own else 2, abs(s - secs) if secs else 0, vid))
     return next((vid for _, _, vid in sorted(best) if embeddable(vid)), "")
