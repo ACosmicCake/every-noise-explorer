@@ -1048,7 +1048,7 @@ function renderAuto() {
 function ended() { if (keep && fwd.length) goForward(); else if (story && storyNext()) {} else if (keep && stay) nextBy(true); else if (keep && !autoStep()) nextSong(true); }
 audio.addEventListener("playing", () => { if (full && !bridge) audio.pause(); else if (!full) began(); }); // a preview that got going after another player took over
 ["play", "pause", "ended"].forEach(t => audio.addEventListener(t, () => {
-  syncPlay(); if (t === "ended" && !full) ended();
+  syncPlay(); if (t === "ended" && (!full || bridge && !eng.begun())) { bridge = false; ended(); } // a preview ended, or the one filling in for a whole song that never began
   if (t === "play" && !beat) beat = requestAnimationFrame(pulse);
 }));
 for (const E of [SP, YTP]) {
@@ -1057,6 +1057,7 @@ for (const E of [SP, YTP]) {
 }
 SP.onfail = () => { if (full && eng === SP && playing) { if (YTP.on() || playing.full) { say("Spotify didn't start this one here, so it comes from YouTube."); ytStart(playing, true); } else { say("Spotify didn't start this one here. Playing the 30-second preview."); clip(playing); } syncPlay(); } }; // Spotify can't play it here: YouTube, else the preview
 YTP.onfail = () => { if (full && eng === YTP && playing) { if (playing.yt) missed(playing, playing.track_id); else { say("YouTube won't play this video here. Playing the 30-second preview."); clip(playing); } syncPlay(); } }; // the video won't play here: the preview, or the next song
+SP.onask = () => { if (full && eng === SP && playing) say(bridge ? "Press play on the Spotify card for the whole song. The preview plays until then." : "Press play on the Spotify card to start."); };
 SP.onshort = () => { // Spotify's player only gives previews in this browser: whole songs from YouTube instead, from now on
   const g = playing;
   if (!YTP.ready()) { if (g && g.full && full && eng === SP) { SP.pause(); say("Spotify only gives previews in this browser, so this one comes from YouTube."); ytStart(g); } return; }
@@ -1990,7 +1991,7 @@ const rymBar = () => isRym() || rymCarry(); // the bar shows and controls RYM's 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261213a";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261214a";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });

@@ -1,0 +1,122 @@
+"use strict";
+/* Playback checks in a real browser, with Spotify, YouTube and the preview servers faked, so they run anywhere and
+   never touch the real services:   node tests/playback.test.js
+   Needs Playwright (npm i playwright; npx playwright install chromium) and Python, for a local server. Each check
+   says what it looks at; any failure ends with exit code 1. */
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const path = require("path");
+
+const ROOT = path.resolve(__dirname, ".."), PORT = 8799, BASE = `http://127.0.0.1:${PORT}/`;
+
+function wav(seconds = 40) { // a quiet tone, so the audio element really plays
+  const rate = 8000, n = rate * seconds, b = Buffer.alloc(44 + n);
+  b.write("RIFF", 0); b.writeUInt32LE(36 + n, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write("data", 36); b.writeUInt32LE(n, 40);
+  for (let i = 0; i < n; i++) b[44 + i] = 128 + Math.round(4 * Math.sin(i / 10));
+  return b;
+}
+const AUDIO = wav();
+
+let failures = 0;
+async function check(name, fn) {
+  try { await fn(); console.log("ok   " + name); }
+  catch (e) { failures++; console.log("FAIL " + name + "\n     " + String(e && e.message || e).split("\n")[0]); }
+}
+const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+async function page(browser, { storage = {}, spotify = "fail" } = {}) {
+  const ctx = await browser.newContext({ serviceWorkers: "block" });
+  await ctx.addInitScript(s => { if (!sessionStorage.getItem("seeded")) { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); sessionStorage.setItem("seeded", "1"); } }, storage);
+  await ctx.route(/^https:\/\/(p\.scdn\.co|audio-ssl\.itunes\.apple\.com)\//, r => r.fulfill({ status: 200, contentType: "audio/wav", body: AUDIO }));
+  await ctx.route(/^https:\/\/open\.spotify\.com\/embed\/iframe-api/, r => spotify === "fail" ? r.abort() : r.fulfill({ status: 200, contentType: "text/javascript", body: spotify }));
+  await ctx.route(/^https:\/\/(www\.youtube\.com|sdk\.scdn\.co|api\.spotify\.com|accounts\.spotify\.com|www\.googleapis\.com|api\.github\.com|itunes\.apple\.com|labs\.api\.listenbrainz\.org|archive\.org)\//, r => r.abort());
+  const p = await ctx.newPage(), errors = [];
+  p.on("pageerror", e => errors.push(e.message));
+  await p.goto(BASE, { waitUntil: "load" });
+  await p.waitForFunction(() => document.querySelectorAll("#random").length && window.SpotifyLink);
+  return { p, ctx, errors };
+}
+const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].length || true).then(() => p.evaluate(() => !document.querySelector("#dPlay").getAttribute("aria-label").startsWith("Play")));
+
+(async () => {
+  const server = spawn("python3", ["-m", "http.server", String(PORT), "--bind", "127.0.0.1"], { cwd: ROOT, stdio: "ignore" });
+  await new Promise(r => setTimeout(r, 800));
+  const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+  try {
+    await check("the page loads without script errors, and the Play from menu is gone", async () => {
+      const { p, ctx, errors } = await page(browser);
+      expect(!(await p.$("#pfBtn")), "the Play from button is still there");
+      expect(/from the results/.test(await p.getAttribute("#random", "title")), "Shuffle doesn't say it picks from the results");
+      await p.waitForTimeout(500); expect(!errors.length, errors.join("; "));
+      await ctx.close();
+    });
+
+    await check("Shuffle plays a genre from the results, as a preview, and says how to get whole songs", async () => {
+      const { p, ctx, errors } = await page(browser);
+      await p.click("#random");
+      await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 8000 });
+      const why = await p.textContent("#dWhy");
+      expect(/turn on Spotify or YouTube/.test(why), "no hint about whole songs: " + why);
+      expect(!errors.length, errors.join("; "));
+      await ctx.close();
+    });
+
+    await check("in Weird mode Shuffle says it picks from Weird's results", async () => {
+      const { p, ctx } = await page(browser);
+      await p.keyboard.press("w");
+      await p.waitForFunction(() => /Weird's results/.test(document.querySelector("#random").title), null, { timeout: 5000 });
+      await ctx.close();
+    });
+
+    await check("with Spotify on but not loading, the preview plays at once and the bar says why", async () => {
+      const silent = `window.onSpotifyIframeApiReady && window.onSpotifyIframeApiReady({ createController(el, o, cb) { const f = document.createElement("iframe"); el.replaceWith(f); const L = {};
+        const c = { addListener: (k, fn) => (L[k] = fn), loadUri() {}, play() {}, resume() {}, pause() {}, togglePlay() {}, seek() {}, destroy() {} }; cb(c); setTimeout(() => L.ready && L.ready(), 50); } });`; // loads, but never plays
+      const { p, ctx } = await page(browser, { storage: { "en-sp-embed": "1" }, spotify: silent });
+      await p.click("#random");
+      await p.waitForFunction(() => /preview while Spotify/.test(document.querySelector("#dWhy").textContent), null, { timeout: 5000 });
+      expect(await p.evaluate(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause"), "the bar doesn't show it playing");
+      await p.waitForFunction(() => /Press play on the Spotify card/.test(document.querySelector("#dWhy").textContent), null, { timeout: 20000 }); // the browser wants a click on Spotify's own button
+      expect(await p.evaluate(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause"), "the preview stopped while Spotify waits for a click");
+      await ctx.close();
+    });
+
+    await check("when Spotify's player can't load, the bar says so and the preview plays", async () => {
+      const { p, ctx } = await page(browser, { storage: { "en-sp-embed": "1" } });
+      await p.click("#random");
+      await p.waitForFunction(() => /Spotify couldn't play this one here.*preview/.test(document.querySelector("#dWhy").textContent), null, { timeout: 20000 });
+      await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 5000 });
+      await ctx.close();
+    });
+
+    await check("the browser's media controls know the song", async () => {
+      const { p, ctx } = await page(browser);
+      await p.click("#random");
+      await p.waitForFunction(() => navigator.mediaSession.metadata && navigator.mediaSession.metadata.title && navigator.mediaSession.playbackState === "playing", null, { timeout: 8000 });
+      await ctx.close();
+    });
+
+    await check("For you lists unheard genres that sound like a starred one", async () => {
+      const { p, ctx } = await page(browser, { storage: { "en-fav-genres": JSON.stringify(["shoegaze", "dream-pop"]) } });
+      await p.evaluate(() => document.querySelector("#forBtn").click());
+      const n = await p.$$eval("#forBody li", x => x.length);
+      expect(n >= 10, `only ${n} suggestions`);
+      expect(/Sounds like/.test(await p.textContent("#forBody")), "no reasons given");
+      await ctx.close();
+    });
+
+    await check("the service worker and manifest are served", async () => {
+      const ctx = await browser.newContext(), p = await ctx.newPage();
+      await p.goto(BASE, { waitUntil: "load" });
+      const ok = await p.evaluate(async () => { const r = await navigator.serviceWorker.ready; return !!r.active; });
+      expect(ok, "no active service worker");
+      const m = await (await p.request.get(BASE + "manifest.webmanifest")).json();
+      expect(m.icons && m.icons.length, "manifest without icons");
+      await ctx.close();
+    });
+  } finally {
+    await browser.close(); server.kill();
+  }
+  console.log(failures ? `${failures} failed` : "all passed");
+  process.exit(failures ? 1 : 0);
+})();
