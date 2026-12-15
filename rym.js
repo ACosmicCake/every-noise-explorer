@@ -242,14 +242,17 @@
   }
   const liveLoad = () => db().then(d => new Promise(ok => { const q = d.transaction("genres").objectStore("genres").getAll(); q.onsuccess = () => ok(q.result || []); q.onerror = () => ok([]); }), () => []);
   const livePut = rec => db().then(d => new Promise(ok => { const t = d.transaction("genres", "readwrite"); t.objectStore("genres").put(rec); t.oncomplete = ok; t.onerror = ok; }), () => {});
-  function appPage(slug) { // the phone app: RYM's page on screen until the genre shows -> { html } or { error }
+  // the phone app: RYM's page on screen until the genre shows -> { html } or { error }. chart: the genre's chart instead
+  // of its genre page (app 2.22 and on), at chartG, the chart's own address, when RYM doesn't know it by the genre's name
+  const appChart = () => !!(window.Android && typeof window.Android.rymFetchChart === "function");
+  function appPage(slug, chart, chartG) {
     return new Promise(ok => {
       let t = 0;
       const got = (s, d) => { if (s === slug) done(d); };
       const done = d => { clearTimeout(t); if (window.rymFetched === got) window.rymFetched = null; ok(d || { error: "No answer." }); };
       t = setTimeout(() => done({ error: "RYM's page didn't show the genre in time." }), 200000);
       window.rymFetched = got;
-      try { window.Android.rymFetch(slug, true); } catch (e) { done({ error: "This version of the app can't fetch from RYM. Update it." }); }
+      try { if (chart) window.Android.rymFetchChart(slug, chartG || "", true); else window.Android.rymFetch(slug, true); } catch (e) { done({ error: "This version of the app can't fetch from RYM. Update it." }); }
     });
   }
   const clean = s => String(s || "").replace(/\s+/g, " ").trim();
@@ -340,6 +343,15 @@
     }
     return { albums };
   }
+  // The chart's own address on a genre page ("See full chart"), when RYM doesn't know the chart by the genre's name: the
+  // part after g:, or ""
+  function chartG(html, g) {
+    const doc = typeof html === "string" ? new DOMParser().parseFromString(html, "text/html") : html;
+    const a = doc.querySelector('#page_genre_section_charts a[href*="/charts/top/album/all-time/g:"]') || doc.querySelector('a[href*="/charts/top/album/all-time/g:"]');
+    const m = a && /\/all-time\/g:([^/?#]+)/.exec(a.getAttribute("href"));
+    const own = encodeURIComponent(g.slug).replace(/-/g, "%2d").toLowerCase();
+    return m && /^[\p{L}\p{N}%._-]{1,200}$/u.test(m[1]) && m[1].toLowerCase() !== own ? m[1] : "";
+  }
   function streams(node) { // RYM's media links: the default Spotify album and YouTube video
     const out = {}; let d;
     try { d = JSON.parse(node ? node.getAttribute("data-links") : "null"); } catch { d = null; }
@@ -374,17 +386,20 @@
     if (!PHONE && state.mount) { renderList(); renderPanel(); }
     return "";
   }
-  // ---------- Check for updates: the genre's live RYM page read again (the same way as Fetch from RYM), and what it shows
-  // that this list lacks brought back: albums, a newer description and history, and kinds the archive doesn't have
+  // ---------- Check for updates: the genre's live RYM genre page read again (the same way as Fetch from RYM), then its
+  // live chart (the top 40, as Update all genres reads it), and what they show that this list lacks brought back: albums,
+  // the chart's current ranks and ratings, a newer description and history, and kinds the archive doesn't have
   let updWant = "";
-  function takeUpdate(g, html, url) { // -> what changed, in words
+  const today = () => new Date().toISOString().slice(0, 10);
+  function takeUpdate(g, html, url) { // the genre page -> { out: [what changed, in words], at } or { say: why not }
     const p = parseGenrePage(html);
-    if (p.busy) return "RYM says it's busy or limiting visits right now. Try again in a while.";
-    if (p.blocked) return "That was RYM's check, not the genre's page. Pass the check, then try again.";
-    if (p.missing) return "That didn't look like a RYM genre page. Nothing was changed.";
-    const at = new Date().toISOString().slice(0, 10), had = g.albums.slice(), hadDesc = g.desc || "", hadAbout = g._about || "";
+    if (p.busy) return { say: "RYM says it's busy or limiting visits right now. Try again in a while." };
+    if (p.blocked) return { say: "That was RYM's check, not the genre's page. Pass the check, then try again." };
+    if (p.missing) return { say: "That didn't look like a RYM genre page. Nothing was changed." };
+    const at = today(), had = g.albums.slice(), hadDesc = g.desc || "", hadAbout = g._about || "";
     const rec = live.get(g.slug) || { slug: g.slug };
     rec.page = { v: 2, at, url: url || genreUrl(g), desc: p.desc || "", about: p.about || "", parents: p.parents || [], children: p.children || [], albums: (p.albums || []).map(x => ({ ...x, art: undefined })), update: true };
+    const cg = chartG(html, g); if (cg) rec.chartG = cg; // where its chart is, for the next step
     live.set(g.slug, rec); livePut(rec);
     if (!g.albums.length && p.albums.length) { // an empty genre: what Fetch from RYM would keep, synced like it
       const f = { slug: g.slug, at, url: url || genreUrl(g), desc: p.desc, albums: p.albums.map(a => ({ ...a, reviews: null, spotify: null, youtube: null, source: "fetched", fetched: at })) };
@@ -402,42 +417,90 @@
       const keep = newLoad(); for (const x of fresh) { keep.push({ ...x, at }); addNewGenre({ ...x, at }); }
       try { localStorage.setItem(NEWG, JSON.stringify(keep)); } catch {}
     }
-    if (state.mount && state.genre === g.slug) renderAlbums(g);
-    if (state.mount) { if (PHONE) renderList(); else { renderList(); renderPanel(); } }
+    updDrawn(g);
     const names = l => l.slice(0, 4).map(x => x.name).join(", ") + (l.length > 4 ? " and " + (l.length - 4) + " more" : "");
     const out = [];
-    if (newAlbums > 0) out.push(plural(newAlbums, "album") + " the list didn't have, at the end of it");
+    if (newAlbums > 0) out.push(plural(newAlbums, "album") + " from its genre page the list didn't have, at the end of it");
     if (fresh.length) out.push(plural(fresh.length, "kind") + " the archive lacks (" + names(fresh) + ")" + (ADD_KINDS ? ", added to the RYM list" : ""));
     if (!hadDesc && g.desc) out.push("its description");
     if (p.about && p.about !== hadAbout) out.push(hadAbout ? "its newer history" : "its history");
-    return out.length ? "New from RYM, read " + at + ": " + out.join("; ") + "." : "Up to date: RYM's page shows nothing this list lacks (read " + at + ").";
+    return { out, at };
   }
+  function takeChart(g, html, url) { // the genre's chart -> { out: [what changed], n: albums on it } or { say: why not }
+    const c = parseChartPage(html);
+    if (c.busy) return { say: "RYM said it's busy, so its chart wasn't read. Try again in a while." };
+    if (c.blocked) return { say: "RYM's check came up instead of its chart, so the chart wasn't read." };
+    if (c.missing && !saysMissing(html)) return { say: "That didn't look like RYM's chart for the genre, so the chart wasn't read." };
+    const at = today(), had = g.albums.length, rec = live.get(g.slug) || { slug: g.slug };
+    const albums = c.missing || c.generic ? [] : c.albums || []; // RYM's overall chart, or none: the genre has no chart there
+    rec.chart = { v: 3, at, url: url || chartUrl(g), albums };
+    live.set(g.slug, rec); livePut(rec);
+    rebuild(g);
+    updDrawn(g);
+    const more = g.albums.length - had;
+    return { out: more > 0 ? [plural(more, "album") + " from its chart the list didn't have"] : [], n: albums.length };
+  }
+  function updDrawn(g) { // after a step of Check for updates: the genre's page and the list drawn again
+    if (state.mount && state.genre === g.slug) renderAlbums(g);
+    if (state.mount) { if (PHONE) renderList(); else { renderList(); renderPanel(); } }
+  }
+  // What Check for updates found, in words. chart: takeChart's answer, or { say } when the chart wasn't read
+  function updSay(out, at, chart) {
+    const all = out.concat(chart && chart.out || []);
+    const head = all.length ? "New from RYM, read " + at + ": " + all.join("; ") + "." : "Up to date: RYM's genre page" + (chart && chart.out ? " and chart show" : " shows") + " nothing this list lacks (read " + at + ").";
+    const tail = !chart ? "" : chart.say ? " " + chart.say : chart.n ? " Its chart's " + plural(chart.n, "album") + " now lead the list, with RYM's current ranks and ratings." : " RYM has no chart for this genre.";
+    return head + tail;
+  }
+  const updLine = g => { const b = state.genre === g.slug && document.querySelector(".rymUpd"); return b || null; }; // the page was drawn again: its new line
   async function checkUpdates(g, box) {
-    const tell = (msg, ...more) => { box.hidden = false; box.replaceChildren(el("p", { class: "rymFetchSay" }, msg), ...more); };
+    const tell = (msg, ...more) => { box = updLine(g) || box; box.hidden = false; box.replaceChildren(el("p", { class: "rymFetchSay" }, msg), ...more); };
     const again = () => el("button", { class: "btn small", type: "button", onclick: () => checkUpdates(g, box) }, "Try again");
     if (inApp()) {
       if (fetching) return tell("Already reading " + fetching + " from RYM. One genre at a time.");
       fetching = g.name;
-      tell("RYM's page is open: pass its check if it asks, and it closes by itself once the genre shows.");
+      tell("RYM's genre page is open: pass its check if it asks, and it closes by itself once the genre shows. Its chart comes next.");
       let d; try { d = await appPage(g.slug); } catch (e) { d = { error: e.message }; }
+      if (d.status === 404) { fetching = null; return tell("RYM has no page for this genre at " + genreUrl(g) + "."); }
+      if (d.error || !d.html) { fetching = null; return tell(d.error || "RYM's page didn't come through.", again()); }
+      const r = takeUpdate(g, d.html, d.url);
+      if (!r.out) { fetching = null; return tell(r.say, again()); }
+      if (!appChart()) { fetching = null; return tell(updSay(r.out, r.at) + " Update the app to check its chart too."); }
+      tell("Genre page read. Now its chart on RYM: pass the check if it asks.");
+      let c; try { c = await appPage(g.slug, true, (live.get(g.slug) || {}).chartG); } catch (e) { c = { error: e.message }; }
       fetching = null;
-      if (d.status === 404) return tell("RYM has no page for this genre at " + genreUrl(g) + ".");
-      if (d.error || !d.html) return tell(d.error || "RYM's page didn't come through.", again());
-      const msg = takeUpdate(g, d.html, d.url), now = document.querySelector(".rymUpd"); // the page was drawn again: its new line
-      if (now) box = now;
-      return tell(msg);
+      const chart = c.html ? takeChart(g, c.html, c.url) : c.status === 404 ? takeChart(g, "<title>Not found</title>", c.url) : { say: "Its chart didn't come through: " + (c.error || "no page") + "." };
+      return tell(updSay(r.out, r.at, chart));
     }
     if (IN_APP) return tell("Update the app to check RYM for updates.");
-    updWant = g.slug;
-    if (!helper) return helperSetup(g, box, tell);
+    if (!helper) { updWant = g.slug; return helperSetup(g, box, tell); }
     if (asked && asked.box.isConnected && asked.g !== g) return tell("Already fetching " + asked.g.name + ". Finish or close that RYM tab first.");
-    asked = { g, box, update: true };
-    tell("RYM's page is open in the next tab. Pass its check if it asks; what's new comes back here by itself and the tab closes.");
+    asked = { g, box, update: true, step: "page" };
+    tell("RYM's genre page is open in the next tab, then its chart. Pass RYM's check if it asks; what's new comes back here by itself and the tabs close.");
     dispatchEvent(new CustomEvent("en-rym-ext:fetch", { detail: JSON.stringify({ slug: g.slug }) }));
+  }
+  function updHelper(d) { // the helper's page for Check for updates: its genre page, then its chart
+    const a = asked;
+    a.box = updLine(a.g) || a.box;
+    if (typeof d.html !== "string") { askedTell("RYM's page came back empty.", again()); asked = null; return; }
+    if (a.step === "page") {
+      const r = takeUpdate(a.g, d.html, d.url);
+      a.box = updLine(a.g) || a.box;
+      if (!r.out) { askedTell(r.say, again()); asked = null; return; }
+      a.out = r.out; a.at = r.at;
+      if (!helperRuns) { askedTell(updSay(r.out, r.at) + " Update the RYM helper to check its chart too."); asked = null; return; }
+      a.step = "chart";
+      askedTell("Genre page read. Now its chart opens in the next tab: pass RYM's check if it asks.");
+      dispatchEvent(new CustomEvent("en-rym-ext:fetch", { detail: JSON.stringify({ slug: a.g.slug, kind: "chart", g: (live.get(a.g.slug) || {}).chartG || "" }) }));
+      return;
+    }
+    const chart = takeChart(a.g, d.html, d.url);
+    a.box = updLine(a.g) || a.box;
+    askedTell(updSay(a.out, a.at, chart));
+    asked = null;
   }
   function updBox(g) { // the button and its line, on every genre's page
     const box = el("div", { class: "rymFetch rymUpd", hidden: true });
-    const btn = el("button", { class: "link rymUpdBtn", type: "button", title: "Opens this genre's live RYM page for you and brings back what's new: albums, its history, and kinds the archive lacks", onclick: () => checkUpdates(g, box) }, "Check for updates");
+    const btn = el("button", { class: "link rymUpdBtn", type: "button", title: "Opens this genre's live RYM page and its chart for you, and brings back what's new: albums, current ranks and ratings, its history, and kinds the archive lacks", onclick: () => checkUpdates(g, box) }, "Check for updates");
     return { btn, box };
   }
   function takeSent(d) { // what the bookmark sent or copied: { enRym, slug, url, html } -> "" or the reason
@@ -445,7 +508,11 @@
     const g = state.pack && state.pack.genres.find(x => x.slug === d.slug);
     if (!g) return "This archive has no RYM genre called " + d.slug + ".";
     const url = /^https:\/\/(www\.)?rateyourmusic\.com\/genre\//.test(d.url || "") ? d.url : "";
-    if (updWant === d.slug) { updWant = ""; const msg = takeUpdate(g, d.html, url), b = document.querySelector(".rymUpd"); if (b) { b.hidden = false; b.replaceChildren(el("p", { class: "rymFetchSay" }, msg)); } return ""; }
+    if (updWant === d.slug) { // the bookmark reads genre pages only, so no chart this way
+      updWant = ""; const r = takeUpdate(g, d.html, url), b = updLine(g);
+      if (b) { b.hidden = false; b.replaceChildren(el("p", { class: "rymFetchSay" }, r.out ? updSay(r.out, r.at) + " Its chart is checked with the RYM helper." : r.say)); }
+      return "";
+    }
     return takePage(g, d.html, url);
   }
   addEventListener("message", e => { // the bookmark, in the RYM tab this page opened
@@ -479,12 +546,13 @@
   const again = () => asked ? el("button", { class: "btn small", type: "button", onclick: (a => () => (a.update ? checkUpdates : fetchGenre)(a.g, a.box))(asked) }, "Try again") : null;
   let helperRuns = false; // helper 1.2 and on: "Fill all empty genres"
   addEventListener("en-rym-ext:ready", e => { const d = fromHelper(e); const had = helper; helper = d.version || "1"; helperRuns = !!d.run; if (!had && state.mount) renderPanel(); });
-  addEventListener("en-rym-ext:opened", e => { const d = fromHelper(e); if (run && run.cur === d.slug) { if (d.error) { if (/gone/.test(d.error)) runStop("The RYM tab was closed, so the run stopped."); else runBusy(d.error); } return; } if (d.error) { askedTell(d.error, again()); asked = null; } });
-  addEventListener("en-rym-ext:closed", e => { const d = fromHelper(e); if (run && (d.run || run.cur === d.slug)) return runStop("The RYM tab was closed, so the run stopped. Start it again to go on from here."); askedTell("The RYM tab was closed before the genre showed. Nothing was changed.", again()); asked = null; });
+  addEventListener("en-rym-ext:opened", e => { const d = fromHelper(e); if (run && run.cur === d.slug) { if (d.error) { if (/gone/.test(d.error)) runStop("The RYM tab was closed, so the run stopped."); else runBusy(d.error); } return; } if (d.error) { askedTell(asked && asked.step === "chart" ? updSay(asked.out, asked.at, { say: "Its chart wasn't read: " + d.error }) : d.error, again()); asked = null; } });
+  addEventListener("en-rym-ext:closed", e => { const d = fromHelper(e); if (run && (d.run || run.cur === d.slug)) return runStop("The RYM tab was closed, so the run stopped. Start it again to go on from here."); askedTell(asked && asked.step === "chart" ? updSay(asked.out, asked.at, { say: "Its chart wasn't read: the RYM tab was closed before it showed." }) : "The RYM tab was closed before the genre showed. Nothing was changed.", again()); asked = null; });
   addEventListener("en-rym-ext:check", e => { const d = fromHelper(e); if (run && run.cur === d.slug) runCheck(); });
   addEventListener("en-rym-ext:page", e => {
     const d = fromHelper(e);
     if (run && run.cur === d.slug) return d.kind && d.kind !== (run.step === "find" ? "page" : run.step) ? undefined : typeof d.html === "string" ? runPage(d) : runBusy("RYM's page came back empty");
+    if (asked && asked.update && d.slug === asked.g.slug) return updHelper(d);
     const why = takeSent(d);
     if (why) askedTell(why, again());
     asked = null;
@@ -575,15 +643,12 @@
       if (p.blocked) return runCheck(true);
       if (p.busy) return runBusy("RYM said it's busy");
       if (p.missing && !d.genre && !saysMissing(d.html)) return runCheck(true);
-      const doc = new DOMParser().parseFromString(d.html, "text/html");
-      const a = doc.querySelector('#page_genre_section_charts a[href*="/charts/top/album/all-time/g:"]') || doc.querySelector('a[href*="/charts/top/album/all-time/g:"]');
-      const m = a && /\/all-time\/g:([^/?#]+)/.exec(a.getAttribute("href"));
+      const cg = chartG(d.html, g);
       if (!p.missing) { rec.page = { v: 2, at, url: d.url || genreUrl(g), desc: p.desc || "", about: p.about || "", parents: p.parents || [], children: p.children || [], albums: (p.albums || []).map(x => ({ ...x, art: undefined })) }; run.pages++; }
-      const own = encodeURIComponent(g.slug).replace(/-/g, "%2d").toLowerCase();
-      if (m && /^[\p{L}\p{N}%._-]{1,200}$/u.test(m[1]) && m[1].toLowerCase() !== own && !(run.g && run.g.slug === g.slug)) {
-        run.g = { slug: g.slug, g: m[1] }; run.step = "chart"; rec.chartG = m[1];
+      if (cg && !(run.g && run.g.slug === g.slug)) {
+        run.g = { slug: g.slug, g: cg }; run.step = "chart"; rec.chartG = cg;
         live.set(g.slug, rec); livePut(rec); rebuild(g);
-        run.say = g.name + ": its chart is at g:" + decodeURIComponent(m[1]) + " on RYM.";
+        run.say = g.name + ": its chart is at g:" + decodeURIComponent(cg) + " on RYM.";
         renderPanel(); clearTimeout(run.timer); run.timer = setTimeout(runGo, pace());
         return;
       }

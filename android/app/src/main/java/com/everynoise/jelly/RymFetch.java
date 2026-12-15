@@ -22,7 +22,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * RYM mode's "Fetch from RYM": opens one genre's page on rateyourmusic.com in a browser of its own, as a person would,
+ * RYM mode's "Fetch from RYM" and "Check for updates": opens one genre's page (or its chart) on rateyourmusic.com in a browser of its own, as a person would,
  * and hands the page's HTML to rym.js, which reads the description and albums. One genre at a time, one visit every
  * 30 seconds. Hidden at first; if RYM shows its check for automated browsing and it doesn't clear by itself, the page
  * can ask again with show = true, and the same page opens on screen for the person to pass the check. Cookies are the
@@ -49,9 +49,14 @@ class RymFetch {
 
     RymFetch(Activity act, Answer answer) { this.act = act; this.answer = answer; }
 
-    /** On the main thread. */
-    void start(String s, boolean show) {
+    /** On the main thread. The genre's page. */
+    void start(String s, boolean show) { start(s, show, null); }
+
+    /** On the main thread. chart: null for the genre's page, else its chart of top albums, at chart (the part after g:,
+     *  as the genre page links to it) or, when "", at the genre's own name (RYM writes its dashes as %2d there). */
+    void start(String s, boolean show, String chart) {
         if (s == null || !s.matches("[\\p{L}\\p{N}][\\p{L}\\p{N}-]{0,99}")) { reply(s, err("Not a RYM genre.")); return; }
+        if (chart != null && !chart.isEmpty() && !chart.matches("[\\p{L}\\p{N}%._-]{1,200}")) { reply(s, err("Not a RYM chart.")); return; }
         if (view != null) { reply(s, err("Already fetching a genre. One at a time.")); return; }
         long wait = last + GAP - System.currentTimeMillis();
         if (wait > 0 && !show) { reply(s, err("Wait " + (wait / 1000 + 1) + " seconds: one genre every 30 seconds.")); return; }
@@ -84,7 +89,8 @@ class RymFetch {
             }
         });
         if (show) showOnScreen();
-        view.loadUrl("https://rateyourmusic.com/genre/" + Uri.encode(slug) + "/");
+        view.loadUrl(chart == null ? "https://rateyourmusic.com/genre/" + Uri.encode(slug) + "/"
+                : "https://rateyourmusic.com/charts/top/album/all-time/g:" + (chart.isEmpty() ? Uri.encode(slug).replace("-", "%2d") : chart) + "/");
         main.postDelayed(this::look, POLL * 2);
     }
 
