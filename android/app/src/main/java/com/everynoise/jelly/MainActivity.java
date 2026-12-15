@@ -270,6 +270,11 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         @JavascriptInterface
         public void rymFetch(String slug, boolean show) { main.post(() -> rym.start(slug, show)); }
 
+        /** RYM mode's Check for updates: the genre's chart of top albums, the same way. g: the chart's own address
+         *  (after g:) when the genre page links to one, else "". */
+        @JavascriptInterface
+        public void rymFetchChart(String slug, String g, boolean show) { main.post(() -> rym.start(slug, show, g == null ? "" : g)); }
+
         @JavascriptInterface
         public String load(String key) { return prefs.getString(key, null); }
 
