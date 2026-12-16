@@ -232,7 +232,7 @@ let cur = null, list = [], at = -1, frame = null, ytp = null, failed = false, ba
 let keep = store.get("en-rkeep", true);
 const heard = new Set();
 try { const v = localStorage.getItem("en-vol"); audio.volume = v === null ? .8 : Math.min(1, Math.max(0, +v || 0)); } catch {}
-const pauseMusic = () => { if (window.EN_MUSIC) EN_MUSIC.pause(); };
+const pauseMusic = () => { if (window.EN_MUSIC) EN_MUSIC.pause(); if (window.RYMMode && RYMMode.onAir && RYMMode.onAir()) RYMMode.stop(); }; // also an album from RYM mode, which plays on out of sight behind a realm
 function stopAll() { audio.pause(); audio.removeAttribute("src"); audio.load(); if (ytp) { try { ytp.destroy(); } catch {} ytp = null; } if (frame) { frame.remove(); frame = null; } $("rEmbed").hidden = true; $("rEmbed").replaceChildren(); document.body.removeAttribute("data-rembed"); }
 async function playItem(it, from, goingBack) {
   if (!canPlay(it)) { window.open(it.credit, "_blank", "noopener"); return; }
