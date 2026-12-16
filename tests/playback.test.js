@@ -97,8 +97,9 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
     // the album in the favorites. The player names only the album (playingURI), so the song is told by its length.
     const TRACK = "spotify:track:1111111111111111111111";
     const albumPlayer = dur => `window.onSpotifyIframeApiReady && window.onSpotifyIframeApiReady({ createController(el, o, cb) { const f = document.createElement("iframe"); el.replaceWith(f); const L = window.__L = {}; let n = 0;
-      const c = { addListener: (k, fn) => (L[k] = fn), loadUri() {}, resume() {}, pause() {}, togglePlay() {}, seek() {}, destroy() {},
-        play() { if (++n < 3) return L.error && L.error({ data: { message: "no list was loaded" } });
+      let on = false; const c = { addListener: (k, fn) => (L[k] = fn), loadUri() {}, resume() {}, pause() {}, seek() {}, destroy() {},
+        togglePlay() { on = !on; L.playback_update({ data: { isPaused: !on, position: 5000, duration: ${dur}, playingURI: o.uri } }); },
+        play() { on = true; if (++n < 3) return L.error && L.error({ data: { message: "no list was loaded" } });
           L.playback_started({ data: { playingURI: o.uri } }); L.playback_update({ data: { isPaused: false, position: 1000, duration: ${dur}, playingURI: o.uri } }); } };
       cb(c); setTimeout(() => { L.playback_update({ data: { isPaused: true, position: 0, duration: 0 } }); L.ready(); }, 50); } });`;
     const rymAlbum = async (linked) => {
@@ -140,6 +141,22 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       const more = await p.evaluate(() => RYMMode.now().next);
       await p.evaluate(() => { __L.playback_update({ data: { isPaused: false, position: 199500, duration: 200000 } }); __L.playback_update({ data: { isPaused: true, position: 0, duration: 200000 } }); });
       if (more) await p.waitForFunction(f => RYMMode.now().album !== f, first, { timeout: 5000 });
+      await ctx.close();
+    });
+
+    await check("RYM: Space pauses and plays the album, and in Every Noise J steps to the next album", async () => {
+      const { p, ctx } = await rymAlbum(true);
+      const label = () => p.getAttribute("#dPlay", "aria-label");
+      await p.keyboard.press("Space"); await p.waitForTimeout(200);
+      expect(await label() === "Play", "Space didn't pause: " + await label());
+      await p.keyboard.press("Space"); await p.waitForTimeout(200);
+      expect(await label() === "Pause", "Space didn't play again: " + await label());
+      const first = await p.evaluate(() => RYMMode.now().album), more = await p.evaluate(() => RYMMode.now().next);
+      await p.evaluate(() => document.querySelector("#mEN").click()); await p.waitForTimeout(500);
+      if (more) {
+        await p.keyboard.press("j");
+        await p.waitForFunction(f => RYMMode.now() && RYMMode.now().album !== f && RYMMode.onAir(), first, { timeout: 5000 });
+      }
       await ctx.close();
     });
 

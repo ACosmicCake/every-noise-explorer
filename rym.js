@@ -1115,6 +1115,7 @@
     stopPlayer(true);
     state.onNow = PHONE && !!nowBox; nowNext = false; // the phone: every album plays on the Now screen, and goes on whatever you open
     if (window.EN_MUSIC) window.EN_MUSIC.pause();
+    if (window.EN_REALM && window.EN_REALM.pause) window.EN_REALM.pause(); // one sound at a time: a realm's sound stops when an album starts
     const title = (a.artist ? a.artist + " — " : "") + (a.album || "");
     const links = el("p", { class: "rymPlayLinks" },
       a.spotify && a.spotify.id ? ext("https://open.spotify.com/album/" + a.spotify.id, "Spotify") : null,
@@ -1246,7 +1247,7 @@
       if (p.playing) { p.playing = false; clearTimeout(p.kick); try { p.ctl.pause(); } catch {} } else p.restart();
       announce(); return;
     }
-    if (p.ctl) { p.ctl.togglePlay(); p.playing = !p.playing; p.byHand = !p.playing; announce(); return; }
+    if (p.ctl) { p.playing = !p.playing; p.byHand = !p.playing; p.ctl.togglePlay(); announce(); return; } // the state first: Spotify can answer before togglePlay returns
     if (p.type === "spotify" && IN_APP && window.Sp && window.Sp.remote) { // the album plays in the Spotify app: pause or go on there
       (p.playing ? window.Sp.remote.pause() : window.Sp.remote.resume()).catch(e => note(p, (e && e.message) || "Spotify didn't answer"));
       p.playing = !p.playing; announce(); return;
