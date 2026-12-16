@@ -1085,9 +1085,13 @@ $("ytToPreview").onclick = () => { const g = playing; if (g) { clip(g); syncPlay
 $("spBtn").addEventListener("click", () => YTP.render()); // fresh counts each time the dialog opens
 function setKeep(v) {
   keep = v; try { localStorage.setItem("en-keep", v ? "1" : "0"); } catch {}
-  $("keep").setAttribute("aria-pressed", v); $("keep").title = v ? "Keep playing is on: more songs will follow (R)" : "Keep playing is off: stops after this song (R)";
+  $("keep").setAttribute("aria-pressed", v); keepTitle();
 }
-$("keep").onclick = () => { setKeep(!keep); SpotifyLink.toast(keep ? auto && !isExplore() ? `Keeps playing, and moves on after ${autoN === 1 ? "1 song" : autoN + " songs"}.` : "Keeps playing songs from the same genre." : "Stops after each song."); };
+function keepTitle() { // RYM's bar: whole albums follow, not songs
+  const r = !!(window.RYMMode && (isRym() || (RYMMode.onAir && RYMMode.onAir())));
+  $("keep").title = keep ? r ? "Keep playing is on: the genre's next album follows (R)" : "Keep playing is on: more songs will follow (R)" : r ? "Keep playing is off: stops when the album ends (R)" : "Keep playing is off: stops after this song (R)";
+}
+$("keep").onclick = () => { setKeep(!keep); if (rymBar()) return SpotifyLink.toast(keep ? "When an album ends, the genre's next album follows." : "Stops when the album ends."); SpotifyLink.toast(keep ? auto && !isExplore() ? `Keeps playing, and moves on after ${autoN === 1 ? "1 song" : autoN + " songs"}.` : "Keeps playing songs from the same genre." : "Stops after each song."); };
 $("skip").onclick = () => nextSong(); $("dBy").onclick = () => nextBy(); setKeep(keep);
 let beat = 0;
 function pulse() { // runs only while something is playing
@@ -1150,6 +1154,7 @@ const dockG = () => playing && !isPaused() ? playing : S.sel || playing;
 const isOn = g => !!g && playing === g && !isPaused();
 function syncPlay() {
   document.body.toggleAttribute("data-rymbar", rymCarry()); // an RYM album playing on after you went to Every Noise: the bar stays its
+  keepTitle();
   if (rymBar()) return rymDock();
   const g = dockG(), on = isOn(g);
   showCard(full && eng === SP && SP.card() && g === playing);
@@ -1458,6 +1463,7 @@ function renderFor() {
 }
 $("forBtn").onclick = () => { renderFor(); $("forDialog").showModal(); }; $("forClose").onclick = () => $("forDialog").close();
 function syncSave() {
+  document.body.toggleAttribute("data-splinked", SpotifyLink.linked()); // linked: the heart saves, also beside Spotify's card
   if (window.RYMMode && (isRym() || (RYMMode.onAir && RYMMode.onAir()))) return rymSave(); // not rymBar(): this can run before it is defined
   const g = dockG(), s = g ? SpotifyLink.status(g) : {}, b = $("dSave"), fav = !!g && s.none && favAt(g) >= 0;
   b.disabled = !g || s.working; b.setAttribute("aria-pressed", s.none ? fav : !!s.saved);
@@ -1997,7 +2003,7 @@ const rymBar = () => isRym() || rymCarry(); // the bar shows and controls RYM's 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261216a";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261216b";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2478,7 +2484,7 @@ document.addEventListener("keydown", e => {
     if (field || e.repeat) return;
     if (e.key === "/") { e.preventDefault(); $("q").focus(); return; }
     if (e.key === " " && window.RYMMode) { e.preventDefault(); RYMMode.toggle(); return; }
-    ({ n: () => surprise(), j: () => window.RYMMode && RYMMode.next(), p: () => window.RYMMode && RYMMode.prev(), ",": () => !$("sPrev").hidden && $("sPrev").click(), ".": () => !$("sNext").hidden && !$("sNext").disabled && $("sNext").click(), f: () => setFilters(!filtersOpen()), w: () => pickFlt(rymFlt === "weird" ? "all" : "weird"), u: () => pickFlt(rymFlt === "underground" ? "all" : "underground"), g: () => pickFlt(rymFlt === "world" ? "all" : "world"), y: () => $("mEN").click() }[e.key.toLowerCase()] || (() => {}))();
+    ({ n: () => surprise(), r: () => $("keep").click(), j: () => window.RYMMode && RYMMode.next(), p: () => window.RYMMode && RYMMode.prev(), ",": () => !$("sPrev").hidden && $("sPrev").click(), ".": () => !$("sNext").hidden && !$("sNext").disabled && $("sNext").click(), f: () => setFilters(!filtersOpen()), w: () => pickFlt(rymFlt === "weird" ? "all" : "weird"), u: () => pickFlt(rymFlt === "underground" ? "all" : "underground"), g: () => pickFlt(rymFlt === "world" ? "all" : "world"), y: () => $("mEN").click() }[e.key.toLowerCase()] || (() => {}))();
     return;
   }
   const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";

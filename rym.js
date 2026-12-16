@@ -61,6 +61,15 @@
   let favs = favLoad();
   const keyG = g => "g|" + g.slug, keyA = (g, a) => "a|" + g.slug + "|" + fold(a.artist) + "|" + fold(a.album);
   const isFav = k => favs.some(f => f.k === k);
+  // albums Find on Spotify matched, so they play from Spotify next time too: "artist|album" -> { id, playable }
+  const FOUND = "en-rym-found";
+  const found = (() => { try { const v = JSON.parse(localStorage.getItem(FOUND)); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } })();
+  const foundKey = a => fold(a.artist) + "|" + fold(a.album);
+  function remember(a, hit) {
+    found[foundKey(a)] = { id: hit.id, playable: hit.playable !== false };
+    const keys = Object.keys(found); if (keys.length > 3000) for (const k of keys.slice(0, keys.length - 3000)) delete found[k];
+    try { localStorage.setItem(FOUND, JSON.stringify(found)); } catch {}
+  }
   function toggleFav(k, make) {
     const i = favs.findIndex(f => f.k === k), on = i < 0;
     if (on) favs.unshift(make()); else favs.splice(i, 1);
@@ -121,6 +130,7 @@
     return state.loading;
   }
   function derive(g) { // the fields worked out from a genre's albums
+    for (const a of g.albums) if (!(a.spotify && a.spotify.id)) { const f = found[foundKey(a)]; if (f) Object.assign(a, { spotify: { id: f.id, type: "album" }, spotify_playable: f.playable }); }
     g._curated = g.albums.some(a => a.curated);
     g._added = g.albums.some(a => a.filled);
     g._play = g.albums.filter(canPlay).length;
@@ -934,6 +944,7 @@
       y.state = i.playerState;
       const on = i.playerState === 1 || i.playerState === 3;
       if (i.playerState !== -1 && on !== p.playing) { p.playing = on; announce(); }
+      if (i.playerState === 0 && (!y.ids || (y.idx || 0) >= y.ids.length - 1)) albumOver(p); // the video, or the playlist's last one, ended
     }
     if (y.want != null && y.idx === y.want.i && y.d > 0) { ytSend(p, "seekTo", [y.want.t, true]); y.t = y.want.t; y.at = performance.now(); y.want = null; }
     const s = songNow(p); if (s && s.key !== y.song) { y.song = s.key; announce(); }
@@ -1030,6 +1041,7 @@
     if (state.player && state.player.ctl) try { state.player.ctl.destroy(); } catch {}
     if (state.player && state.player.tick) clearInterval(state.player.tick);
     if (state.player && state.player.kick) clearTimeout(state.player.kick);
+    if (state.player && state.player.endT) clearTimeout(state.player.endT);
     if (state.player) state.last = { g: state.player.g, a: state.player.a, type: state.player.type, onNow: state.onNow };
     state.player = null;
     if (PHONE) { for (const box of [nowBox, state.mount && state.mount.player]) if (box) { box.replaceChildren(); box.hidden = true; } }
@@ -1157,6 +1169,7 @@
           if (Date.now() > p.kickEnd) { p.playing = false; note(p, "Press play on the Spotify card to start"); return; }
           c.play(); kick(Math.min(1500, 400 + n * 200), n + 1);
         }, wait); };
+        p.restart = () => { p.playing = true; p.msg = "Starting…"; p.kickEnd = Date.now() + 8000; kick(0); };
         c.addListener("ready", () => { if (state.player !== p) return; p.kickEnd = Date.now() + 8000; kick(0); });
         c.addListener("error", e => { const m = String((e.data && e.data.message) || ""); if (state.player === p && !p.begun && /no list|not loaded|cannot perform/i.test(m)) kick(300); });
         const heard = u => { if (state.player !== p || !/^spotify:track:/.test(u || "") || u === p.track) return; p.track = u; checkSaved(p); announce(); }; // the song playing, for the heart
@@ -1166,12 +1179,24 @@
           if (!d.isPaused || d.isBuffering) { p.begun = true; clearTimeout(p.kick); } // starting: asking again could start it over
           heard(d.playingURI);
           if (!p.begun) return; // until it starts, "paused" only means the album is still loading
+          if (!d.isPaused) { p.byHand = false; clearTimeout(p.endT); }
+          const was = p.at; p.at = { pos: d.position || 0, dur: d.duration || 0, u: d.playingURI };
+          // the album's last song ran out: Spotify stops there (between songs it goes straight on), so the next album follows
+          if (d.isPaused && !p.byHand && was && was.dur > 0 && was.pos >= was.dur - 2000 && (!d.position || d.position >= (d.duration || was.dur) - 1500))
+            { clearTimeout(p.endT); p.endT = setTimeout(() => { if (state.player === p && !p.playing && !p.byHand) albumOver(p); }, 1500); }
           const on = !d.isPaused, prev = on && d.position > 0 ? !!(d.duration && d.duration <= 30500) : !!p.preview;
           const msg = on && d.position > 0 ? (prev ? "30-second previews: log in to Spotify in this browser for whole tracks" : "") : p.msg;
           if (on !== p.playing || msg !== p.msg || prev !== p.preview) { p.playing = on; p.msg = msg; p.preview = prev; announce(); if (PHONE) { const n = playerBox() && playerBox().querySelector(".rymPlayHead small"); if (n) n.textContent = msg || "Playing"; } }
         });
       });
     }, () => note(p, "Couldn't load Spotify's player."));
+  }
+  function albumOver(p) { // an album played to its end: with Keep playing on (the bar's setting, R), the genre's next album
+    if (state.player !== p || p.over) return; p.over = true;
+    let keep = true; try { keep = localStorage.getItem("en-keep") !== "0"; } catch {}
+    const list = playableIn(p.g), a = list[list.indexOf(p.a) + 1];
+    if (!keep || !a) { p.playing = false; note(p, a ? "Album over. Keep playing is off (R)" : "That was the genre's last album here"); return; }
+    nowNext = !!state.onNow; play(p.g, a);
   }
   function mark(g, a, type) {
     const p = state.player = { g, a, type, playing: true, msg: "" };
@@ -1195,7 +1220,11 @@
       if (g && playGenre(g)) return;
       return shuffle();
     }
-    if (p.ctl) { p.ctl.togglePlay(); p.playing = !p.playing; announce(); return; }
+    if (p.ctl && !p.begun && p.restart) { // Spotify's album hasn't started yet: stop asking, or ask again
+      if (p.playing) { p.playing = false; clearTimeout(p.kick); try { p.ctl.pause(); } catch {} } else p.restart();
+      announce(); return;
+    }
+    if (p.ctl) { p.ctl.togglePlay(); p.playing = !p.playing; p.byHand = !p.playing; announce(); return; }
     if (p.type === "spotify" && IN_APP && window.Sp && window.Sp.remote) { // the album plays in the Spotify app: pause or go on there
       (p.playing ? window.Sp.remote.pause() : window.Sp.remote.resume()).catch(e => note(p, (e && e.message) || "Spotify didn't answer"));
       p.playing = !p.playing; announce(); return;
@@ -1242,6 +1271,7 @@
       const hit = await p.searchAlbum(a.artist, a.album, a.year);
       if (!hit || hit.playable === false) return tellFind(title, hit ? "Spotify has it, but not playable here." : "Spotify has no album with this exact artist and title.", a.rym ? el("p", { class: "rymPlayLinks" }, ext(a.rym, a.rym_search ? "Search RYM" : "Open on RYM")) : null);
       Object.assign(a, { spotify: { id: hit.id, type: "album" }, spotify_playable: hit.playable, spotify_name: hit.name, spotify_artist: hit.artist, spotify_year: hit.year });
+      remember(a, hit); // kept on this device, so the album has its Play button next time
       if (!a.art && hit.art) a.art = hit.art;
       g._play = g.albums.filter(canPlay).length;
       renderAlbums(g);

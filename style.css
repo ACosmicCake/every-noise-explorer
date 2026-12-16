@@ -352,6 +352,7 @@ a.ext { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
 body[data-card] { --dock: 98px; }
 body[data-card] #spCard { display: block; }
 body[data-card] :is(.wave, .vol, #dSave, #dTrack) { display: none; }
+@media (min-width: 761px) { body[data-card][data-splinked] #dSave { display: inline-flex; } } /* linked: the heart saves through the account, whatever the card is logged in as */
 body[data-card] #dock { grid-template-columns: minmax(130px, .8fr) auto minmax(300px, 1.7fr) auto; }
 #dock #keep[aria-pressed=true] { background: color-mix(in oklab, var(--accent) 20%, transparent); color: var(--accent); border-color: transparent; }
 

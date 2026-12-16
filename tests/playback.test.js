@@ -96,7 +96,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
     // in here, so the bar asks again until the album starts, and its heart saves through the linked account or keeps
     // the album in the favorites
     const TRACK = "spotify:track:1111111111111111111111";
-    const albumPlayer = dur => `window.onSpotifyIframeApiReady && window.onSpotifyIframeApiReady({ createController(el, o, cb) { const f = document.createElement("iframe"); el.replaceWith(f); const L = {}; let n = 0;
+    const albumPlayer = dur => `window.onSpotifyIframeApiReady && window.onSpotifyIframeApiReady({ createController(el, o, cb) { const f = document.createElement("iframe"); el.replaceWith(f); const L = window.__L = {}; let n = 0;
       const c = { addListener: (k, fn) => (L[k] = fn), loadUri() {}, resume() {}, pause() {}, togglePlay() {}, seek() {}, destroy() {},
         play() { if (++n < 3) return L.error && L.error({ data: { message: "no list was loaded" } });
           L.playback_started({ data: { playingURI: "${TRACK}" } }); L.playback_update({ data: { isPaused: false, position: 1000, duration: ${dur}, playingURI: "${TRACK}" } }); } };
@@ -129,6 +129,16 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       expect(await p.evaluate(() => JSON.parse(localStorage.getItem("en-rym-favs")).some(f => f.album != null)), "the album isn't in the favorites");
       await p.keyboard.press("s"); await p.waitForTimeout(200);
       expect(await p.evaluate(() => JSON.parse(localStorage.getItem("en-rym-favs")).some(f => f.album != null)), "S took the album out again");
+      await ctx.close();
+    });
+
+    await check("RYM: when a Spotify album ends, the genre's next album follows, and Keep playing shows in the bar", async () => {
+      const { p, ctx } = await rymAlbum(true);
+      expect(await p.isVisible("#keep"), "no Keep playing button in the RYM bar");
+      const first = await p.evaluate(() => RYMMode.now().album);
+      const more = await p.evaluate(() => RYMMode.now().next);
+      await p.evaluate(() => { __L.playback_update({ data: { isPaused: false, position: 199500, duration: 200000 } }); __L.playback_update({ data: { isPaused: true, position: 0, duration: 200000 } }); });
+      if (more) await p.waitForFunction(f => RYMMode.now().album !== f, first, { timeout: 5000 });
       await ctx.close();
     });
 

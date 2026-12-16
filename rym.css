@@ -24,9 +24,9 @@ body[data-mode=rym]:not([data-view=list]) #rymWrap.vpanel { display: none !impor
 
 /* ---------- website: the player bar plays RYM's albums: Spotify's or Deezer's player as the bar's card, YouTube's video
    at its left, as the other modes' songs do. What only belongs to songs is put away. */
-body:is([data-mode=rym], [data-rymbar]) #dock :is(#dBy, #keep, #ytNote, #spCard) { display: none !important; }
+body:is([data-mode=rym], [data-rymbar]) #dock :is(#dBy, #ytNote, #spCard) { display: none !important; }
 /* the heart stays, also beside Spotify's card: it keeps the album playing (in Spotify's library when linked, else in the favorites here) */
-body:is([data-mode=rym], [data-rymbar])[data-card] #dock #dSave { display: inline-flex; }
+@media (min-width: 761px) { body:is([data-mode=rym], [data-rymbar])[data-card] #dock :is(#dSave, #keep) { display: inline-flex; } } /* Keep playing: the next album follows */
 /* an album from YouTube keeps the bar's line, times and volume, as a song does: the line is the whole album, a taller step where each song starts */
 body:is([data-mode=rym], [data-rymbar]):not([data-yt]) #dock :is(.wave, .vol) { display: none !important; }
 /* the phone: the album's songs under YouTube's player, each a press away */
