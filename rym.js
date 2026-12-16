@@ -966,6 +966,7 @@
     return { songs: marks.map(([at, title]) => ({ at, title: bare(title) })), total: y.d || 0, pos: Math.min(live, y.d || live) };
   }
   function songNow(p) { // the song playing: { n, of, title, key }
+    if (p && p.type === "spotify" && p.songs && p.songIdx != null) { const t = p.songs[p.songIdx]; return { n: p.songIdx + 1, of: p.songs.length, title: t.name, key: p.songIdx }; }
     if (!p || p.type !== "youtube" || !p.yt) return null;
     const tl = ytTimeline(p);
     if (tl.songs.length) {
@@ -1075,10 +1076,10 @@
   }
   function heart() { // what the bar's heart shows: { on, title }
     const p = state.player || state.last; if (!p) return { on: false, title: "Nothing playing", off: true };
-    const u = saveUriOf(p), what = u.includes(":track:") ? "the song playing" : "this album";
+    const u = saveUriOf(p), what = u.includes(":track:") ? "the song playing to your Liked Songs" : "this album to Your Library (Albums)";
     if (u && spLinked()) {
       if (saving.has(u)) return { on: false, title: "Saving…", off: true };
-      return SL().savedUri(u) ? { on: true, title: "In your Spotify library" } : { on: false, title: "Save " + what + " to your Spotify library (S)" };
+      return SL().savedUri(u) ? { on: true, title: "In your Spotify library" } : { on: false, title: "Save " + what + " (S)" };
     }
     const kept = isFav(keyA(p.g, p.a));
     return { on: kept, title: kept ? "In your favorites (press to take it out)" : "Keep this album in your favorites (S)" };
@@ -1090,9 +1091,13 @@
     if (u && spLinked()) {
       if (saving.has(u)) return;
       if (S.savedUri(u)) return toast("Already in your Spotify library.");
-      const what = u.includes(":track:") ? "the song playing" : "“" + (p.a.album || "the album") + "”";
+      const song = p.songs && p.songs.find(t => t.uri === u);
       saving.add(u); announce();
-      try { await S.saveUri(u); toast("Saved " + what + " to your Spotify library"); }
+      try {
+        await S.saveUri(u);
+        toast(u.includes(":track:") ? "Saved " + (song ? "“" + song.name + "”" : "the song playing") + " to your Liked Songs"
+          : "Saved the album “" + (p.a.album || "Untitled") + "” to Your Library, under Albums. Spotify didn't say which song was playing, so none went to Liked Songs.");
+      }
       catch (e) { toast((e && e.message) || "Spotify didn't save it.", true); }
       saving.delete(u); announce();
       return;
@@ -1173,11 +1178,14 @@
         c.addListener("ready", () => { if (state.player !== p) return; p.kickEnd = Date.now() + 8000; kick(0); });
         c.addListener("error", e => { const m = String((e.data && e.data.message) || ""); if (state.player === p && !p.begun && /no list|not loaded|cannot perform/i.test(m)) kick(300); });
         const heard = u => { if (state.player !== p || !/^spotify:track:/.test(u || "") || u === p.track) return; p.track = u; checkSaved(p); announce(); }; // the song playing, for the heart
+        // Spotify's album player names only the album, not the song in it, so the heart would save the album. With
+        // Spotify linked, the album's songs are fetched and the one playing is told by its length, in album order.
+        if (spLinked() && SL().albumTracks) SL().albumTracks(a.spotify.id).then(t => { if (state.player === p && t.length) { p.songs = t; if (p.at) whichSong(p, { duration: p.at.dur, position: p.at.pos }); } }, () => {});
         c.addListener("playback_started", e => { const d = e.data || {}; if (state.player !== p) return; p.begun = true; clearTimeout(p.kick); heard(d.playingURI); });
         c.addListener("playback_update", e => {
           const d = e.data || {}; if (state.player !== p) return;
           if (!d.isPaused || d.isBuffering) { p.begun = true; clearTimeout(p.kick); } // starting: asking again could start it over
-          heard(d.playingURI);
+          heard(d.playingURI); whichSong(p, d);
           if (!p.begun) return; // until it starts, "paused" only means the album is still loading
           if (!d.isPaused) { p.byHand = false; clearTimeout(p.endT); }
           const was = p.at; p.at = { pos: d.position || 0, dur: d.duration || 0, u: d.playingURI };
@@ -1190,6 +1198,20 @@
         });
       });
     }, () => note(p, "Couldn't load Spotify's player."));
+  }
+  function whichSong(p, d) { // the song playing in a Spotify album, from its length: { i } into p.songs
+    if (!p.songs || !d || !(d.duration > 31000) || /^spotify:track:/.test(p.track || "") && !p.songs.some(t => t.uri === p.track)) return; // previews all last 30 s
+    const near = t => !!t && Math.abs(t.ms - d.duration) <= 1500, was = p.songIdx == null ? -1 : p.songIdx;
+    const anew = d.duration !== p.songMs || (p.songPos > d.duration - 5000 && (d.position || 0) < 5000); // a new song: another length, or the same length from the top
+    p.songPos = d.position || 0;
+    if (!anew && was >= 0) return;
+    let i = -1;
+    if (was >= 0 && near(p.songs[was + 1]) && anew) i = was + 1;
+    else if (was >= 0 && near(p.songs[was])) i = was;
+    else i = p.songs.findIndex(near);
+    p.songMs = d.duration;
+    if (i < 0 || i === was) return;
+    p.songIdx = i; p.track = p.songs[i].uri; checkSaved(p); announce();
   }
   function albumOver(p) { // an album played to its end: with Keep playing on (the bar's setting, R), the genre's next album
     if (state.player !== p || p.over) return; p.over = true;
