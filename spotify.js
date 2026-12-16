@@ -58,7 +58,7 @@ function storeToken(d, old = {}) {
     id: old.id, name: old.name || "", scope: d.scope || old.scope || "" };
   write(localStorage, K.tok, token);
 }
-function forget(msg = "") { token = null; stopPlayer(); saved.clear(); write(localStorage, K.tok, null); notice = msg; render(); }
+function forget(msg = "") { token = null; stopPlayer(); saved.clear(); savedU.clear(); write(localStorage, K.tok, null); notice = msg; render(); }
 
 async function accessToken(force) {
   if (!token) throw new SpotifyError("Spotify isn't linked.", "unlinked");
@@ -100,8 +100,23 @@ async function api(method, path, retried, body) {
 const uris = id => "?" + new URLSearchParams({ uris: "spotify:track:" + id });
 const okId = id => /^[A-Za-z0-9]{22}$/.test(id);
 
-async function save(id) { await api("PUT", "/me/library" + uris(id)); saved.set(id, true); }
-async function remove(id) { await api("DELETE", "/me/library" + uris(id)); saved.set(id, false); }
+async function save(id) { await api("PUT", "/me/library" + uris(id)); saved.set(id, true); savedU.set("spotify:track:" + id, true); }
+async function remove(id) { await api("DELETE", "/me/library" + uris(id)); saved.set(id, false); savedU.set("spotify:track:" + id, false); }
+// any item by its Spotify URI (a song, or a whole album from RYM mode): the same library endpoint
+const savedU = new Map(); // uri -> boolean, for this visit
+const okUri = u => /^spotify:(track|album):[A-Za-z0-9]{22}$/.test(u || "");
+async function saveUri(u) {
+  if (!okUri(u)) throw new SpotifyError("This isn't a Spotify song or album.", "id");
+  await api("PUT", "/me/library?" + new URLSearchParams({ uris: u })); savedU.set(u, true);
+  const t = u.match(/^spotify:track:(\w+)$/); if (t) saved.set(t[1], true);
+  render();
+}
+async function checkUri(u) {
+  if (!okUri(u) || !linked() || savedU.has(u)) return savedU.get(u);
+  const d = await api("GET", "/me/library/contains?" + new URLSearchParams({ uris: u }));
+  if (Array.isArray(d) && !savedU.has(u)) savedU.set(u, !!d[0]);
+  return savedU.get(u);
+}
 async function check(id) {
   const d = await api("GET", "/me/library/contains" + uris(id));
   if (Array.isArray(d) && !saved.has(id)) saved.set(id, !!d[0]);
@@ -402,10 +417,11 @@ function init() {
   $("spBtn").onclick = () => { notice = ""; open(); };
   $("spClose").onclick = () => $("spDialog").close();
   $("spDialog").addEventListener("close", () => { notice = ""; });
-  addEventListener("storage", e => { if (e.key === K.tok) { token = read(localStorage, K.tok); if (!token) { saved.clear(); stopPlayer(); } render(); } });
+  addEventListener("storage", e => { if (e.key === K.tok) { token = read(localStorage, K.tok); if (!token) { saved.clear(); savedU.clear(); stopPlayer(); } render(); } });
   document.addEventListener("keydown", e => {
     if (e.key.toLowerCase() !== "s" || e.ctrlKey || e.metaKey || e.altKey || e.repeat || document.querySelector("dialog[open]")) return;
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== "range" && e.target.type !== "checkbox") return;
+    if (window.SpotifyLink.onkey && window.SpotifyLink.onkey()) return; // RYM mode: the album playing, not a song of Every Noise's
     if (current) act(current, "save"); // saves only, never removes
   });
   render();
@@ -442,5 +458,5 @@ async function searchAlbum(artist, album, year) {
   return null;
 }
 
-window.SpotifyLink = { mount, focus, status, save: g => act(g, "save"), onchange: null, elsewhere: null, challenge, authorizeUrl, open, toast, player: P, searchAlbum, linked: () => !!token };
+window.SpotifyLink = { mount, focus, status, save: g => act(g, "save"), saveUri, checkUri, savedUri: u => savedU.get(u), cardOn: () => card(), onchange: null, elsewhere: null, onkey: null, challenge, authorizeUrl, open, toast, player: P, searchAlbum, linked: () => !!token };
 })();

@@ -1458,13 +1458,19 @@ function renderFor() {
 }
 $("forBtn").onclick = () => { renderFor(); $("forDialog").showModal(); }; $("forClose").onclick = () => $("forDialog").close();
 function syncSave() {
+  if (window.RYMMode && (isRym() || (RYMMode.onAir && RYMMode.onAir()))) return rymSave(); // not rymBar(): this can run before it is defined
   const g = dockG(), s = g ? SpotifyLink.status(g) : {}, b = $("dSave"), fav = !!g && s.none && favAt(g) >= 0;
   b.disabled = !g || s.working; b.setAttribute("aria-pressed", s.none ? fav : !!s.saved);
   b.title = s.none ? fav ? "In your favorites on this site" : "Not on Spotify: save it to your favorites here (S)" : s.card ? "Save it with the + on the Spotify card" : !s.linked ? "Link Spotify to save this song" : s.saved ? "In your Spotify library" : "Save to Spotify (S)";
   b.setAttribute("aria-label", b.title);
 }
 SpotifyLink.onchange = () => { syncSave(); if (S.sel) { showSongs(S.sel); showFavBox(S.sel); } };
-$("dSave").onclick = () => { const g = dockG(); if (g) SpotifyLink.status(g).none ? favSong(g) : SpotifyLink.save(g); };
+function rymSave() { // RYM mode: the heart keeps the album playing (rym.js decides where: Spotify's library or the favorites here)
+  const n = window.RYMMode && RYMMode.now(), h = (n && n.heart) || { on: false, title: "Nothing playing", off: true }, b = $("dSave");
+  b.disabled = !!h.off; b.setAttribute("aria-pressed", !!h.on); b.title = h.title; b.setAttribute("aria-label", h.title);
+}
+SpotifyLink.onkey = () => { if (!rymBar() || !window.RYMMode) return false; RYMMode.save(true); return true; }; // S in RYM mode keeps the album, never a song of Every Noise's
+$("dSave").onclick = () => { if (rymBar() && window.RYMMode) return RYMMode.save(); const g = dockG(); if (g) SpotifyLink.status(g).none ? favSong(g) : SpotifyLink.save(g); };
 function playFrom(h) { const [g, id] = h; if (g !== S.sel) select(g, false); playSong(g, Math.max(0, (g.songs || []).findIndex(o => o.track_id === id)), true); centre(g); }
 function goBack() { const h = back.pop(); if (!h) return; if (playing) fwd.push([playing, playing.track_id]); playFrom(h); }
 function goForward() { const h = fwd.pop(); if (!h) return; if (playing) back.push([playing, playing.track_id]); playFrom(h); }
@@ -1991,7 +1997,7 @@ const rymBar = () => isRym() || rymCarry(); // the bar shows and controls RYM's 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261215a";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261216a";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2035,7 +2041,7 @@ function rymDock() { // RYM mode: the bar shows the album playing, and its butto
   $("prev").disabled = !(n && n.prev); $("skip").disabled = !(n && n.next);
   rymSongBtns();
   for (const [id, t] of [["prev", "Previous album in this genre"], ["skip", "Next album in this genre"]]) { $(id).setAttribute("aria-label", t); $(id).title = t + " (" + { prev: "P", skip: "J" }[id] + ")"; }
-  pfTitle(); showWhy(); mediaSync();
+  rymSave(); pfTitle(); showWhy(); mediaSync();
   petals($("dPetal"), [70, 45, 85, 55, 65], n && n.color ? css3(readable(n.color)) : "var(--rest)");
 }
 addEventListener("rym-now", () => { syncPlay(); if (isRym()) draw(); });
