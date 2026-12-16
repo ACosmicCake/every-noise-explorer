@@ -94,19 +94,20 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
 
     // RYM mode: Spotify's album player drops play() until the album has loaded, and its + can't save when it isn't logged
     // in here, so the bar asks again until the album starts, and its heart saves through the linked account or keeps
-    // the album in the favorites
+    // the album in the favorites. The player names only the album (playingURI), so the song is told by its length.
     const TRACK = "spotify:track:1111111111111111111111";
     const albumPlayer = dur => `window.onSpotifyIframeApiReady && window.onSpotifyIframeApiReady({ createController(el, o, cb) { const f = document.createElement("iframe"); el.replaceWith(f); const L = window.__L = {}; let n = 0;
       const c = { addListener: (k, fn) => (L[k] = fn), loadUri() {}, resume() {}, pause() {}, togglePlay() {}, seek() {}, destroy() {},
         play() { if (++n < 3) return L.error && L.error({ data: { message: "no list was loaded" } });
-          L.playback_started({ data: { playingURI: "${TRACK}" } }); L.playback_update({ data: { isPaused: false, position: 1000, duration: ${dur}, playingURI: "${TRACK}" } }); } };
+          L.playback_started({ data: { playingURI: o.uri } }); L.playback_update({ data: { isPaused: false, position: 1000, duration: ${dur}, playingURI: o.uri } }); } };
       cb(c); setTimeout(() => { L.playback_update({ data: { isPaused: true, position: 0, duration: 0 } }); L.ready(); }, 50); } });`;
     const rymAlbum = async (linked) => {
       const storage = { "en-sp-embed": "1" };
       if (linked) storage["en-sp-token"] = JSON.stringify({ access: "x", refresh: "y", expires: Date.now() + 3600e3, id: "0".repeat(32), scope: "user-library-modify user-library-read" });
       const { p, ctx, errors } = await page(browser, { storage, spotify: albumPlayer(linked ? 200000 : 30000) });
       const puts = [];
-      await ctx.route(/^https:\/\/api\.spotify\.com\//, r => { const u = decodeURIComponent(r.request().url()); if (r.request().method() === "PUT") { puts.push(u); return r.fulfill({ status: 200, body: "" }); } return r.fulfill({ status: 200, contentType: "application/json", body: /contains/.test(u) ? "[false]" : "{}" }); });
+      await ctx.route(/^https:\/\/api\.spotify\.com\//, r => { const u = decodeURIComponent(r.request().url()); if (r.request().method() === "PUT") { puts.push(u); return r.fulfill({ status: 200, body: "" }); } if (/\/albums\/\w+\/tracks/.test(u)) return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [{ id: TRACK.slice(14), name: "One", duration_ms: 200300 }], next: null }) });
+        return r.fulfill({ status: 200, contentType: "application/json", body: /contains/.test(u) ? "[false]" : "{}" }); });
       await p.goto(BASE + "#mode=rym", { waitUntil: "load" });
       await p.waitForFunction(() => window.RYMMode && RYMMode.loaded(), null, { timeout: 30000 });
       await p.evaluate(() => RYMMode.select(RYMMode.list().find(g => g.albums.some(a => a.spotify && a.spotify.id && a.spotify_playable !== false)).slug));
@@ -118,7 +119,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       expect(!errors.length, errors.join("; "));
       return { p, ctx, puts };
     };
-    await check("RYM: a Spotify album starts after Spotify drops the first play(), and the heart saves the song playing", async () => {
+    await check("RYM: a Spotify album starts after Spotify drops the first play(), and the heart saves the song playing to Liked Songs", async () => {
       const { ctx, puts } = await rymAlbum(true);
       expect(puts.some(u => u.includes("/me/library?uris=" + TRACK)), "the song playing wasn't saved: " + puts.join(", "));
       await ctx.close();

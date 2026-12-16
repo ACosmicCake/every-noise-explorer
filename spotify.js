@@ -117,6 +117,20 @@ async function checkUri(u) {
   if (Array.isArray(d) && !savedU.has(u)) savedU.set(u, !!d[0]);
   return savedU.get(u);
 }
+const tracksOf = new Map(); // album id -> Promise of its songs, for RYM mode: Spotify's album player names only the album
+function albumTracks(id) {
+  if (!okId(id) || !linked()) return Promise.resolve([]);
+  if (!tracksOf.has(id)) tracksOf.set(id, (async () => {
+    const out = [];
+    for (let off = 0; off < 500; off += 50) {
+      const d = await api("GET", `/albums/${id}/tracks?` + new URLSearchParams({ limit: "50", offset: String(off) }));
+      for (const t of (d && d.items) || []) if (t && okId(t.id)) out.push({ uri: "spotify:track:" + t.id, ms: t.duration_ms || 0, name: t.name || "", disc: t.disc_number || 1, n: t.track_number || 0 });
+      if (!d || !d.next) break;
+    }
+    return out;
+  })().catch(e => { tracksOf.delete(id); throw e; }));
+  return tracksOf.get(id);
+}
 async function check(id) {
   const d = await api("GET", "/me/library/contains" + uris(id));
   if (Array.isArray(d) && !saved.has(id)) saved.set(id, !!d[0]);
@@ -458,5 +472,5 @@ async function searchAlbum(artist, album, year) {
   return null;
 }
 
-window.SpotifyLink = { mount, focus, status, save: g => act(g, "save"), saveUri, checkUri, savedUri: u => savedU.get(u), cardOn: () => card(), onchange: null, elsewhere: null, onkey: null, challenge, authorizeUrl, open, toast, player: P, searchAlbum, linked: () => !!token };
+window.SpotifyLink = { mount, focus, status, save: g => act(g, "save"), saveUri, checkUri, savedUri: u => savedU.get(u), albumTracks, cardOn: () => card(), onchange: null, elsewhere: null, onkey: null, challenge, authorizeUrl, open, toast, player: P, searchAlbum, linked: () => !!token };
 })();
