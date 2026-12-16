@@ -67,6 +67,7 @@
     try { localStorage.setItem(FAV, JSON.stringify(favs)); } catch {}
     if (window.GistSync) window.GistSync.changed();
     dispatchEvent(new CustomEvent("en-favs", { detail: { from: "rym" } }));
+    refreshStars(); if (state.player || state.last) announce(); // the album's star in the list and the bar's heart agree
     return on;
   }
   const favG = g => toggleFav(keyG(g), () => ({ k: keyG(g), slug: g.slug, name: g.name }));
@@ -79,7 +80,7 @@
     return b;
   }
   const refreshStars = () => { for (const b of document.querySelectorAll(".rymFav")) if (b._sync) b._sync(); };
-  addEventListener("en-favs", e => { if (e.detail && e.detail.from === "rym") return; favs = favLoad(); refreshStars(); });
+  addEventListener("en-favs", e => { if (e.detail && e.detail.from === "rym") return; favs = favLoad(); refreshStars(); if (state.player || state.last) announce(); });
   addEventListener("en-synced", () => { favs = favLoad(); refreshStars(); });
 
   // ---------- the pack
@@ -1028,6 +1029,7 @@
   function stopPlayer(quiet) {
     if (state.player && state.player.ctl) try { state.player.ctl.destroy(); } catch {}
     if (state.player && state.player.tick) clearInterval(state.player.tick);
+    if (state.player && state.player.kick) clearTimeout(state.player.kick);
     if (state.player) state.last = { g: state.player.g, a: state.player.a, type: state.player.type, onNow: state.onNow };
     state.player = null;
     if (PHONE) { for (const box of [nowBox, state.mount && state.mount.player]) if (box) { box.replaceChildren(); box.hidden = true; } }
@@ -1038,7 +1040,7 @@
   function announce() { // tells the player bar (app.js) and the genre's panel what is playing
     const p = state.player, l = p || state.last, g = l && l.g, list = playableIn(g), i = l ? list.indexOf(l.a) : -1;
     const now = l && l.g ? { slug: g.slug, genre: g.name, album: l.a.album || "", artist: l.a.artist || "", type: l.type, playing: !!(p && p.playing), msg: (p && p.msg) || state.flash || "",
-      color: (enGenre(g) || {}).color || "", prev: i > 0, next: i >= 0 && i < list.length - 1, song: p ? songNow(p) : null } : null;
+      color: (enGenre(g) || {}).color || "", prev: i > 0, next: i >= 0 && i < list.length - 1, song: p ? songNow(p) : null, heart: heart() } : null;
     state.now = now;
     dispatchEvent(new CustomEvent("rym-now", { detail: now }));
     if (PHONE) markList();
@@ -1049,6 +1051,46 @@
     const stop = el("button", { class: "btn icon bare rymStop", type: "button", "aria-label": "Stop", title: "Stop", onclick: () => stopPlayer() }, ic("x"));
     box.replaceChildren(el("div", { class: "rymPlayHead" }, el("div", {}, el("strong", {}, title), note ? el("small", {}, note) : null), stop), ...rest);
     box.hidden = false;
+  }
+  // ---------- the bar's heart: keeps what is playing. With Spotify linked, the song playing (or, before one is known,
+  // the album) goes to the Spotify library; otherwise the album goes to the favorites here, and the toast says why.
+  const SL = () => window.SpotifyLink || null;
+  const spLinked = () => !!(SL() && SL().linked && SL().linked() && SL().saveUri);
+  const saveUriOf = p => p && p.a.spotify && p.a.spotify.id ? (p.type === "spotify" && p.track) || "spotify:album:" + p.a.spotify.id : "";
+  function checkSaved(p) {
+    const u = saveUriOf(p); if (!u || !spLinked()) return;
+    SL().checkUri(u).then(() => { if (state.player === p || state.last === p) announce(); }, () => {});
+  }
+  function heart() { // what the bar's heart shows: { on, title }
+    const p = state.player || state.last; if (!p) return { on: false, title: "Nothing playing", off: true };
+    const u = saveUriOf(p), what = u.includes(":track:") ? "the song playing" : "this album";
+    if (u && spLinked()) {
+      if (saving.has(u)) return { on: false, title: "Saving…", off: true };
+      return SL().savedUri(u) ? { on: true, title: "In your Spotify library" } : { on: false, title: "Save " + what + " to your Spotify library (S)" };
+    }
+    const kept = isFav(keyA(p.g, p.a));
+    return { on: kept, title: kept ? "In your favorites (press to take it out)" : "Keep this album in your favorites (S)" };
+  }
+  const saving = new Set();
+  async function saveNow(onlyAdd) { // onlyAdd: the S key, which never takes anything out
+    const p = state.player || state.last; if (!p) return;
+    const S = SL(), u = saveUriOf(p), toast = (m, bad) => S && S.toast ? S.toast(m, bad) : null;
+    if (u && spLinked()) {
+      if (saving.has(u)) return;
+      if (S.savedUri(u)) return toast("Already in your Spotify library.");
+      const what = u.includes(":track:") ? "the song playing" : "“" + (p.a.album || "the album") + "”";
+      saving.add(u); announce();
+      try { await S.saveUri(u); toast("Saved " + what + " to your Spotify library"); }
+      catch (e) { toast((e && e.message) || "Spotify didn't save it.", true); }
+      saving.delete(u); announce();
+      return;
+    }
+    const was = isFav(keyA(p.g, p.a)); if (was && onlyAdd) return toast("Already in your favorites."); favA(p.g, p.a);
+    if (was) return toast("Taken out of your favorites.");
+    if (p.type !== "spotify") return toast("Kept in your favorites.");
+    toast(p.preview
+      ? "Kept in your favorites. Spotify plays only previews here, so its card isn't logged in and its + can't save. Log in to Spotify in this browser, or link your account in the top-right menu so this heart saves to Spotify."
+      : "Kept in your favorites. To save to Spotify from this heart, link your account in the top-right menu; the + on the Spotify card saves only when it is logged in.");
   }
   function note(p, msg) { if (state.player === p) { p.msg = msg; announce(); } }
   function play(g, a, type) {
@@ -1108,11 +1150,25 @@
         if (state.player !== p) { try { c.destroy(); } catch {} return; }
         p.ctl = c;
         const f = host.querySelector("iframe"); if (f) { f.title = "Spotify album player"; f.loading = "eager"; }
-        c.addListener("ready", () => { if (state.player === p) c.play(); });
+        // Spotify's player drops play() while the album is still loading ("no list was loaded"), so it is asked
+        // again now and then until the album begins, for up to 8 seconds; then the card's own button is needed.
+        const kick = (wait, n = 0) => { clearTimeout(p.kick); p.kick = setTimeout(() => {
+          if (state.player !== p || p.begun || !p.playing) return;
+          if (Date.now() > p.kickEnd) { p.playing = false; note(p, "Press play on the Spotify card to start"); return; }
+          c.play(); kick(Math.min(1500, 400 + n * 200), n + 1);
+        }, wait); };
+        c.addListener("ready", () => { if (state.player !== p) return; p.kickEnd = Date.now() + 8000; kick(0); });
+        c.addListener("error", e => { const m = String((e.data && e.data.message) || ""); if (state.player === p && !p.begun && /no list|not loaded|cannot perform/i.test(m)) kick(300); });
+        const heard = u => { if (state.player !== p || !/^spotify:track:/.test(u || "") || u === p.track) return; p.track = u; checkSaved(p); announce(); }; // the song playing, for the heart
+        c.addListener("playback_started", e => { const d = e.data || {}; if (state.player !== p) return; p.begun = true; clearTimeout(p.kick); heard(d.playingURI); });
         c.addListener("playback_update", e => {
           const d = e.data || {}; if (state.player !== p) return;
-          const on = !d.isPaused, msg = on && d.position > 0 ? (d.duration && d.duration <= 30500 ? "30-second previews: log in to Spotify in this browser for whole tracks" : "") : p.msg;
-          if (on !== p.playing || msg !== p.msg) { p.playing = on; p.msg = msg; announce(); if (PHONE) { const n = playerBox() && playerBox().querySelector(".rymPlayHead small"); if (n) n.textContent = msg || "Playing"; } }
+          if (!d.isPaused || d.isBuffering) { p.begun = true; clearTimeout(p.kick); } // starting: asking again could start it over
+          heard(d.playingURI);
+          if (!p.begun) return; // until it starts, "paused" only means the album is still loading
+          const on = !d.isPaused, prev = on && d.position > 0 ? !!(d.duration && d.duration <= 30500) : !!p.preview;
+          const msg = on && d.position > 0 ? (prev ? "30-second previews: log in to Spotify in this browser for whole tracks" : "") : p.msg;
+          if (on !== p.playing || msg !== p.msg || prev !== p.preview) { p.playing = on; p.msg = msg; p.preview = prev; announce(); if (PHONE) { const n = playerBox() && playerBox().querySelector(".rymPlayHead small"); if (n) n.textContent = msg || "Playing"; } }
         });
       });
     }, () => note(p, "Couldn't load Spotify's player."));
@@ -1545,7 +1601,7 @@
     list: () => state.list || [],
     stop: () => { state.onNow = false; stopPlayer(); }, // something else plays now
     onAir: () => !PHONE && !!state.player, // an album is in the website's bar, playing or paused
-    toggle, next: () => step(1), prev: () => step(-1), shuffle, shuffleAll, now: () => state.now,
+    save: saveNow, toggle, next: () => step(1), prev: () => step(-1), shuffle, shuffleAll, now: () => state.now,
     genre: () => state.genre,
     available: () => !!window.RYM_PACK,
     isOpen: () => !!state.open,

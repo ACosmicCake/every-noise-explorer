@@ -92,6 +92,46 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
+    // RYM mode: Spotify's album player drops play() until the album has loaded, and its + can't save when it isn't logged
+    // in here, so the bar asks again until the album starts, and its heart saves through the linked account or keeps
+    // the album in the favorites
+    const TRACK = "spotify:track:1111111111111111111111";
+    const albumPlayer = dur => `window.onSpotifyIframeApiReady && window.onSpotifyIframeApiReady({ createController(el, o, cb) { const f = document.createElement("iframe"); el.replaceWith(f); const L = {}; let n = 0;
+      const c = { addListener: (k, fn) => (L[k] = fn), loadUri() {}, resume() {}, pause() {}, togglePlay() {}, seek() {}, destroy() {},
+        play() { if (++n < 3) return L.error && L.error({ data: { message: "no list was loaded" } });
+          L.playback_started({ data: { playingURI: "${TRACK}" } }); L.playback_update({ data: { isPaused: false, position: 1000, duration: ${dur}, playingURI: "${TRACK}" } }); } };
+      cb(c); setTimeout(() => { L.playback_update({ data: { isPaused: true, position: 0, duration: 0 } }); L.ready(); }, 50); } });`;
+    const rymAlbum = async (linked) => {
+      const storage = { "en-sp-embed": "1" };
+      if (linked) storage["en-sp-token"] = JSON.stringify({ access: "x", refresh: "y", expires: Date.now() + 3600e3, id: "0".repeat(32), scope: "user-library-modify user-library-read" });
+      const { p, ctx, errors } = await page(browser, { storage, spotify: albumPlayer(linked ? 200000 : 30000) });
+      const puts = [];
+      await ctx.route(/^https:\/\/api\.spotify\.com\//, r => { const u = decodeURIComponent(r.request().url()); if (r.request().method() === "PUT") { puts.push(u); return r.fulfill({ status: 200, body: "" }); } return r.fulfill({ status: 200, contentType: "application/json", body: /contains/.test(u) ? "[false]" : "{}" }); });
+      await p.goto(BASE + "#mode=rym", { waitUntil: "load" });
+      await p.waitForFunction(() => window.RYMMode && RYMMode.loaded(), null, { timeout: 30000 });
+      await p.evaluate(() => RYMMode.select(RYMMode.list().find(g => g.albums.some(a => a.spotify && a.spotify.id && a.spotify_playable !== false)).slug));
+      await p.click(".rymAlbum .btn.primary");
+      await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause" && !/Starting|Press play/.test(document.querySelector("#dTrack").textContent), null, { timeout: 10000 });
+      expect(await p.isVisible("#dSave"), "no heart in the RYM bar");
+      await p.click("#dSave");
+      await p.waitForFunction(() => document.querySelector("#dSave").getAttribute("aria-pressed") === "true", null, { timeout: 5000 });
+      expect(!errors.length, errors.join("; "));
+      return { p, ctx, puts };
+    };
+    await check("RYM: a Spotify album starts after Spotify drops the first play(), and the heart saves the song playing", async () => {
+      const { ctx, puts } = await rymAlbum(true);
+      expect(puts.some(u => u.includes("/me/library?uris=" + TRACK)), "the song playing wasn't saved: " + puts.join(", "));
+      await ctx.close();
+    });
+    await check("RYM: without a linked account the heart keeps the album and says why Spotify's + can't save", async () => {
+      const { p, ctx } = await rymAlbum(false);
+      expect(/previews.*\+ can't save/.test(await p.textContent("#toast")), "the toast doesn't explain the previews");
+      expect(await p.evaluate(() => JSON.parse(localStorage.getItem("en-rym-favs")).some(f => f.album != null)), "the album isn't in the favorites");
+      await p.keyboard.press("s"); await p.waitForTimeout(200);
+      expect(await p.evaluate(() => JSON.parse(localStorage.getItem("en-rym-favs")).some(f => f.album != null)), "S took the album out again");
+      await ctx.close();
+    });
+
     await check("the browser's media controls know the song", async () => {
       const { p, ctx } = await page(browser);
       await p.click("#random");
