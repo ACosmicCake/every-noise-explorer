@@ -57,7 +57,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
 
     await check("Shuffle plays a genre from the results, as a preview, and says how to get whole songs", async () => {
       const { p, ctx, errors } = await page(browser);
-      await p.click("#random");
+      await playSpotifySong(p); // one known genre: a random one may have a video found ahead, which plays from YouTube instead
       await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 8000 });
       const why = await p.textContent("#dWhy");
       expect(/turn on Spotify or YouTube/.test(why), "no hint about whole songs: " + why);
@@ -89,6 +89,41 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await playSpotifySong(p);
       await p.waitForFunction(() => /Spotify couldn't play this one here.*preview/.test(document.querySelector("#dWhy").textContent), null, { timeout: 20000 });
       await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 5000 });
+      await ctx.close();
+    });
+
+    await check("a song that can't load shows Play, not Pause, and Play tries it again", async () => {
+      const { p, ctx, errors } = await page(browser);
+      let asked = 0;
+      await ctx.route(/^https:\/\/p\.scdn\.co\//, r => { asked++; return r.fulfill({ status: 404, body: "" }); }); // later routes win: the preview is gone
+      await playSpotifySong(p);
+      await p.waitForFunction(() => /can't be played/.test(document.querySelector("#dTrack").textContent), null, { timeout: 8000 });
+      expect(await p.getAttribute("#dPlay", "aria-label") === "Play", "the bar shows Pause for a song that failed");
+      const before = asked; await p.click("#dPlay"); await p.waitForTimeout(800);
+      expect(asked > before, "Play didn't try the song again");
+      expect(!errors.length, errors.join("; "));
+      await ctx.close();
+    });
+
+    await check("sync keeps a genre starred while GitHub was answering", async () => {
+      const remote = { v: 1, at: 1, genres: ["rock"], songs: [], sounds: [], rym: [], rymAdded: [] };
+      const { p, ctx, errors } = await page(browser, { storage: { "en-sync-token": JSON.stringify("ghp_" + "a".repeat(36)), "en-sync-gist": JSON.stringify("abc123"), "en-fav-genres": JSON.stringify(["jazz"]) } });
+      await ctx.route(/^https:\/\/api\.github\.com\/gists\/abc123/, async r => {
+        if (r.request().method() === "PATCH") { // a slow answer: the star goes on meanwhile
+          Object.assign(remote, JSON.parse(JSON.parse(r.request().postData()).files["every-noise-favorites.json"].content));
+          await new Promise(ok => setTimeout(ok, 1500)); return r.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+        }
+        return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ files: { "every-noise-favorites.json": { content: JSON.stringify(remote) } } }) });
+      });
+      await p.goto(BASE + "#q=madchester", { waitUntil: "load" }); await p.waitForFunction(() => window.GistSync);
+      await p.evaluate(() => { GistSync.sync(); }); await p.waitForTimeout(400); // writing rock and jazz to the gist, slowly
+      await p.click("#random"); await p.waitForSelector("#gFav"); await p.click("#gFav"); // a star pressed meanwhile
+      await p.waitForFunction(() => !GistSync.status().busy, null, { timeout: 10000 }); await p.waitForTimeout(2500); // and the sync after it
+      await p.waitForFunction(() => !GistSync.status().busy, null, { timeout: 10000 });
+      const here = await p.evaluate(() => JSON.parse(localStorage.getItem("en-fav-genres") || "[]"));
+      expect(["madchester", "rock", "jazz"].every(k => here.includes(k)), "favorites here after sync: " + JSON.stringify(here));
+      expect(["madchester", "rock", "jazz"].every(k => remote.genres.includes(k)), "favorites in the gist: " + JSON.stringify(remote.genres));
+      expect(!errors.length, errors.join("; "));
       await ctx.close();
     });
 

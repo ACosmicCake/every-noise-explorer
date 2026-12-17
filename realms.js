@@ -253,7 +253,7 @@ async function playItem(it, from, goingBack) {
   else showNode(sel === group && group ? group : it.node, true);
 }
 let misses = 0;
-function fail(it, why) { failed = true; sync(); toast(`${it.title} can't be played here${why ? " (" + why + ")" : ""}${keep ? ". On to the next." : "."}`, true); if (keep && ++misses < 6) setTimeout(() => { if (cur === it) next(true); }, 800); }
+function fail(it, why) { failed = true; audio.pause(); sync(); toast(`${it.title} can't be played here${why ? " (" + why + ")" : ""}${keep ? ". On to the next." : "."}`, true); if (keep && ++misses < 6) setTimeout(() => { if (cur === it) next(true); }, 800); }
 // YouTube through its IFrame API, so the bar knows when the video ends; the video is shown while it plays
 function ytApi() {
   if (window.YT && YT.Player) return Promise.resolve();
