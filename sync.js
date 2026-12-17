@@ -94,9 +94,10 @@ async function sync() {
     if (!id) { id = await findGist(get(K.tok)); put(K.gist, id); }
     let remote;
     try { remote = await readGist(id); } catch (e) { if (!e.gone) throw e; put(K.gist, null); put(K.base, null); id = await findGist(get(K.tok)); put(K.gist, id); remote = await readGist(id); }
-    const local = { ...page.read(), ytIds: readYt() }, merged = merge(local, remote, get(K.base)), favs = Object.keys(LISTS).filter(n => n !== "ytIds");
+    const before = JSON.stringify(page.read()), local = { ...JSON.parse(before), ytIds: readYt() }, merged = merge(local, remote, get(K.base)), favs = Object.keys(LISTS).filter(n => n !== "ytIds");
     if (!favs.every(n => same(merged[n], remote[n])) || !ytSame(merged.ytIds, remote.ytIds))
       await gh("PATCH", "/gists/" + id, { files: { [FILE]: { content: JSON.stringify({ ...remote, v: 1, at: Date.now(), ...merged }, null, 1) } } });
+    if (JSON.stringify(page.read()) !== before) { again = true; return; } // a favorite changed here while GitHub answered: writing now would lose it, so merge again
     if (!favs.every(n => same(merged[n], local[n]))) page.write(merged);
     if (!ytSame(merged.ytIds, local.ytIds)) writeYt(merged.ytIds);
     put(K.base, keysOf(merged)); put(K.last, Date.now());

@@ -1286,20 +1286,21 @@
   }
   async function findSpotify(g, a) {
     const p = spot(), title = (a.artist ? a.artist + " — " : "") + (a.album || "");
-    stopPlayer(true); state.last = { g, a, type: null };
+    stopPlayer(true); const me = state.last = { g, a, type: null };
     if (!p) return tellFind(title, "Spotify search isn't in this build.");
     if (!spotLinked(p)) return tellFind(title, PHONE ? "Link Spotify in Settings, then try again." : "Link Spotify in the menu at the top right, then try again.");
     tellFind(title, "Looking on Spotify for this exact album…");
+    const still = () => state.last === me && !state.player; // nothing else was started while Spotify answered
     try {
       const hit = await p.searchAlbum(a.artist, a.album, a.year);
-      if (!hit || hit.playable === false) return tellFind(title, hit ? "Spotify has it, but not playable here." : "Spotify has no album with this exact artist and title.", a.rym ? el("p", { class: "rymPlayLinks" }, ext(a.rym, a.rym_search ? "Search RYM" : "Open on RYM")) : null);
+      if (!hit || hit.playable === false) return still() && tellFind(title, hit ? "Spotify has it, but not playable here." : "Spotify has no album with this exact artist and title.", a.rym ? el("p", { class: "rymPlayLinks" }, ext(a.rym, a.rym_search ? "Search RYM" : "Open on RYM")) : null);
       Object.assign(a, { spotify: { id: hit.id, type: "album" }, spotify_playable: hit.playable, spotify_name: hit.name, spotify_artist: hit.artist, spotify_year: hit.year });
       remember(a, hit); // kept on this device, so the album has its Play button next time
       if (!a.art && hit.art) a.art = hit.art;
       g._play = g.albums.filter(canPlay).length;
-      renderAlbums(g);
-      play(g, a, "spotify");
-    } catch (e) { tellFind(title, e.message || "Spotify search failed."); }
+      if (state.genre === g.slug) renderAlbums(g);
+      if (still()) play(g, a, "spotify");
+    } catch (e) { if (still()) tellFind(title, e.message || "Spotify search failed."); }
   }
 
   // ---------- a genre's albums: the website's right-hand panel (the same face, play button and tabs as any genre's
