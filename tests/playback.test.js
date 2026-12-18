@@ -169,6 +169,23 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
+    await check("RYM: a Spotify album whose time stops moving stops saying it plays, and play makes a new card", async () => {
+      const { p, ctx } = await rymAlbum(true); // the fake card says it plays once, then its time never moves
+      await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Play" && /Spotify stopped/.test(document.querySelector("#dTrack").textContent), null, { timeout: 16000 });
+      const old = await p.evaluate(() => (window.__oldL = __L, true));
+      expect(old, "no player");
+      await p.keyboard.press("Space");
+      await p.waitForFunction(() => window.__L !== window.__oldL && document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 10000 });
+      await ctx.close();
+    });
+    await check("RYM: a Spotify album whose time moves keeps playing", async () => {
+      const { p, ctx } = await rymAlbum(true);
+      await p.evaluate(() => { let pos = 1000; setInterval(() => __L.playback_update({ data: { isPaused: false, position: pos += 1000, duration: 200000, playingURI: "spotify:album:x" } }), 1000); });
+      await p.waitForTimeout(14000);
+      expect(await p.getAttribute("#dPlay", "aria-label") === "Pause", "a playing album was taken for stuck");
+      await ctx.close();
+    });
+
     await check("RYM: when a Spotify album ends, the genre's next album follows, and Keep playing shows in the bar", async () => {
       const { p, ctx } = await rymAlbum(true);
       expect(await p.isVisible("#keep"), "no Keep playing button in the RYM bar");
