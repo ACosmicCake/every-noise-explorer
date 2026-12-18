@@ -163,6 +163,7 @@ input[type=range] { accent-color: var(--accent); }
 .facet input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .facet b { font-weight: 400; font-size: 13px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .facet label:has(:checked) { background: var(--accent); border-color: transparent; color: var(--on); }
+.facet label:has(:checked) b { color: inherit; opacity: .8; } /* the count stays readable on the picked chip */
 .facet label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px; }
 .tri { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 4px 13px; border: 1px solid var(--line); border-radius: 17px; background: none; line-height: 1.2; text-align: left; transition: background .15s; }
 .tri:hover { background: var(--wash); }
@@ -347,6 +348,7 @@ a.ext { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
 .vol input { width: 84px; }
 /* Spotify's own player in the bar. Its terms: shown whole, unaltered, not covered. color-scheme keeps its corners clear. */
 #spCard { display: none; height: 80px; min-width: 280px; }
+#rymCard { display: none; } /* until RYM's own styles load: an empty one took the bar's last column and pushed Keep playing, the heart and the volume off the screen */
 #spCard:not(.ready) { border-radius: 12px; background: var(--wash); } #spCard:not(.ready) iframe { visibility: hidden; }
 #spCard iframe { display: block; width: 100%; height: 80px; border: 0; color-scheme: light; }
 body[data-card] { --dock: 98px; }
@@ -487,6 +489,7 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
   #chips { flex-wrap: nowrap; overflow: auto hidden; max-height: none; pointer-events: auto; }
   #rail { top: calc(142px + var(--gap)); }
   body[data-detail] #rail { right: var(--gap); }
+  body[data-detail] #rail :is(#zFit, #boxBtn, #axBtn), body[data-detail] #axes { display: none; } /* only + and − beside the genre's sheet, so they don't sit on it */
   #legend { left: var(--gap) !important; bottom: calc(var(--dock) + var(--gap) + 8px); gap: 2px 12px; }
   #filters, #detail { left: var(--gap); right: var(--gap); top: auto; width: auto; bottom: calc(var(--dock) + var(--gap) * 2); }
   #filters { height: 64dvh; z-index: 9; }

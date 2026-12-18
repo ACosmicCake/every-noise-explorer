@@ -24,8 +24,8 @@ main { position: absolute; inset: 0 0 calc(var(--nav) + var(--mini)) 0; }
 
 /* ---------- now playing */
 #face { flex: 1 0 auto; min-height: 118px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; padding: 10px 12px 12px; border-radius: 18px; background: var(--accent); color: var(--on); overflow: hidden; transition: background .35s; position: relative; }
-.faceTop { margin: -2px -4px auto 0; padding-bottom: 6px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; font-weight: 600; opacity: .85; }
-.faceTop span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.faceTop { margin: -2px -4px auto 0; padding-bottom: 6px; display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; font-size: 11.5px; font-weight: 600; opacity: .85; }
+.faceTop span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; } /* two lines, so why a song can't play is readable */
 .chip { flex: none; padding: 4px 9px; border-radius: 12px; background: color-mix(in srgb, var(--on) 14%, transparent); font-size: 11.5px; font-weight: 700; }
 .gName { font-size: 21px; font-weight: 800; line-height: 1.05; letter-spacing: -.01em; margin-bottom: 4px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 #sTitle { font-size: 14px; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

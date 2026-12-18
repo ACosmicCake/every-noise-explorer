@@ -211,6 +211,45 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
+    await check("the bar's heart, Keep playing and volume are on screen before RYM mode is opened", async () => {
+      const { p, ctx } = await page(browser);
+      await p.setViewportSize({ width: 1440, height: 900 });
+      await p.waitForTimeout(300);
+      const [keep, dock] = await p.evaluate(() => [document.querySelector("#keep").getBoundingClientRect().bottom, document.querySelector("#dock").getBoundingClientRect().bottom]);
+      expect(keep <= dock, `Keep playing is below the bar (${keep} > ${dock})`);
+      await ctx.close();
+    });
+
+    await check("search suggests the genre, and Enter opens it", async () => {
+      const { p, ctx } = await page(browser);
+      await p.click("#q"); await p.keyboard.type("shoegaze");
+      await p.waitForFunction(() => !document.querySelector("#hits").hidden && /Genres/.test(document.querySelector("#hits").textContent), null, { timeout: 5000 });
+      expect((await p.textContent("#hits strong")) === "shoegaze", "the first suggestion isn't the genre");
+      await p.keyboard.press("Enter");
+      await p.waitForFunction(() => !document.querySelector("#detail").hidden && /shoegaze/.test(document.querySelector("#detail h2").textContent), null, { timeout: 5000 });
+      await ctx.close();
+    });
+
+    await check("a genre's panel and the bar name the same song", async () => {
+      const { p, ctx } = await page(browser);
+      await p.goto(BASE + "#genre=shoegaze", { waitUntil: "load" });
+      await p.waitForFunction(() => document.querySelector("#sTrack"), null, { timeout: 5000 });
+      await p.waitForTimeout(1500); // its song list arrives and may put a key artist first
+      const [panel, bar] = await p.evaluate(() => [document.querySelector("#sTrack").textContent, document.querySelector("#dTrack").textContent]);
+      expect(bar.startsWith(panel), `panel: ${panel}, bar: ${bar}`);
+      await ctx.close();
+    });
+
+    await check("RYM's Filters badge doesn't count Every Noise's search", async () => {
+      const { p, ctx } = await page(browser);
+      await p.goto(BASE + "#q=shoegaze", { waitUntil: "load" }); await p.waitForTimeout(500);
+      expect(!(await p.$eval("#fCount", e => e.hidden)), "no badge for the search in Every Noise");
+      await p.goto(BASE + "#mode=rym", { waitUntil: "load" });
+      await p.waitForFunction(() => document.body.dataset.mode === "rym", null, { timeout: 8000 });
+      expect(await p.$eval("#fCount", e => e.hidden), "the badge still counts Every Noise's search");
+      await ctx.close();
+    });
+
     await check("the service worker and manifest are served", async () => {
       const ctx = await browser.newContext(), p = await ctx.newPage();
       await p.goto(BASE, { waitUntil: "load" });
