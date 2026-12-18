@@ -281,6 +281,16 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
+    await check("the bar says what plays next, and Keep playing off says nothing follows", async () => {
+      const { p, ctx } = await page(browser);
+      await p.setViewportSize({ width: 1440, height: 900 });
+      await playSpotifySong(p);
+      await p.waitForFunction(() => !document.querySelector("#upNext").hidden && document.querySelector("#upTxt").textContent.length > 3, null, { timeout: 8000 });
+      await p.click("#keep");
+      await p.waitForFunction(() => /Keep playing is off/.test(document.querySelector("#upTxt").textContent), null, { timeout: 3000 });
+      await ctx.close();
+    });
+
     await check("the service worker and manifest are served", async () => {
       const ctx = await browser.newContext(), p = await ctx.newPage();
       await p.goto(BASE, { waitUntil: "load" });

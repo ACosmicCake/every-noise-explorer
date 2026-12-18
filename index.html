@@ -9,7 +9,7 @@
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#16161B"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://p.scdn.co" crossorigin><link rel="preconnect" href="https://open.spotify.com"><link rel="dns-prefetch" href="https://api.spotify.com"><link rel="dns-prefetch" href="https://www.youtube.com"><link rel="dns-prefetch" href="https://www.googleapis.com"><!-- songs start sooner: the connections are ready before the first click -->
-<link rel="stylesheet" href="style.css?v=20261218c">
+<link rel="stylesheet" href="style.css?v=20261218d">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -218,6 +218,7 @@
   <div id="spCard"></div>
   <div id="rymCard"></div>
   <div class="side">
+    <button id="upNext" class="upNext" hidden title="Play it now (J)"><small>Up next</small><span id="upTxt"></span></button>
     <button id="keep" class="btn icon bare" aria-pressed="true" aria-label="Keep playing" title="More songs will follow (R)"><svg class="ic"><use href="#i-loop"/></svg></button>
     <button id="ytFold" class="btn icon bare" aria-label="Fold the video away" title="Fold the video away" hidden><svg class="ic"><use href="#i-chev"/></svg></button>
     <button id="dSave" class="btn icon bare" aria-label="Save to Spotify" title="Save to Spotify (S)" aria-pressed="false"><svg class="ic"><use href="#i-heart"/></svg></button>
@@ -280,7 +281,7 @@
 <script src="audio-grabber.js?v=20261205a"></script>
 <script src="sync.js?v=20261217a"></script>
 <script src="genre-links.js?v=20261211a"></script>
-<script src="app.js?v=20261218c"></script>
+<script src="app.js?v=20261218d"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {})); // sw.js: opens fast, works offline, installable</script>
 </body>
 </html>

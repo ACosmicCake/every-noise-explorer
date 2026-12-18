@@ -1038,6 +1038,23 @@ function autoStep() {
   if (S.sel === next || !S.sel) centre(next);
   return true;
 }
+// what plays when this song ends, shown in the bar: the next song in the genre, the artist's next, or the next genre a lens moves on to
+function upNext() {
+  const g = playing; if (!g || rymBar()) return "";
+  if (!keep) return "Nothing: Keep playing is off";
+  if (fwd.length) return "The song you stepped back from";
+  if (auto && !isExplore() && ranIn === g && ran >= autoN) { const n = stepOf(g); return n ? `${isUnder() ? "Deeper" : isWeird() ? "Weirder" : "Travel on"}: ${n.genre}` : "Another genre from the results"; }
+  if (stay) return `Another song by ${artistOf(g)}`;
+  const list = g.songs || [], can = s => s.want || s.yt || SP.on() && !s.url || s.preview || s.url || s.spare;
+  for (let k = 1; k < list.length; k++) { const s = list[(g.at + k) % list.length]; if (can(s) && !(g.played && g.played.has(s.track_id))) return s.track ? `${s.track}, ${s.artist}` : `A song by ${s.artist}`; }
+  return `More from ${g.genre}`;
+}
+function showUpNext() {
+  let t = ""; try { t = upNext(); } catch {} // also early on, before the queue exists
+  const b = $("upNext"); b.hidden = !t; if (!t) return;
+  $("upTxt").textContent = t; b.disabled = !keep; b.setAttribute("aria-label", "Up next: " + t + (keep ? ". Press to play it now" : ""));
+}
+$("upNext").onclick = () => { if (keep) nextSong(); };
 function renderAuto() {
   const what = isUnder() ? "Go deeper" : isWeird() ? "Go weirder" : "Travel on";
   document.querySelectorAll(".autoHost").forEach(h => {
@@ -1088,7 +1105,7 @@ $("ytToPreview").onclick = () => { const g = playing; if (g) { clip(g); syncPlay
 $("spBtn").addEventListener("click", () => YTP.render()); // fresh counts each time the dialog opens
 function setKeep(v) {
   keep = v; try { localStorage.setItem("en-keep", v ? "1" : "0"); } catch {}
-  $("keep").setAttribute("aria-pressed", v); keepTitle();
+  $("keep").setAttribute("aria-pressed", v); keepTitle(); showUpNext();
 }
 function keepTitle() { // RYM's bar: whole albums follow, not songs
   const r = !!(window.RYMMode && (isRym() || (RYMMode.onAir && RYMMode.onAir())));
@@ -1174,7 +1191,7 @@ function syncPlay() {
   const e = $("playErr"); if (e) e.hidden = !(failed && failed === S.sel);
   document.querySelectorAll(".row .play").forEach(x => x.firstChild.firstChild.setAttribute("href", isOn(x._g) ? "#i-pause" : "#i-play"));
   SpotifyLink.focus(S.sel || playing); syncSave(); markSongs(); markFree(); setAccent(); drawWave(); if (S.view === "map") paintFx();
-  showWhy(); mediaSync();
+  showWhy(); mediaSync(); showUpNext();
 }
 // ---------- the browser's own media controls: media keys, Chrome's media button, a phone's lock screen
 const MS = "mediaSession" in navigator ? navigator.mediaSession : null;
@@ -2086,7 +2103,8 @@ function rymSongBtns() { // an album with song marks: a song back and on, beside
 setInterval(() => { if (rymBar()) rymSongBtns(); else if (!$("sPrev").hidden) $("sPrev").hidden = $("sNext").hidden = true; }, 1000);
 $("sPrev").onclick = () => window.RYMMode && RYMMode.skipSong(-1);
 $("sNext").onclick = () => window.RYMMode && RYMMode.skipSong(1);
-function rymDock() { // RYM mode: the bar shows the album playing, and its buttons step through the genre's albums
+function rymDock() { $("upNext").hidden = true; rymDock_(); }
+function rymDock_() { // RYM mode: the bar shows the album playing, and its buttons step through the genre's albums
   const n = window.RYMMode && RYMMode.now();
   setIc("dPlayIc", n && n.playing ? "pause" : "play"); $("dPlay").setAttribute("aria-label", n && n.playing ? "Pause" : "Play");
   $("dGenre").textContent = n ? n.album : "Pick a genre, any genre";
