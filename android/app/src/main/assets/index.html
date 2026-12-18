@@ -60,15 +60,13 @@
       <button id="next" class="sm" aria-label="Next song"><svg class="ic"><use href="#i-next"/></svg></button>
       <button id="likeGenre" class="sm" aria-label="Star this genre" aria-pressed="false"><svg class="ic"><use href="#i-star"/></svg></button>
     </div>
-    <div class="pf" role="group" aria-label="Play from">
-      <div id="pfSrc" class="seg pfSrc"></div>
-      <div id="pfFlt" class="pfFlt"></div>
-    </div>
+    <button id="upNext" class="upNext" hidden aria-label="Up next. Play it now"><small>Up next</small><span id="upTxt"></span></button>
     <div class="acts">
       <button id="shuffle" class="big"><svg class="ic"><use href="#i-shuffle"/></svg><span><b>Shuffle</b><small id="pfLbl">Spotify</small></span></button>
       <button id="byNext" class="round" aria-label="Another song by this artist"><svg class="ic"><use href="#i-person"/></svg></button>
       <button id="nowMore" class="round" aria-label="This song elsewhere"><svg class="ic"><use href="#i-more"/></svg></button>
     </div>
+    <button id="pfBtn" class="pfBtn"><span><small>Shuffle picks from</small><b id="pfName">Every Noise</b></span><em>Change</em></button>
     <div class="ways">
       <button id="keepBtn" aria-pressed="false"><svg class="ic"><use href="#i-loop"/></svg><span>Keep playing</span></button>
       <button id="stayBtn" aria-pressed="false"><svg class="ic"><use href="#i-person"/></svg><span>Same artist</span></button>
@@ -105,7 +103,7 @@
   <!-- Library: favorites and history -->
   <section id="v-library" class="view" aria-label="Library" hidden>
     <div class="seg" role="group" aria-label="Show">
-      <button id="lib-favs" aria-pressed="true">Favorites</button><button id="lib-history" aria-pressed="false">History</button>
+      <button id="lib-favs" aria-pressed="true">Saved</button><button id="lib-history" aria-pressed="false">History</button>
     </div>
     <div id="libBody" class="scroll"></div>
   </section>
@@ -117,19 +115,18 @@
       <div class="card">
         <label class="sw"><span><b>Keep playing</b><small>More songs follow when one ends</small></span><input id="keep" type="checkbox" role="switch"></label>
         <label class="sw"><span><b>Stay with the artist</b><small>Next plays their other songs</small></span><input id="stay" type="checkbox" role="switch"></label>
-        <label class="sw"><span><b>Move on by itself</b><small id="autoSub">To another genre, when Play from is Weird, World or Underground</small></span><input id="auto" type="checkbox" role="switch"></label>
+        <label class="sw"><span><b>Move on by itself</b><small id="autoSub">To another genre, when Shuffle picks from Weird, World or Underground</small></span><input id="auto" type="checkbox" role="switch"></label>
         <div class="row2"><span>After</span><div class="seg mini" id="autoN"></div><span>songs</span></div>
       </div>
-      <h2>Size</h2>
-      <div class="card"><div class="row2"><span>Text and buttons</span></div><div class="seg" id="sizeSeg"></div><p class="quiet sizeNote">Bigger shows less at once.</p></div>
       <h2>Whole songs</h2>
       <p class="quiet">Songs play as 30-second previews. Link Spotify (Premium) or YouTube to hear them whole.</p>
       <div class="card" id="spBody"></div>
       <div class="card" id="ytBody"></div>
-      <h2>Your favorites</h2>
+      <h2>Your Library on the website</h2>
       <div class="card" id="syncBody"></div>
       <div class="card"><button id="importBtn" class="rowBtn"><span><b>Bring them over from the website once</b><small>Paste the text from Copy for the phone app</small></span></button></div>
-      <h2>About</h2>
+      <h2>Look and help</h2>
+      <div class="card"><div class="row2"><span>Text and buttons</span></div><div class="seg" id="sizeSeg"></div><p class="quiet sizeNote">Bigger shows less at once.</p></div>
       <div class="card about">
         <p>6,291 genres and their songs from <a href="https://everynoise.com">Every Noise at Once</a> by Glenn McDonald. Genre facts from Wikipedia (CC BY-SA) and Wikidata. More songs from Apple's search and free releases from the Internet Archive.</p>
         <p>Nothing about you leaves this phone, except the searches the app makes for songs, what you send to Spotify or YouTube if you link them, and your favorites, to your own private gist on GitHub, if you turn on sync.</p>
