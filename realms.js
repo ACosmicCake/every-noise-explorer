@@ -369,7 +369,7 @@ function showFavs() {
   const close = el("button", { className: "btn icon bare close", ariaLabel: "Close" }, ic("x")); close.onclick = () => select(null);
   const rows = favs.length ? favs.map(f => { const b = el("button", { className: "ritem fav" }, el("span", { className: "badge", textContent: (REALMS[f.r] || {}).name || f.r }), el("span", { className: "t" }, el("strong", { textContent: f.title }), el("small", { textContent: f.play ? f.by || "" : "A whole node" }))); b.onclick = () => openFav(f); return b; })
     : [el("p", { className: "quiet", textContent: "Nothing kept yet. The star next to a node or a recording keeps it here, in this browser only." })];
-  p.replaceChildren(el("div", { className: "face" }, el("p", { textContent: "Every realm" }), el("h2", { textContent: "Your favorites" }), close), el("div", { className: "in" }, ...rows));
+  p.replaceChildren(el("div", { className: "face" }, el("p", { textContent: "Every realm" }), el("h2", { textContent: "Your Library" }), close), el("div", { className: "in" }, ...rows));
 }
 
 // ---------- the map: nodes where the realm's build put them, sized by how much they hold
@@ -377,23 +377,47 @@ let realm = "", sel = null, panelFor = "", hover = null, cam = { x: 500, y: 500,
 function css() { const s = getComputedStyle(document.body); return { ink: s.getPropertyValue("--ink").trim(), ink2: s.getPropertyValue("--ink2").trim(), line: s.getPropertyValue("--line").trim(), base: s.getPropertyValue("--panel0").trim() }; }
 const rad = n => Math.max(5, Math.min(48, 4 + Math.sqrt(n.total || 0) * 3)) * Math.min(2, Math.max(.6, Math.sqrt(cam.k)));
 const toScreen = n => [(n.x - cam.x) * cam.k + W / 2, (n.y - cam.y) * cam.k + H / 2];
-function resize() { const r = devicePixelRatio || 1; W = innerWidth; H = innerHeight; cv.width = W * r; cv.height = H * r; cv.style.width = W + "px"; cv.style.height = H + "px"; cx.setTransform(r, 0, 0, r, 0, 0); draw(); }
+function resize() { const r = devicePixelRatio || 1; W = innerWidth; H = innerHeight; cv.width = W * r; cv.height = H * r; cv.style.width = W + "px"; cv.style.height = H + "px"; cx.setTransform(r, 0, 0, r, 0, 0); drawNow(); }
 function fit() {
   const d = R[realm]; if (!d || !d.nodes.length) return;
-  const on = d.geo ? d.nodes.filter(n => n.items && !off(n)) : d.nodes, top0 = d.pack && d.nodes[0], xs = top0 ? [top0.x - top0.r, top0.x + top0.r] : on.map(n => n.x), ys = top0 ? [top0.y - top0.r, top0.y + top0.r] : on.map(n => n.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const top = 110, bottom = (document.getElementById("rDock").offsetHeight || 90) + 70, room = Math.max(120, H - top - bottom); // clear of the bar at the top and the player
-  cam.k = Math.min(4, Math.min((W - (d.pack || d.geo ? 40 : 180)) / Math.max(1, x1 - x0), room / Math.max(1, y1 - y0)));
-  cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2 + (bottom - top) / 2 / cam.k;
+  // a pack is fitted to its top groups (the root circle has room to spare round them); a map to its places
+  const tops = d.pack ? d.nodes.filter(n => n.depth === 1) : [], on = d.geo ? d.nodes.filter(n => n.items && !off(n)) : d.nodes;
+  const xs = tops.length ? tops.flatMap(n => [n.x - n.r, n.x + n.r]) : on.map(n => n.x), ys = tops.length ? tops.flatMap(n => [n.y - n.r, n.y + n.r]) : on.map(n => n.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), a = room();
+  const side = d.pack || d.geo ? 20 : 90; // room for the names of the nodes at the edges
+  cam.k = Math.min(d.pack ? 400 : 4, Math.min((a.r - a.l - side * 2) / Math.max(1, x1 - x0), (a.b - a.t) / Math.max(1, y1 - y0)));
+  cam.x = (x0 + x1) / 2 - ((a.l + a.r) / 2 - W / 2) / cam.k; cam.y = (y0 + y1) / 2 - ((a.t + a.b) / 2 - H / 2) / cam.k;
   draw();
+}
+// the part of the window that nothing covers: the rail (left, or the bar along the bottom on a phone), the top bar and the player
+function room() {
+  const nav = document.getElementById("nav"), n = nav ? nav.getBoundingClientRect() : { right: 0, top: H, width: 0 }, side = n.width && n.width < 200 && n.top < 10;
+  const top = document.getElementById("topbar"), t = top ? top.getBoundingClientRect().bottom : 60, dock = document.getElementById("rDock"), b = dock && dock.offsetHeight ? dock.getBoundingClientRect().top : H - (side ? 0 : n.height || 0) - 90;
+  return { l: side ? n.right + 8 : 8, r: W - 8, t: t + 30, b: b - 30 };
 }
 function centre(n) {
   const d = R[n.realm];
   if (off(n)) return;
+  const k0 = cam.k;
   if (d && d.geo && n.items) cam.k = Math.max(cam.k, Math.min(W, H) / 160); // a language is shown with its neighbours round it
   if (d && d.pack) { const g = n.items && n.up ? n.up : n, room = Math.min(W, H - 200) * .42; cam.k = Math.min(400, Math.max(cam.k, room / Math.max(g.r, d.pack.leaf * 4))); } // a species is shown with its family round it
-  cam.x = n.x; cam.y = n.y; draw();
+  const k = cam.k; cam.k = k0; glide({ x: n.x, y: n.y, k });
 }
-function draw() {
+// the camera eases to where it is going, instead of jumping (and lands at once for those who ask for less motion)
+let glideRaf = 0;
+function glide(to, ms = 480) {
+  cancelAnimationFrame(glideRaf);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !cv) { Object.assign(cam, to); return draw(); }
+  const from = { ...cam }, t0 = performance.now(), ease = t => 1 - (1 - t) ** 3, lk0 = Math.log(from.k), lk1 = Math.log(to.k);
+  (function step(now) {
+    const t = Math.min(1, (now - t0) / ms), e = ease(t), k = Math.exp(lk0 + (lk1 - lk0) * e);
+    cam.k = k; cam.x = from.x + (to.x - from.x) * e; cam.y = from.y + (to.y - from.y) * e; drawNow();
+    if (t < 1) glideRaf = requestAnimationFrame(step); else glideRaf = 0;
+  })(t0);
+}
+let drawRaf = 0;
+function draw() { if (!drawRaf) drawRaf = requestAnimationFrame(() => { drawRaf = 0; drawNow(); }); } // one drawing a frame, however many moves ask for it
+function drawNow() {
   if (!cv || !realm) return;
   const d = R[realm], c = css();
   cx.clearRect(0, 0, W, H);
@@ -555,9 +579,9 @@ function nodeAtGeo(d, x, y) { let best = null, bd = 1e18; for (const n of d.node
 function nodeAt(x, y) { const d = R[realm]; if (!d) return null; if (d.pack) return nodeAtPack(d, x, y); if (d.geo) return nodeAtGeo(d, x, y); let best = null, bd = 1e9; for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n) + 6, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
 function bindMap() {
   let drag = null, moved = false;
-  cv.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; moved = false; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointerdown", e => { cancelAnimationFrame(glideRaf); drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; moved = false; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener("pointermove", e => {
-    if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) moved = true; if (moved) { cam.x = drag.cx - dx / cam.k; cam.y = drag.cy - dy / cam.k; draw(); } return; }
+    if (drag) { cancelAnimationFrame(glideRaf); const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) moved = true; if (moved) { cam.x = drag.cx - dx / cam.k; cam.y = drag.cy - dy / cam.k; draw(); } return; }
     const n = nodeAt(e.clientX, e.clientY); if (n !== hover) { hover = n; draw(); }
     const t = $("rTip"); if (!n) { t.hidden = true; cv.style.cursor = ""; return; }
     cv.style.cursor = "pointer"; t.hidden = false; t.replaceChildren(el("strong", { textContent: n.name }), n.alt ? el("em", { textContent: n.alt }) : null, el("div", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` : n.note || "Nothing to play yet" }));
@@ -565,7 +589,7 @@ function bindMap() {
   });
   cv.addEventListener("pointerup", e => { if (drag && !moved) { const n = nodeAt(e.clientX, e.clientY); select(n); if (n && n.items) playFirst(n); } drag = null; }); // a dot with sounds starts its first one
   cv.addEventListener("pointerleave", () => { hover = null; $("rTip").hidden = true; draw(); });
-  cv.addEventListener("wheel", e => { e.preventDefault(); const f = Math.exp(-e.deltaY * .0015), x = (e.clientX - W / 2) / cam.k + cam.x, y = (e.clientY - H / 2) / cam.k + cam.y; cam.k = Math.min((R[realm] || {}).pack ? 400 : 40, Math.max(.05, cam.k * f)); /* the same limit centre() uses */ cam.x = x - (e.clientX - W / 2) / cam.k; cam.y = y - (e.clientY - H / 2) / cam.k; draw(); }, { passive: false });
+  cv.addEventListener("wheel", e => { e.preventDefault(); cancelAnimationFrame(glideRaf); const f = Math.exp(-e.deltaY * .0015), x = (e.clientX - W / 2) / cam.k + cam.x, y = (e.clientY - H / 2) / cam.k + cam.y; cam.k = Math.min((R[realm] || {}).pack ? 400 : 40, Math.max(.05, cam.k * f)); /* the same limit centre() uses */ cam.x = x - (e.clientX - W / 2) / cam.k; cam.y = y - (e.clientY - H / 2) / cam.k; draw(); }, { passive: false });
   addEventListener("resize", () => { if (realm) resize(); });
 }
 
@@ -582,7 +606,7 @@ async function showNode(n, quiet) {
   panelFor = n; const p = $("rPanel"), d = R[n.realm]; p.hidden = false; document.body.setAttribute("data-rpanel", "");
   const trail = []; for (let q = d.byId.get(n.parent); q; q = d.byId.get(q.parent)) trail.unshift(q);
   const close = el("button", { className: "btn icon bare close", ariaLabel: "Close" }, ic("x")); close.onclick = () => select(null);
-  const star = el("button", { className: "btn icon bare fav", ariaLabel: "Keep in favorites", title: "Keep in favorites" }, ic("star")); star.setAttribute("aria-pressed", isFavN(n)); star.onclick = () => toggleFavN(n);
+  const star = el("button", { className: "btn icon bare fav", ariaLabel: "Keep in your Library", title: "Keep in your Library" }, ic("star")); star.setAttribute("aria-pressed", isFavN(n)); star.onclick = () => toggleFavN(n);
   const crumbs = el("p", { className: "trail" }, ...trail.flatMap((q, i) => { const b = el("button", { className: "link", textContent: q.name }); b.onclick = () => { select(q); centre(q); }; return i ? [" › ", b] : [b]; }));
   const face = el("div", { className: "face" }, crumbs, el("h2", { textContent: n.name }), n.alt && !/^(family|isolates)$/.test(n.alt) ? el("p", { className: "alt", textContent: n.alt }) : null, el("p", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` + (n.items && n.items !== n.total ? `, ${n.items.toLocaleString("en")} here` : "") : "" }), star, close);
   const body = el("div", { className: "in" });
@@ -613,7 +637,7 @@ function row(it, l) {
       el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.x.fetched ? "Just fetched" : "", quality(it) && quality(it).text, ...(REALMS[it.node.realm].lists ? [where(it), it.by] : [it.by, where(it)]), licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") }), it.x.note ? el("small", { className: "note", textContent: it.x.note }) : null),
       el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }));
     b._it = it; b.onclick = () => { if (cur === it) toggle(); else playItem(it, l); };
-    const s = el("button", { className: "btn icon bare star", ariaLabel: "Keep in favorites" }, ic("star")); s.setAttribute("aria-pressed", isFav(it)); s.onclick = () => { toggleFav(it); s.setAttribute("aria-pressed", isFav(it)); };
+    const s = el("button", { className: "btn icon bare star", ariaLabel: "Keep in your Library" }, ic("star")); s.setAttribute("aria-pressed", isFav(it)); s.onclick = () => { toggleFav(it); s.setAttribute("aria-pressed", isFav(it)); };
     return el("div", { className: "rrow" }, b, s);
 }
 
@@ -714,11 +738,11 @@ function build() {
       el("div", { className: "wave" }, el("input", { type: "range", id: "rSeek", min: 0, max: 1000, value: 0, ariaLabel: "Position" }), el("span", { id: "rTime" })),
       el("div", { className: "side" },
         el("button", { id: "rKeep", className: "btn icon bare", ariaLabel: "Keep playing" }, ic("loop")),
-        el("button", { id: "rFav", className: "btn icon bare", ariaLabel: "Keep in favorites", title: "Keep in favorites (S)" }, ic("star")),
+        el("button", { id: "rFav", className: "btn icon bare", ariaLabel: "Keep in your Library", title: "Keep in your Library (S)" }, ic("star")),
         el("a", { id: "rDl", className: "btn icon bare", hidden: true, download: "", target: "_blank", rel: "noopener" }, ic("down")),
         el("label", { className: "vol", title: "Volume" }, ic("vol"), el("input", { type: "range", id: "rVol", min: 0, max: 100, value: Math.round(audio.volume * 100), ariaLabel: "Volume" })))));
   const search_ = el("div", { className: "search", id: "rSearch" }, ic("search"), el("input", { id: "rQ", type: "search", autocomplete: "off", spellcheck: false, ariaLabel: "Search this realm", placeholder: "Search this realm" }), el("div", { id: "rHits", className: "panel", hidden: true }));
-  const favB = el("button", { id: "rFavs", className: "btn icon", ariaLabel: "Your favorites from every realm", title: "Your favorites from every realm" }, ic("star"));
+  const favB = el("button", { id: "rFavs", className: "btn icon", ariaLabel: "Your Library, from every realm", title: "Your Library, from every realm" }, ic("star"));
   $("topbar").prepend(search_, favB); // the realm's own search, where the music map's is
   favB.onclick = () => window.EN_FAVS ? window.EN_FAVS.show("sounds") : panelFor === "favs" ? select(null) : showFavs(); // the site's one Favorites page
   $("rQ").addEventListener("input", e => search(e.target.value));

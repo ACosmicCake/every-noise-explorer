@@ -679,7 +679,7 @@ function startGenre(g) { // a genre from the start: its artist when an artist is
 }
 // ---- Play from: where Shuffle and Next draw from. Spotify (Every Noise's genres, a song each), RYM (a genre's top
 // album) or Favorites (starred genres, and RYM genres and albums), each narrowed to All, Weird, World or Underground
-const SRCS = [["spotify", "Every Noise"], ["rym", "RYM"], ["favs", "Your Library"]], FLTS = [["all", "All"], ["weird", "Weird"], ["world", "World"], ["underground", "Underground"]];
+const SRCS = [["spotify", "Every Noise"], ["rym", "RYM"], ["favs", "Your Library"]], FLTS = [["all", "All"], ["weird", "Weird"], ["underground", "Underground"], ["world", "World"]];
 const hasRym = () => !!(window.RYMMode && window.RYM_PACK);
 let PF = store.get("en-pf", null);
 if (!PF || !SRCS.some(([k]) => k === PF.src) || !FLTS.some(([k]) => k === PF.flt)) PF = { src: "spotify", flt: "all" };
@@ -1441,7 +1441,7 @@ function renderLibrary() {
     const q = el("input", { type: "search", placeholder: "Search your Library", value: libQ, autocomplete: "off", enterkeyhint: "search" });
     q.oninput = () => { libQ = q.value; renderLibList(); };
     box.replaceChildren(el("label", { className: "find libFind" }, ic("search"), q), el("div", { id: "libKinds", className: "pills libKinds" }), el("div", { id: "libList" }),
-      btn("link", "Bring favorites over from the website", importSheet));
+      btn("link", "Bring your Library over from the website", importSheet));
     renderLibList();
     box.scrollTop = y;
     return;
@@ -1520,7 +1520,7 @@ function renderLibList() {
   box.replaceChildren(...out);
 }
 function importSheet() {
-  sheet("Bring favorites over", body => {
+  sheet("Bring your Library over", body => {
     const ta = el("textarea", { placeholder: "Paste here" });
     body.append(el("p", { className: "quiet", textContent: "On the website, open Library and press Copy for the phone app. Send that text to this phone, then paste it here." }), ta,
       el("div", { className: "pair" }, btn("btn", "Cancel", closeSheet), btn("btn primary", "Add them", () => importFavs(ta.value))));

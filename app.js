@@ -403,7 +403,7 @@ function paintLabels(css, inView) { // most popular (or weirdest) first, skippin
   if (!isExplore()) { const key = isWeird() ? "score" : isUnder() ? "uscore" : "popularity"; order.sort((a, b) => G[b][key] - G[a][key]); }
   order.unshift(...kin.filter(g => match[g.i]).map(g => g.i));
   const cap = Math.max(24, W * H / 9000);
-  chrome.forEach(put);
+  chrome.forEach(put); axisBoxes().forEach(put); // no name over the axes' words
   if (S.sel) { // room for the selected name
     const X = sx(posX[S.sel.i]), Y = sy(posY[S.sel.i]), w = textW(S.sel, 15) + 56; put([X - 14, Y - 18, X + w, Y + 18]);
   }
@@ -427,11 +427,19 @@ function word(t, x, y, rot, css) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `600 15px ${FONT}`; ctx.lineJoin = "round";
   ctx.strokeStyle = css.base; ctx.lineWidth = 5; ctx.strokeText(t, 0, 0); ctx.fillStyle = css.ink2; ctx.fillText(t, 0, 0); ctx.restore();
 }
-function paintWords(css) { // the axes: four words at the edges
+// the axes: four words at the edges. Each is [text, x, y, turned]; the right one hides beside a wide genre panel, and on
+// narrow screens it sits left of the zoom buttons rather than under them
+function axisWords() {
   const A = isWeird() ? DIM.bouncy : DIM[S.ax], B = isWeird() ? DIM.electric : DIM[S.ay], mx = (PAD.l + W - PAD.r) / 2, my = (PAD.t + H - PAD.b) / 2;
-  word(B.hi + " ↑", mx, PAD.t - 24, 0, css); word(B.lo + " ↓", mx, H - PAD.b + 26, 0, css);
-  word("↑ " + A.lo, PAD.l - 24, my, -Math.PI / 2, css); if (!(wide() && !$("detail").hidden && PAD.r < 460)) word("↑ " + A.hi, W - PAD.r + 24, my, Math.PI / 2, css);
+  const out = [[B.hi + " ↑", mx, PAD.t - 24, false], [B.lo + " ↓", mx, H - PAD.b + 26, false], ["↑ " + A.lo, PAD.l - 24, my, true]];
+  if (!(wide() && !$("detail").hidden && PAD.r < 460)) { const r = $("rail").getBoundingClientRect(), x = Math.min(W - PAD.r + 24, r.width ? r.left - 14 : W - 14); out.push(["↑ " + A.hi, x, my, true]); }
+  return out;
 }
+function axisBoxes() {
+  ctx.font = `600 15px ${FONT}`;
+  return axisWords().map(([t, x, y, turned]) => { const w = ctx.measureText(t).width / 2 + 8, h = 13; return turned ? [x - h, y - w, x + h, y + w] : [x - w, y - h, x + w, y + h]; });
+}
+function paintWords(css) { for (const [t, x, y, turned] of axisWords()) word(t, x, y, turned ? (x < W / 2 ? -Math.PI / 2 : Math.PI / 2) : 0, css); }
 function paintRings(css) {
   const X = sx(50), Y = sy(50), rx = sx(100) - sx(50), ry = sy(50) - sy(100);
   const ring = (f, col, dash, w) => { ctx.beginPath(); ctx.setLineDash(dash); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.ellipse(X, Y, rx * f, ry * f, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); };
@@ -1040,7 +1048,7 @@ function autoStep() {
 }
 // what plays when this song ends, shown in the bar: the next song in the genre, the artist's next, or the next genre a lens moves on to
 function upNext() {
-  const g = playing; if (!g || rymBar()) return "";
+  const g = playing; if (!g || rymBar() || dockG() !== g) return ""; // the bar shows another genre: nothing to say about it yet
   if (!keep) return "Nothing: Keep playing is off";
   if (fwd.length) return "The song you stepped back from";
   if (auto && !isExplore() && ranIn === g && ran >= autoN) { const n = stepOf(g); return n ? `${isUnder() ? "Deeper" : isWeird() ? "Weirder" : "Travel on"}: ${n.genre}` : "Another genre from the results"; }
@@ -1242,7 +1250,7 @@ function favSong(g, onlyAdd) { // the S key only adds; the buttons add or take o
 SpotifyLink.elsewhere = g => favSong(g, true); // the S key and the heart, for a song that isn't on Spotify
 function syncFav() {
   const g = S.sel, st = $("gFav");
-  if (g && st) { const on = isFavG(g); st.setAttribute("aria-pressed", on); st.title = on ? "In your favorites. Press to take it out" : "Add this genre to your favorites"; st.setAttribute("aria-label", st.title); }
+  if (g && st) { const on = isFavG(g); st.setAttribute("aria-pressed", on); st.title = on ? "In your favorites. Press to take it out" : "Add this genre to your Library"; st.setAttribute("aria-label", st.title); }
   if (g) showFavBox(g);
   syncSave();
   if (libIs("saved")) renderFavList();
@@ -1294,16 +1302,16 @@ function dropKept(key, k) { // takes a RYM or Sounds favorite out, and tells its
 addEventListener("en-favs", () => { if (libIs("saved")) renderFavList(); });
 window.EN_FAVS = { show: kind => { if (kind) favKind = kind; renderFavs(); openLib("saved"); } };
 function renderFavs() {
-  const q = el("input", { type: "search", className: "favQ", placeholder: "Search your favorites", value: favQ, ariaLabel: "Search your favorites" });
+  const q = el("input", { type: "search", className: "favQ", placeholder: "Search your Library", value: favQ, ariaLabel: "Search your Library" });
   q.oninput = () => { favQ = q.value; renderFavList(); };
   const kinds = el("div", { id: "favKinds", className: "pills favKinds", role: "group", ariaLabel: "Show" });
-  const phone = el("button", { className: "link", textContent: "Copy for the phone app" }); // the Jelly Star app's "Bring favorites over" reads this
+  const phone = el("button", { className: "link", textContent: "Copy for the phone app" }); // the Jelly Star app's "Bring your Library over" reads this
   phone.onclick = () => {
     const text = JSON.stringify({ v: 1, g: favG, s: favS.filter(s => s.preview || s.url).map(s => ({ t: s.track, a: s.artist, p: s.preview || "", u: s.url || "", g: s.g })) });
-    navigator.clipboard.writeText(text).then(() => SpotifyLink.toast("Copied. Send it to your phone and paste it in the app's Library, under Bring favorites over."), () => SpotifyLink.toast("Couldn't copy. Try again.", true));
+    navigator.clipboard.writeText(text).then(() => SpotifyLink.toast("Copied. Send it to your phone and paste it in the app's Library, under Bring your Library over."), () => SpotifyLink.toast("Couldn't copy. Try again.", true));
   };
   $("favBody").replaceChildren(q, kinds, el("div", { id: "favList" }), ...(favG.length || favS.length ? [phone] : []),
-    el("p", { className: "note", textContent: GistSync.status().linked ? "Favorites are kept in this browser and in your private gist on GitHub. Songs on Spotify can also be saved to your Spotify library." : "Favorites are kept in this browser only, on this device. Songs on Spotify can also be saved to your Spotify library." }));
+    el("p", { className: "note", textContent: GistSync.status().linked ? "Your Library is kept in this browser and in your private gist on GitHub. Songs on Spotify can also be saved to your Spotify library." : "Your Library is kept in this browser only, on this device. Songs on Spotify can also be saved to your Spotify library." }));
   renderFavList();
 }
 function renderFavList() {
@@ -1326,7 +1334,7 @@ function renderFavList() {
   section("genres", "Genres", gs.filter(g => hit(g.genre, ...g.families, ...g.regions)).map(g => {
     const b = el("button", { className: "tune" }, glyph(g, css3(readable(g.color))), el("span", {}, el("strong", { textContent: g.genre }), el("small", { textContent: [...g.families, ...g.regions].join(", ") || "Open it" })));
     b.onclick = () => { $("libDialog").close(); if (document.body.dataset.realm) toRealm("music"); if (isRym()) setMode("explore", false); select(g, true); centre(g); };
-    return el("li", {}, b, x(`Take ${g.genre} out of your favorites`, () => { favG = favG.filter(k => k !== g.slug); favSave(); }));
+    return el("li", {}, b, x(`Take ${g.genre} out of your Library`, () => { favG = favG.filter(k => k !== g.slug); favSave(); }));
   }), "None yet. Press the star next to a genre's name to keep it here.");
   section("songs", "Songs", favS.filter(s => hit(s.track, s.artist, s.genre)).map(s => {
     const g = G.find(o => o.slug === s.g), b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: s.track }), el("small", { textContent: [s.artist, s.genre].filter(Boolean).join(" · ") })));
@@ -1334,7 +1342,7 @@ function renderFavList() {
     b.onclick = () => { if (document.body.dataset.realm) toRealm("music"); if (isRym()) setMode("explore", false); playFav(s); };
     const yt = el("a", { className: "btn icon bare", href: ytFind(s), target: "_blank", rel: "noopener", ariaLabel: `Find and download “${s.track}” on YouTube`, title: "Find and download on YouTube with Audio Grabber" }, ic("down"));
     ytDownload(s, yt);
-    return el("li", {}, b, yt, x(`Take “${s.track}” out of your favorites`, () => { favS = favS.filter(o => o !== s); favSave(); }));
+    return el("li", {}, b, yt, x(`Take “${s.track}” out of your Library`, () => { favS = favS.filter(o => o !== s); favSave(); }));
   }), "None yet. Save a song with the heart in the player or the button under it in the Listen tab.");
   section("rym", "RYM", rym.filter(f => hit(f.name, f.album, f.artist)).map(f => {
     const album = f.album != null;
@@ -1342,15 +1350,15 @@ function renderFavList() {
       el("small", { textContent: album ? [f.artist, f.year, f.name].filter(Boolean).join(" · ") : "RYM genre" })));
     b.title = album ? "Open it in RYM mode" : "Open the genre in RYM mode";
     b.onclick = () => openRymFav(f);
-    return el("li", {}, b, x(`Take ${album ? "“" + (f.album || "Untitled") + "”" : f.name} out of your favorites`, () => dropKept("en-rym-favs", f.k)));
+    return el("li", {}, b, x(`Take ${album ? "“" + (f.album || "Untitled") + "”" : f.name} out of your Library`, () => dropKept("en-rym-favs", f.k)));
   }), "None yet. Press the star on a RYM genre or album to keep it here.");
   section("sounds", "Sounds", snd.filter(f => hit(f.title, f.by, REALM_NAMES[f.r])).map(f => {
     const b = el("button", { className: "tune" }, ic(f.play ? "play" : "star"), el("span", {}, el("strong", { textContent: f.title || "Untitled" }),
       el("small", { textContent: [REALM_NAMES[f.r] || f.r, f.play ? f.by : "A whole group"].filter(Boolean).join(" · ") })));
     b.onclick = () => openSoundFav(f);
-    return el("li", {}, b, x(`Take ${f.title || "it"} out of your favorites`, () => dropKept("en-realm-favs", f.k)));
+    return el("li", {}, b, x(`Take ${f.title || "it"} out of your Library`, () => dropKept("en-realm-favs", f.k)));
   }), "None yet. Press the star next to a sound or a group of sounds to keep it here.");
-  if (!out.length) out.push(el("p", { className: "quiet", textContent: t ? "Nothing in your favorites matches." : "Nothing kept yet. Press a star or a heart in any mode to keep it here." }));
+  if (!out.length) out.push(el("p", { className: "quiet", textContent: t ? "Nothing in your Library matches." : "Nothing kept yet. Press a star or a heart in any mode to keep it here." }));
   box.replaceChildren(...out);
 }
 // ---------- sync: the same favorites here and in the phone app, through a private gist on GitHub (sync.js)
@@ -1387,14 +1395,14 @@ function syncBox() {
   }
   if (!syncSetup) {
     const b = el("button", { className: "link", textContent: "Set up sync" }); b.onclick = () => { syncSetup = true; renderSync(); };
-    box.append(el("p", { className: "quiet", textContent: "Keep the same favorites here and in the phone app, through a private gist on your GitHub account. No other server is involved." }), b);
+    box.append(el("p", { className: "quiet", textContent: "Keep the same Library here and in the phone app, through a private gist on your GitHub account. No other server is involved." }), b);
     return box;
   }
   const inp = el("input", { type: "password", placeholder: "GitHub token (ghp_…)", autocomplete: "off", spellcheck: false, ariaLabel: "GitHub token" });
   const go = el("button", { className: "btn solid", textContent: "Start syncing" }), msg = el("p", { className: "err", hidden: true });
   go.onclick = async () => {
     go.disabled = true; go.textContent = "Connecting…"; msg.hidden = true;
-    try { await GistSync.link(inp.value); syncSetup = false; renderSync(); SpotifyLink.toast("Sync is on. Your favorites are in your private gist."); }
+    try { await GistSync.link(inp.value); syncSetup = false; renderSync(); SpotifyLink.toast("Sync is on. Your Library is in your private gist."); }
     catch (e) { msg.textContent = e.message; msg.hidden = false; go.disabled = false; go.textContent = "Start syncing"; }
   };
   const cancel = el("button", { className: "link", textContent: "Cancel" }); cancel.onclick = () => { syncSetup = false; renderSync(); };
@@ -1465,7 +1473,7 @@ function renderHist() {
       el("small", { textContent: [h.artist, h.genre, new Date(h.t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })].filter(Boolean).join(" · ") })));
     b.disabled = !g; b.title = g ? "Hear it again" : "Its genre is gone"; b.onclick = () => playFav(h);
     const fav = el("button", { className: "btn icon bare", ariaPressed: String(favS.some(s => s.id === songKey(h))) }, ic("star"));
-    fav.title = fav.ariaLabel = `Keep “${h.track}” in your favorites`;
+    fav.title = fav.ariaLabel = `Keep “${h.track}” in your Library`;
     fav.onclick = () => { favSong({ ...h, slug: h.g }); renderHist(); };
     list.append(el("li", {}, b, fav));
   }
@@ -1494,7 +1502,7 @@ function forYou() {
 }
 function renderFor() {
   const body = $("forBody"), { picks, seeds } = forYou();
-  if (!picks.length) return body.replaceChildren(el("p", { className: "quiet", textContent: seeds ? "You've heard everything that sounds like your favorites. Star a few more genres for new ideas." : "Star a few genres, save a few songs, or just listen for a while: genres you haven't heard that sound like them show up here." }));
+  if (!picks.length) return body.replaceChildren(el("p", { className: "quiet", textContent: seeds ? "You've heard everything that sounds like what you saved. Star a few more genres for new ideas." : "Star a few genres, save a few songs, or just listen for a while: genres you haven't heard that sound like them show up here." }));
   const go = g => { $("libDialog").close(); playEn(g); };
   const lucky = el("button", { className: "btn solid", textContent: "Play one for me" }); lucky.onclick = () => go(picks[Math.floor(Math.random() * Math.min(8, picks.length))].g);
   const list = el("ul", { className: "favs" }, ...picks.map(({ g, like }) => {
@@ -2066,7 +2074,7 @@ const rymBar = () => isRym() || rymCarry(); // the bar shows and controls RYM's 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261218a";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261218b";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2542,8 +2550,8 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 // ---- realms: animals, languages, places and the other kinds of sound (realms.js and realms.css, fetched the first time one opens)
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
-  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261218a" }));
-  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261218a", async: false }); // in this order
+  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261218b" }));
+  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261218b", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
 });
