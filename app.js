@@ -666,7 +666,7 @@ function loadSongs(g) {
   });
 }
 // a genre carries its current song in track, artist, track_id and preview, so everything that shows or saves a song follows along
-function setSong(g, n) { if (!g.songs || !g.songs[n]) return; g.at = n; const { key, want, ...song } = g.songs[n]; Object.assign(g, { url: "", page: "", via: "", spare: "", of: "", yt: "", full: "" }, song); if (g === S.sel) showSong(g); }
+function setSong(g, n) { if (!g.songs || !g.songs[n]) return; g.at = n; const { key, want, ...song } = g.songs[n]; Object.assign(g, { url: "", page: "", via: "", spare: "", of: "", yt: "", full: "" }, song); if (g === S.sel) showSong(g); if (g === dockG()) syncPlay(); } // the panel and the bar name the same song
 
 // ---------- what makes the sound: the whole song through Spotify, else the whole song from YouTube, else a 30-second preview
 const SP = SpotifyLink.player, YTP = window.YouTubePlayer;
@@ -2018,6 +2018,7 @@ function enterRym() {
   setBox(false); setHover(null); stopCam(); closeAxes(); hideHits();
   for (const id of ["explorePanel", "weirdPanel", "underPanel", "worldPanel"]) $(id).hidden = true;
   $("rymPanel").hidden = false; $("fScroll").scrollTop = 0; $("fTitle").textContent = "RYM archive"; $("clear").hidden = true;
+  $("chips").replaceChildren(); $("fCount").hidden = true; // Every Noise's search and filters don't apply here
   showPick();
   $("q").value = rymQ; $("q").placeholder = "Search RYM genres";
   if (S.view !== "map" && S.view !== "list") setView("map"); else rymView();
@@ -2373,19 +2374,36 @@ function artistHits(q) {
   }
   return out.sort((x, y) => x[0] - y[0] || y[1].many - x[1].many || x[1].n.length - y[1].n.length).slice(0, 6).map(x => x[1]);
 }
+// genres whose name has the words typed: the whole name first, then names that start with it, then a word in them, most popular first
+function genreHits(q) {
+  q = q.trim().toLowerCase(); if (q.length < 2) return [];
+  const out = [];
+  for (const g of G) {
+    const n = g.genre.toLowerCase(), at = n.indexOf(q); if (at < 0) continue;
+    out.push([n === q ? 0 : at === 0 ? 1 : /[^\p{L}\p{N}]/u.test(n[at - 1]) ? 2 : 3, g]);
+  }
+  return out.sort((x, y) => x[0] - y[0] || x[1].rank - y[1].rank).slice(0, 5).map(x => x[1]);
+}
+function openGenre(g) { hideHits(); $("q").blur(); select(g, false); if (S.view === "map") centre(g); }
 let hitTurn = 0;
 function showHits() {
   const q = $("q").value, t = ++hitTurn, box = $("hits");
   if (q.trim().length < 2 || /["|]|(^|\s)-/.test(q)) return hideHits();
-  loadArtists().then(() => {
-    if (t !== hitTurn || document.activeElement !== $("q")) return;
-    const list = artistHits(q); if (!list.length) return hideHits();
-    box.replaceChildren(el("p", { textContent: "Artists" }), ...list.map(a => {
+  const gs = genreHits(q), genreRows = gs.length ? [el("p", { textContent: "Genres" }), ...gs.map((g, i) => {
+    const b = el("button", {}, el("strong", { textContent: g.genre }), el("span", { textContent: [[...g.fam].filter(f => f !== UNTAGGED)[0], g.artist].filter(Boolean).join(" · ") + (i ? "" : " · Enter opens it") }));
+    b.onclick = () => openGenre(g); return b;
+  })] : [];
+  const fill = artists => {
+    if (t !== hitTurn || document.activeElement !== $("q") && !box.contains(document.activeElement)) return;
+    const rows = artists.length ? [el("p", { textContent: "Artists" }), ...artists.map(a => {
       const of = [...a.set].map(i => G[i].genre), b = el("button", {}, el("strong", { textContent: a.n }), el("span", { textContent: of.slice(0, 3).join(", ") + (of.length > 3 ? ` and ${of.length - 3} more` : "") }));
       b.onclick = () => pickArtist(a); return b;
-    }));
-    box.hidden = false;
-  }, () => {});
+    })] : [];
+    if (!genreRows.length && !rows.length) return hideHits();
+    box.replaceChildren(...genreRows, ...rows); box.hidden = false;
+  };
+  fill([]);
+  loadArtists().then(() => fill(artistHits(q).slice(0, gs.length ? 4 : 6)), () => {});
 }
 function hideHits() { hitTurn++; $("hits").hidden = true; }
 function pickArtist(a) { // shows only this artist's genres, and plays them
@@ -2400,7 +2418,11 @@ $("q").addEventListener("input", e => { if (isRym()) { e.stopImmediatePropagatio
 $("q").addEventListener("focus", e => { if (isRym()) e.stopImmediatePropagation(); });
 $("q").addEventListener("input", e => { if (autofilled(e.target)) { e.stopImmediatePropagation(); e.target.value = S.q; } });
 $("q").addEventListener("input", showHits); $("q").addEventListener("focus", showHits);
-$("q").addEventListener("keydown", e => { if (e.key === "ArrowDown" && !$("hits").hidden) { e.preventDefault(); $("hits").querySelector("button").focus(); } });
+$("q").addEventListener("keydown", e => {
+  if (e.key === "ArrowDown" && !$("hits").hidden) { e.preventDefault(); $("hits").querySelector("button").focus(); }
+  if (e.key === "Enter" && !e.shiftKey && !isRym() && !document.body.dataset.realm) { const g = genreHits($("q").value)[0]; if (g) { e.preventDefault(); openGenre(g); } } // Shift+Enter: only the map's matches
+  if (e.key === "Enter" && e.shiftKey) hideHits();
+});
 $("hits").addEventListener("keydown", e => {
   const b = [...$("hits").querySelectorAll("button")], i = b.indexOf(document.activeElement);
   if (e.key === "ArrowDown") { e.preventDefault(); b[Math.min(b.length - 1, i + 1)].focus(); }
