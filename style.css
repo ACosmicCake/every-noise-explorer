@@ -599,3 +599,10 @@ dialog.dlgWide { width: min(760px, calc(100vw - 24px)); }
 .twin { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; border: 0; border-radius: 16px; padding: 6px 12px; background: rgb(0 0 0 / .18); color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .twin:hover { background: rgb(0 0 0 / .28); } .twin .ic { width: 14px; height: 14px; }
 #favBox .save.saved .ic { fill: currentColor; }
+/* Up next: what Keep playing will play when this song ends; press it to play it now */
+.upNext { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 210px; height: 48px; justify-content: center; padding: 0 12px; border: 1px solid var(--line); border-radius: 14px; background: none; text-align: left; }
+.upNext:hover:not(:disabled) { background: var(--wash); }
+.upNext small { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
+.upNext span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 600; }
+@media (max-width: 1180px) { .upNext { display: none !important; } }
+body:is([data-card], [data-yt]:not([data-ytfold])) .upNext { display: none !important; }
