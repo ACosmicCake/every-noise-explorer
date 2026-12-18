@@ -267,6 +267,20 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
+    await check("a genre links to its RYM twin and back, and the heart keeps its song in the Library", async () => {
+      const { p, ctx } = await page(browser);
+      await p.goto(BASE + "#genre=shoegaze", { waitUntil: "load" });
+      await p.waitForSelector("#detail .twin", { timeout: 8000 });
+      await p.click("#favBox .save");
+      await p.waitForFunction(() => document.querySelector("#dSave").getAttribute("aria-pressed") === "true" && /When the Sun Hits/.test(localStorage.getItem("en-fav-songs")), null, { timeout: 5000 });
+      await p.click("#detail .twin");
+      await p.waitForFunction(() => document.body.dataset.mode === "rym" && /rym=shoegaze/.test(location.hash), null, { timeout: 10000 });
+      await p.waitForSelector("#detail .twin", { timeout: 8000 });
+      await p.click("#detail .twin");
+      await p.waitForFunction(() => document.body.dataset.mode === "explore" && /genre=shoegaze/.test(location.hash), null, { timeout: 8000 });
+      await ctx.close();
+    });
+
     await check("the service worker and manifest are served", async () => {
       const ctx = await browser.newContext(), p = await ctx.newPage();
       await p.goto(BASE, { waitUntil: "load" });
