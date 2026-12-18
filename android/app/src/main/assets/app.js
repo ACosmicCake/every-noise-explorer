@@ -679,7 +679,7 @@ function startGenre(g) { // a genre from the start: its artist when an artist is
 }
 // ---- Play from: where Shuffle and Next draw from. Spotify (Every Noise's genres, a song each), RYM (a genre's top
 // album) or Favorites (starred genres, and RYM genres and albums), each narrowed to All, Weird, World or Underground
-const SRCS = [["spotify", "Spotify"], ["rym", "RYM"], ["favs", "Favorites"]], FLTS = [["all", "All"], ["weird", "Weird"], ["world", "World"], ["underground", "Underground"]];
+const SRCS = [["spotify", "Every Noise"], ["rym", "RYM"], ["favs", "Your Library"]], FLTS = [["all", "All"], ["weird", "Weird"], ["world", "World"], ["underground", "Underground"]];
 const hasRym = () => !!(window.RYMMode && window.RYM_PACK);
 let PF = store.get("en-pf", null);
 if (!PF || !SRCS.some(([k]) => k === PF.src) || !FLTS.some(([k]) => k === PF.flt)) PF = { src: "spotify", flt: "all" };
@@ -718,24 +718,37 @@ async function pfPool() {
 }
 const pfName = () => `${SRCS.find(x => x[0] === PF.src)[1]}${PF.flt === "all" ? "" : " · " + FLTS.find(x => x[0] === PF.flt)[1]}`;
 let pfCount = "";
-function pfCounted() { const want = pfName(); pfPool().then(l => { if (pfName() !== want) return; pfCount = plural(l.length, PF.src === "favs" ? "favorite" : "genre"); renderPF(); }, () => {}); }
+function pfCounted() { const want = pfName(); pfPool().then(l => { if (pfName() !== want) return; pfCount = plural(l.length, PF.src === "favs" ? "saved pick" : "genre"); renderPF(); }, () => {}); }
 function setPF(src, flt) {
   if (src === "rym" && !hasRym()) return toast("RYM is not installed in this build.");
   PF = { src: src || PF.src, flt: flt || PF.flt }; store.set("en-pf", PF); pfCount = ""; renderPF();
   if ((PF.flt === "weird" && !WM) || (PF.flt === "underground" && !UC)) { $("pfLbl").textContent = "Working it out…"; setTimeout(pfCounted, 30); } else pfCounted();
+  renderNow();
 }
-function renderPF() {
-  $("pfSrc").replaceChildren(...SRCS.filter(([k]) => k !== "rym" || hasRym()).map(([k, t]) => { const b = el("button", { textContent: t }); b.setAttribute("aria-pressed", PF.src === k); b.onclick = () => setPF(k); return b; }));
-  $("pfFlt").replaceChildren(...FLTS.map(([k, t]) => { const b = el("button", { textContent: t }); b.setAttribute("aria-pressed", PF.flt === k); b.onclick = () => setPF(null, k); return b; }));
-  $("pfLbl").textContent = pfCount || pfName(); // the source and filter show just above
+function renderPF() { // one line on the Now screen; Change opens both choices, the same names as Explore's
+  $("pfName").textContent = pfName();
+  $("pfLbl").textContent = pfCount || pfName();
+  if (pfSheetOn && !$("sheet").hidden) refill();
 }
+let pfSheetOn = false;
+const PF_WHY = { spotify: "Every Noise's genres, a song from each", rym: "A RYM genre's top album", favs: "The genres, RYM genres and albums you saved" };
+function pfSheet() {
+  pfSheetOn = true;
+  sheet("Shuffle picks from", body => {
+    body.append(el("div", { className: "card" }, ...SRCS.filter(([k]) => k !== "rym" || hasRym()).map(([k, t]) => opt(null, t, PF_WHY[k], () => setPF(k), PF.src === k))));
+    const f = el("div", { className: "pfFlt" }, ...FLTS.map(([k, t]) => { const b = el("button", { textContent: t }); b.setAttribute("aria-pressed", PF.flt === k); b.onclick = () => setPF(null, k); return b; }));
+    body.append(el("h3", { textContent: "Narrow to" }), f, el("p", { className: "quiet", textContent: pfCount ? `${pfCount} to pick from.` : "Counting…" }));
+    body.append(btn("btn primary wide", "Shuffle", () => { closeSheet(); shuffle(); }, "shuffle"));
+  });
+}
+$("pfBtn").onclick = pfSheet;
 const pickFresh = (pool, isNow, seenIt) => { let fresh = pool.filter(x => !isNow(x) && !seenIt(x)); if (!fresh.length) fresh = pool.length > 1 ? pool.filter(x => !isNow(x)) : pool; return fresh[Math.floor(Math.random() * fresh.length)]; };
 const rymHeard = new Set();
 async function shuffle() {
   const want = pfName(); let pool;
   try { pool = await pfPool(); } catch (e) { return toast(e.message); }
   if (pfName() !== want) return;
-  if (!pool.length) return toast(PF.src === "favs" ? (PF.flt === "all" ? "No favorites yet. Star a genre, or keep a RYM album, first." : `None of your favorites is ${FLTS.find(x => x[0] === PF.flt)[1]}. Pick All, or star more.`) : "Nothing in " + pfName() + ".");
+  if (!pool.length) return toast(PF.src === "favs" ? (PF.flt === "all" ? "Nothing saved yet. Star a genre, or keep a RYM album, first." : `Nothing you saved is ${FLTS.find(x => x[0] === PF.flt)[1]}. Pick All, or save more.`) : "Nothing in " + pfName() + ".");
   if (PF.src === "spotify") return playEnGenre(pickFresh(pool, g => g === playing && !rymLive, g => PF.flt !== "all" && heard.has(g.slug)));
   if (PF.src === "rym") { const g = pickFresh(pool, g => rymLive && RYMMode.now() && RYMMode.now().slug === g.slug, g => rymHeard.has(g.slug)); return playRym(g.slug, null); }
   const cur = rymLive ? (RYMMode.now() || {}).slug : playing && playing.slug;
@@ -871,11 +884,11 @@ $("ytToPreview").onclick = () => { if (playing) clip(playing); };
 let favG = store.get("en-favG", []), favS = store.get("en-favS", []), hist = store.get("en-hist", []), rymHist = store.get("en-rym-hist", []); // rymHist: RYM albums played, newest first
 const saveFavs = () => { store.set("en-favG", favG); store.set("en-favS", favS); GistSync.changed(); };
 const isFavG = slug => favG.includes(slug), isFavS = s => favS.some(o => songKey(o) === songKey(s));
-function starGenre(g) { const on = isFavG(g.slug); favG = on ? favG.filter(k => k !== g.slug) : [g.slug, ...favG]; saveFavs(); toast(on ? `Took ${g.genre} out of your genres` : `Starred ${g.genre}`); renderNow(); renderPage(); }
+function starGenre(g) { const on = isFavG(g.slug); favG = on ? favG.filter(k => k !== g.slug) : [g.slug, ...favG]; saveFavs(); toast(on ? `Took ${g.genre} out of your Library` : `Starred ${g.genre}. It's in your Library`); renderNow(); renderPage(); }
 function likeSong(s) {
   const on = isFavS(s); favS = on ? favS.filter(o => songKey(o) !== songKey(s)) : [s, ...favS]; saveFavs();
-  toast(on ? `Took “${s.t}” out of your songs` : `Saved “${s.t}” to your songs`); renderNow();
-  if (!on && Sp.status().linked && spId(s.i)) Sp.save(s.i, true).then(() => toast(`Saved “${s.t}” here and in your Spotify library`), () => {});
+  toast(on ? `Took “${s.t}” out of your Library` : `Kept “${s.t}” in your Library`); renderNow();
+  if (!on && Sp.status().linked && spId(s.i)) Sp.save(s.i, true).then(() => toast(`Kept “${s.t}” in your Library and in Spotify's`), () => {});
 }
 function heardLater(g) { // into the history once it has played for 5 seconds
   const id = g.track_id, t = turn;
@@ -929,7 +942,7 @@ function renderNow() {
   $("fOpen").hidden = !g; $("face").hidden = yt; $("ytLine").hidden = !yt; $("ytToPreview").hidden = !!(g && g.yt); if (yt) $("ytCard").hidden = false; $("v-now").classList.toggle("ytOn", !$("ytCard").hidden); $("sArtist").disabled = !g;
   for (const b of [$("toggle"), $("miniToggle")]) { setIc(b, on ? "pause" : "play"); b.setAttribute("aria-label", on ? "Pause" : "Play"); }
   const s = g && songOf(g), fs = !!s && isFavS(s), fg = !!g && isFavG(g.slug);
-  $("likeSong").disabled = !g; $("likeSong").setAttribute("aria-pressed", fs); $("likeSong").setAttribute("aria-label", fs ? "In your songs" : "Save this song");
+  $("likeSong").disabled = !g; $("likeSong").setAttribute("aria-pressed", fs); $("likeSong").setAttribute("aria-label", fs ? "In your Library" : "Keep this song");
   $("likeGenre").disabled = !g; $("likeGenre").setAttribute("aria-pressed", fg); $("likeGenre").setAttribute("aria-label", fg ? "In your genres" : "Star this genre");
   $("next").disabled = $("byNext").disabled = !g; $("prev").disabled = !back.length;
   $("byNext").setAttribute("aria-pressed", stay); setIc($("byNext"), "person"); $("byNext").setAttribute("aria-label", "Another song by this artist"); $("next").setAttribute("aria-label", "Next song"); $("prev").setAttribute("aria-label", "Back");
@@ -949,8 +962,29 @@ function renderNow() {
   if (g) { $("miniTitle").textContent = g.track || g.genre; $("miniSub").textContent = `${g.artist} · ${g.genre}`; $("miniDot").style.background = g.color; }
   $("miniNext").setAttribute("aria-label", "Next song");
   if (window.Sounds) Sounds.mini(); // a sound from the Sounds tab shows there instead
+  showUpNext();
   tick();
 }
+// what Keep playing plays when this song ends, worked out the way ended() goes on
+function upNext() {
+  const g = playing; if (!g || rymOn()) return "";
+  if (!keep) return "Nothing. Keep playing is off";
+  if (fwd.length) return "The song you stepped back from";
+  if (story && story.g === g && story.list[story.at + 1]) return "A song by " + story.list[story.at + 1];
+  if (ctx) { const it = ctx.list[ctx.at + 1]; return it ? `${it.t}, ${it.a}` : `The end of ${ctx.name}`; }
+  if (stay) return "Another song by " + artistOf(g);
+  if (PF.src === "favs") return "Another pick from your Library";
+  const done = (ranIn === g ? ran : 0) + (g.track_id !== lastId || ranIn !== g ? 1 : 0);
+  if (auto && PF.src === "spotify" && PF.flt !== "all" && done >= autoN) {
+    const to = S.mode === PF.flt && match[g.i] ? stepOf(g) : null, how = { weird: "Weirder", underground: "Deeper", world: "Travel on" }[PF.flt];
+    return to ? `${how}: ${to.genre}` : `Another ${FLTS.find(x => x[0] === PF.flt)[1]} genre`;
+  }
+  const n = g.songs ? freshIn(g) : -1;
+  if (n >= 0) { const s = g.songs[n]; return `${s.track}, ${s.artist}`; }
+  return "More from " + g.genre;
+}
+function showUpNext() { let t = ""; try { t = upNext(); } catch {} $("upNext").hidden = !t; $("upTxt").textContent = t; $("upNext").disabled = !keep; }
+$("upNext").onclick = () => { if (keep) next(); };
 function renderRymNow() { // a RYM album from Play from: the genre, the album and its artist; the player under them
   const r = RYMMode.now(), on = !!r.playing, yt = r.type === "youtube";
   if (r.color) PAL(r.color);
@@ -962,7 +996,7 @@ function renderRymNow() { // a RYM album from Play from: the genre, the album an
   for (const b of [$("toggle"), $("miniToggle")]) { setIc(b, on ? "pause" : "play"); b.setAttribute("aria-label", on ? "Pause" : "Play"); }
   const fav = RYMMode.isFav(RYMMode.favKey());
   $("likeSong").disabled = true; $("likeSong").setAttribute("aria-pressed", false);
-  $("likeGenre").disabled = false; $("likeGenre").setAttribute("aria-pressed", fav); $("likeGenre").setAttribute("aria-label", fav ? "In your favorites" : "Keep this album");
+  $("likeGenre").disabled = false; $("likeGenre").setAttribute("aria-pressed", fav); $("likeGenre").setAttribute("aria-label", fav ? "In your Library" : "Keep this album");
   const songs = spAlbum() || r.type === "youtube" && RYMMode.progress && (RYMMode.progress() || { songs: [] }).songs.length > 1;
   $("next").disabled = false; $("prev").disabled = !songs && !rymBack.length; $("keepBtn").parentNode.style.display = "none"; // Keep playing and Same artist are for Every Noise's songs
   $("next").setAttribute("aria-label", songs ? "Next song" : "Next album"); $("prev").setAttribute("aria-label", songs ? "Back a song" : "Previous album");
@@ -1024,7 +1058,7 @@ $("shuffle").onclick = () => shuffle(); $("byNext").onclick = () => rymOn() ? ry
 // the ways to play, always on the Now screen: Keep playing and Stay with the artist
 $("keepBtn").onclick = () => setKeep(!keep); $("stayBtn").onclick = () => setStay(!stay);
 $("likeSong").onclick = () => !rymOn() && playing && likeSong(songOf(playing));
-$("likeGenre").onclick = () => { if (rymOn()) { toast(RYMMode.favNow() ? "Kept in your favorites" : "Taken out of your favorites"); return renderNow(); } if (playing) starGenre(playing); };
+$("likeGenre").onclick = () => { if (rymOn()) { toast(RYMMode.favNow() ? "Kept in your Library" : "Taken out of your Library"); return renderNow(); } if (playing) starGenre(playing); };
 $("gName").onclick = $("fOpen").onclick = () => { if (rymOn()) return openRymFav({ slug: RYMMode.now().slug }); if (playing) openPage(playing); };
 $("miniOpen").onclick = () => soundsOn() ? Sounds.reveal() : show("now");
 $("sArtist").onclick = () => playing && artistSheet(playing, artistOf(playing));
@@ -1267,13 +1301,24 @@ function renderPage(top) {
   const star = el("button", { className: "iconBtn", ariaLabel: isFavG(g.slug) ? "In your genres" : "Star this genre" }, ic("star")); star.setAttribute("aria-pressed", isFavG(g.slug)); star.onclick = () => starGenre(g);
   const pb = el("button", { className: "pPlay", ariaLabel: on ? "Pause" : "Play " + g.genre }, ic(on ? "pause" : "play")); pb.onclick = () => { if (playing === g) play(g); else startGenre(g); renderPage(); };
   const sub = isUnder() && g.uscore != null ? `Underground score ${Math.round(g.uscore)} of 100` : isWorld() && g.world ? `${g.kind} · ${g.places.join(", ")}` : isWeird() && g.score >= 0 ? `Weirdness ${Math.round(g.score)} of 100` : `Number ${num(g.rank)} of ${num(N)} by popularity`;
-  const head = el("div", { className: "pHead" }, el("div", { className: "pTop" }, backB, star), el("h1", { textContent: g.genre }), el("p", { textContent: sub }), pb);
+  const head = el("div", { className: "pHead" }, el("div", { className: "pTop" }, backB, star), el("h1", { textContent: g.genre }), el("p", { textContent: sub }), rymTwin(g), pb);
   head.style.setProperty("--gc", c); head.style.setProperty("--gOn", cOn);
   const tabs = seg([["listen", "Listen"], ["story", "Story"], ["similar", "Similar"]], pageTab, v => { pageTab = v; store.set("en-tab", v); renderPage(true); }, "seg");
   const body = el("div", { className: "pBody" }); body.style.setProperty("--gc", c); body.style.setProperty("--gOn", cOn);
   if (pageTab === "listen") listenTab(g, body); else if (pageTab === "story") storyTab(g, body); else similarTab(g, body);
   const oldHead = $("page").querySelector(".pHead"), keepTabs = top && !!oldHead && $("page").scrollTop >= oldHead.offsetHeight - 2; // switching tabs: stay just under the header
   $("page").replaceChildren(head, tabs, body); $("page").scrollTop = top ? (keepTabs ? $("page").querySelector(".pHead").offsetHeight : 0) : y;
+}
+// the same genre in RYM: its page when the archive has one by this name, else RYM's genres searched for the name
+let rymTwins = null;
+function rymTwin(g) {
+  if (!hasRym()) return null;
+  if (!RYMMode.loaded()) { loadRym().then(() => renderPage(), () => {}); return null; }
+  if (!rymTwins) { rymTwins = new Map(); const by = EN_GENRES.byName; for (const r of (RYMMode.all ? RYMMode.all() : RYMMode.list())) { const e = (r.near && by(r.near)) || by(r.name); if (e && !rymTwins.has(e.slug)) rymTwins.set(e.slug, r); } }
+  const r = rymTwins.get(g.slug), n = r && r.albums ? r.albums.length : 0;
+  const b = el("button", { className: "twin" }, el("span", { textContent: !r ? "Look for it on RYM" : (r.name.toLowerCase() === g.genre.toLowerCase() ? "Also on RYM" : "On RYM as " + r.name) + (n ? `, ${plural(n, "album")}` : "") }), ic("up"));
+  b.onclick = () => { if (r) return openRymFav({ slug: r.slug }); setMode("rym"); show("explore"); $("q").value = g.genre; $("q").oninput(); };
+  return b;
 }
 function listenTab(g, body) {
   if (!isExplore()) {
@@ -1393,7 +1438,7 @@ function renderLibrary() {
   for (const k of ["favs", "history"]) $("lib-" + k).setAttribute("aria-pressed", k === libTab);
   const box = $("libBody"), y = box.scrollTop;
   if (libTab === "favs") {
-    const q = el("input", { type: "search", placeholder: "Search favorites", value: libQ, autocomplete: "off", enterkeyhint: "search" });
+    const q = el("input", { type: "search", placeholder: "Search your Library", value: libQ, autocomplete: "off", enterkeyhint: "search" });
     q.oninput = () => { libQ = q.value; renderLibList(); };
     box.replaceChildren(el("label", { className: "find libFind" }, ic("search"), q), el("div", { id: "libKinds", className: "pills libKinds" }), el("div", { id: "libList" }),
       btn("link", "Bring favorites over from the website", importSheet));
@@ -1426,7 +1471,7 @@ function renderLibrary() {
     });
   }
   box.append(ul);
-  if (libTab === "history" && (hist.length || rymHist.length)) box.append(btn("link", "Clear the history", () => sheet("Clear the history?", b => b.append(el("p", { className: "quiet", textContent: `Forgets all ${plural(hist.length, "song")}${rymHist.length ? ` and ${plural(rymHist.length, "RYM album")}` : ""} heard. Your favorites stay.` }), el("div", { className: "pair" }, btn("btn", "Keep it", closeSheet), btn("btn primary", "Clear it", () => { hist = []; rymHist = []; store.set("en-hist", hist); store.set("en-rym-hist", rymHist); closeSheet(); renderLibrary(); }))))));
+  if (libTab === "history" && (hist.length || rymHist.length)) box.append(btn("link", "Clear the history", () => sheet("Clear the history?", b => b.append(el("p", { className: "quiet", textContent: `Forgets all ${plural(hist.length, "song")}${rymHist.length ? ` and ${plural(rymHist.length, "RYM album")}` : ""} heard. What you saved stays.` }), el("div", { className: "pair" }, btn("btn", "Keep it", closeSheet), btn("btn primary", "Clear it", () => { hist = []; rymHist = []; store.set("en-hist", hist); store.set("en-rym-hist", rymHist); closeSheet(); renderLibrary(); }))))));
   box.scrollTop = y;
 }
 function renderLibList() {
@@ -1452,7 +1497,7 @@ function renderLibList() {
     main.firstChild.style.background = g.color; main.onclick = () => openPage(g);
     const p = el("button", { className: "tog", ariaLabel: "Play " + g.genre }, ic(on && !isPaused() ? "pause" : "play")); p.onclick = () => { on ? play(g) : startGenre(g); renderLibList(); };
     return el("li", { className: on ? "on" : "" }, main, p);
-  }), "No genres yet. Press the star while one plays, or on a genre's page.", libKind === "genres" ? btn("big slim", "Shuffle my favorites", () => { setPF("favs", "all"); shuffle(); show("now"); }, "shuffle") : null);
+  }), "No genres yet. Press the star while one plays, or on a genre's page.", libKind === "genres" ? btn("big slim", "Shuffle what I saved", () => { setPF("favs", "all"); shuffle(); show("now"); }, "shuffle") : null);
   const songs = favS.map((s, n) => [s, n]).filter(([s]) => hit(s.t, s.a, (bySlug.get(s.g) || {}).genre));
   section("songs", "Songs", songs.map(([s, n]) => {
     const tg = el("button", { className: "tog", ariaLabel: `Take “${s.t}” out` }, ic("heart")); tg.setAttribute("aria-pressed", "true"); tg.onclick = () => { likeSong(s); renderLibList(); };
@@ -1463,21 +1508,21 @@ function renderLibList() {
     const main = el("button", { className: "main" }, el("i", { className: "dot" }), el("span", {}, el("b", { textContent: album ? f.album || "Untitled" : f.name }),
       el("small", { textContent: album ? [f.artist, f.year, f.name].filter(Boolean).join(" · ") : "RYM genre" })));
     main.firstChild.style.background = en ? en.color : "var(--accent)"; main.onclick = () => openRymFav(f);
-    return el("li", {}, main, star(`Take ${album ? "“" + (f.album || "Untitled") + "”" : f.name} out of your favorites`, () => dropKept("en-rym-favs", f.k)));
+    return el("li", {}, main, star(`Take ${album ? "“" + (f.album || "Untitled") + "”" : f.name} out of your Library`, () => dropKept("en-rym-favs", f.k)));
   }), "Nothing from RYM yet. Press the star on a RYM genre or album.");
   section("sounds", "Sounds", snd.filter(f => hit(f.title, f.by, (REALM_NAME[f.r] || [])[0])).map(f => {
     const [rn, rc] = REALM_NAME[f.r] || [f.r, "var(--accent)"];
     const main = el("button", { className: "main" }, el("i", { className: "dot" }), el("span", {}, el("b", { textContent: f.title || "Untitled" }), el("small", { textContent: [rn, f.play ? f.by : "A whole group"].filter(Boolean).join(" · ") })));
     main.firstChild.style.background = rc; main.onclick = () => openSoundFav(f);
-    return el("li", {}, main, star(`Take ${f.title || "it"} out of your favorites`, () => dropKept("en-realm-favs", f.k)));
+    return el("li", {}, main, star(`Take ${f.title || "it"} out of your Library`, () => dropKept("en-realm-favs", f.k)));
   }), "No sounds yet. Press the star next to a sound or a group in Sounds.");
-  if (!out.length) out.push(el("p", { className: "empty", textContent: t ? "Nothing in your favorites matches." : "Nothing kept yet. Press a star or a heart anywhere to keep it here." }));
+  if (!out.length) out.push(el("p", { className: "empty", textContent: t ? "Nothing saved matches." : "Nothing kept yet. Press a star or a heart anywhere to keep it here." }));
   box.replaceChildren(...out);
 }
 function importSheet() {
   sheet("Bring favorites over", body => {
     const ta = el("textarea", { placeholder: "Paste here" });
-    body.append(el("p", { className: "quiet", textContent: "On the website, open Your favorites and press Copy for the phone app. Send that text to this phone, then paste it here." }), ta,
+    body.append(el("p", { className: "quiet", textContent: "On the website, open Library and press Copy for the phone app. Send that text to this phone, then paste it here." }), ta,
       el("div", { className: "pair" }, btn("btn", "Cancel", closeSheet), btn("btn primary", "Add them", () => importFavs(ta.value))));
   });
 }
@@ -1527,7 +1572,7 @@ function syncSheet() {
       try { await GistSync.link(ta.value); closeSheet(); renderSync(); toast("Sync is on."); }
       catch (e) { msg.textContent = e.message; msg.hidden = false; go.disabled = false; go.textContent = "Start syncing"; }
     });
-    body.append(el("p", { className: "quiet", textContent: "On the website, open Your favorites and press Copy for the phone's sync (once sync is on there). Send that text to this phone and paste it here. Or paste a GitHub token that has only the gist box ticked." }), ta, msg,
+    body.append(el("p", { className: "quiet", textContent: "On the website, open Settings and press Copy for the phone's sync (once sync is on there). Send that text to this phone and paste it here. Or paste a GitHub token that has only the gist box ticked." }), ta, msg,
       el("div", { className: "pair" }, btn("btn", "Cancel", closeSheet), go));
   });
 }

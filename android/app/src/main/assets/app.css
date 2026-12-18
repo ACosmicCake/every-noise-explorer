@@ -338,3 +338,18 @@ button.gLink { display: inline; min-height: 0; min-width: 0; margin: 0; padding:
 
 /* the Library's kinds: one row that scrolls sideways, not three lines of pills */
 .libKinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; } .libKinds::-webkit-scrollbar { display: none; } .libKinds > button { flex: none; }
+
+/* ---------- the Now screen: what plays next, and where Shuffle picks from (one line; Change opens both choices) */
+.upNext { flex: none; display: flex; align-items: baseline; gap: 6px; width: 100%; min-height: 30px; padding: 4px 12px; border-radius: 15px; background: var(--panel2); color: var(--ink); font-size: 12px; text-align: left; }
+.upNext small { flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
+.upNext span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.upNext:disabled { opacity: 1; color: var(--ink2); } .upNext:disabled small { color: var(--ink2); }
+.pfBtn { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; padding: 4px 12px; border-radius: 14px; border: 1px solid var(--line); text-align: left; }
+.pfBtn > span { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
+.pfBtn small { font-size: 10.5px; color: var(--ink2); }
+.pfBtn b { font-size: 13px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pfBtn em { flex: none; font-style: normal; font-size: 12px; font-weight: 700; color: var(--accent); }
+#sheetBody .pfFlt { flex-wrap: wrap; }
+/* a genre's page: the same genre in RYM */
+.pHead .twin { display: inline-flex; align-items: center; gap: 4px; margin: 6px 62px 0 8px; padding: 3px 9px; min-height: 26px; border-radius: 13px; background: color-mix(in oklab, var(--gOn) 14%, transparent); color: inherit; font-size: 11.5px; font-weight: 700; text-align: left; }
+.pHead .twin .ic { width: 13px; height: 13px; flex: none; }
