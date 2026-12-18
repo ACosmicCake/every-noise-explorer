@@ -1043,6 +1043,7 @@
     if (state.player && state.player.tick) clearInterval(state.player.tick);
     if (state.player && state.player.kick) clearTimeout(state.player.kick);
     if (state.player && state.player.endT) clearTimeout(state.player.endT);
+    if (state.player && state.player.watch) clearInterval(state.player.watch);
     if (state.player) state.last = { g: state.player.g, a: state.player.a, type: state.player.type, onNow: state.onNow };
     state.player = null;
     if (PHONE) { for (const box of [nowBox, state.mount && state.mount.player]) if (box) { box.replaceChildren(); box.hidden = true; } }
@@ -1176,16 +1177,28 @@
           c.play(); kick(Math.min(1500, 400 + n * 200), n + 1);
         }, wait); };
         p.restart = () => { p.playing = true; p.msg = "Starting…"; p.kickEnd = Date.now() + 8000; kick(0); };
+        // Spotify's card can say it plays while nothing is heard: stuck loading, or a play() it quietly dropped. While
+        // it plays, its time moves about once a second; when it hasn't moved for 6 s it is asked to go on, and after
+        // 12 s the bar stops saying "playing" and the next press of play makes the card again.
+        p.moved = Date.now(); p.lastPos = -1;
+        p.watch = setInterval(() => {
+          if (state.player !== p) return clearInterval(p.watch);
+          if (!p.playing || !p.begun || p.stalled) return;
+          const idle = Date.now() - p.moved;
+          if (idle > 12000) { p.playing = false; p.stalled = true; note(p, "Spotify stopped answering. Press play to start it again"); }
+          else if (idle > 6000 && !p.nudged) { p.nudged = true; try { c.resume(); } catch {} }
+        }, 1000);
         c.addListener("ready", () => { if (state.player !== p) return; p.kickEnd = Date.now() + 8000; kick(0); });
         c.addListener("error", e => { const m = String((e.data && e.data.message) || ""); if (state.player === p && !p.begun && /no list|not loaded|cannot perform/i.test(m)) kick(300); });
         const heard = u => { if (state.player !== p || !/^spotify:track:/.test(u || "") || u === p.track) return; p.track = u; checkSaved(p); announce(); }; // the song playing, for the heart
         // Spotify's album player names only the album, not the song in it, so the heart would save the album. With
         // Spotify linked, the album's songs are fetched and the one playing is told by its length, in album order.
         if (spLinked() && SL().albumTracks) SL().albumTracks(a.spotify.id).then(t => { if (state.player === p && t.length) { p.songs = t; if (p.at) whichSong(p, { duration: p.at.dur, position: p.at.pos }); } }, () => {});
-        c.addListener("playback_started", e => { const d = e.data || {}; if (state.player !== p) return; p.begun = true; clearTimeout(p.kick); heard(d.playingURI); });
+        c.addListener("playback_started", e => { const d = e.data || {}; if (state.player !== p) return; if (!p.begun) p.moved = Date.now(); p.begun = true; clearTimeout(p.kick); heard(d.playingURI); });
         c.addListener("playback_update", e => {
           const d = e.data || {}; if (state.player !== p) return;
-          if (!d.isPaused || d.isBuffering) { p.begun = true; clearTimeout(p.kick); } // starting: asking again could start it over
+          if (d.playingURI && (!d.isPaused || d.isBuffering)) { if (!p.begun) p.moved = Date.now(); p.begun = true; clearTimeout(p.kick); } // starting: asking again could start it over (the first "buffering", with no song yet, isn't a start)
+          if (!d.isPaused && d.playingURI && (d.position || 0) !== p.lastPos) { if (p.lastPos >= 0 || d.position > 0) { p.moved = Date.now(); p.nudged = false; if (p.stalled) { p.stalled = false; p.msg = ""; } } p.lastPos = d.position || 0; }
           heard(d.playingURI); whichSong(p, d);
           if (!p.begun) return; // until it starts, "paused" only means the album is still loading
           if (!d.isPaused) { p.byHand = false; clearTimeout(p.endT); }
@@ -1193,8 +1206,9 @@
           // the album's last song ran out: Spotify stops there (between songs it goes straight on), so the next album follows
           if (d.isPaused && !p.byHand && was && was.dur > 0 && was.pos >= was.dur - 2000 && (!d.position || d.position >= (d.duration || was.dur) - 1500))
             { clearTimeout(p.endT); p.endT = setTimeout(() => { if (state.player === p && !p.playing && !p.byHand) albumOver(p); }, 1500); }
-          const on = !d.isPaused, prev = on && d.position > 0 ? !!(d.duration && d.duration <= 30500) : !!p.preview;
+          const on = !d.isPaused && !p.stalled, prev = on && d.position > 0 ? !!(d.duration && d.duration <= 30500) : !!p.preview;
           const msg = on && d.position > 0 ? (prev ? "30-second previews: log in to Spotify in this browser for whole tracks" : "") : p.msg;
+          if (on && !p.playing) p.moved = Date.now();
           if (on !== p.playing || msg !== p.msg || prev !== p.preview) { p.playing = on; p.msg = msg; p.preview = prev; announce(); if (PHONE) { const n = playerBox() && playerBox().querySelector(".rymPlayHead small"); if (n) n.textContent = msg || "Playing"; } }
         });
       });
@@ -1247,7 +1261,8 @@
       if (p.playing) { p.playing = false; clearTimeout(p.kick); try { p.ctl.pause(); } catch {} } else p.restart();
       announce(); return;
     }
-    if (p.ctl) { p.playing = !p.playing; p.byHand = !p.playing; p.ctl.togglePlay(); announce(); return; } // the state first: Spotify can answer before togglePlay returns
+    if (p.ctl && p.stalled) return play(p.g, p.a, p.type); // Spotify's card stopped answering: a new one
+    if (p.ctl) { p.playing = !p.playing; p.byHand = !p.playing; if (p.playing) { p.moved = Date.now(); p.nudged = false; } p.ctl.togglePlay(); announce(); return; } // the state first: Spotify can answer before togglePlay returns
     if (p.type === "spotify" && IN_APP && window.Sp && window.Sp.remote) { // the album plays in the Spotify app: pause or go on there
       (p.playing ? window.Sp.remote.pause() : window.Sp.remote.resume()).catch(e => note(p, (e && e.message) || "Spotify didn't answer"));
       p.playing = !p.playing; announce(); return;
