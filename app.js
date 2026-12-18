@@ -1213,14 +1213,14 @@ function favKeep() {
 }
 function favGenre(g) {
   const on = isFavG(g); favG = on ? favG.filter(k => k !== g.slug) : [g.slug, ...favG]; favSave();
-  SpotifyLink.toast(on ? `Took ${g.genre} out of your favorites` : `Added ${g.genre} to your favorites`);
+  SpotifyLink.toast(on ? `Took ${g.genre} out of your Library` : `Starred ${g.genre}: it is in your Library`);
 }
 function favSong(g, onlyAdd) { // the S key only adds; the buttons add or take out
   const at = favAt(g);
-  if (at >= 0) { if (onlyAdd) return SpotifyLink.toast("Already in your favorites."); favS.splice(at, 1); favSave(); return SpotifyLink.toast(`Took “${g.track}” out of your favorites`); }
+  if (at >= 0) { if (onlyAdd) return SpotifyLink.toast("Already in your Library."); favS.splice(at, 1); favSave(); return SpotifyLink.toast(`Took “${g.track}” out of your Library`); }
   const { track, artist, track_id, url, page, preview, spare, via } = g;
   favS.unshift({ id: songKey(g), track, artist, of: artistOf(g), track_id, url, page, preview, spare, via, g: g.slug, genre: g.genre });
-  favSave(); SpotifyLink.toast(`Saved “${track}” by ${artist} to your favorites`);
+  favSave(); SpotifyLink.toast(`Kept “${track}” by ${artist} in your Library`);
 }
 SpotifyLink.elsewhere = g => favSong(g, true); // the S key and the heart, for a song that isn't on Spotify
 function syncFav() {
@@ -1230,15 +1230,25 @@ function syncFav() {
   syncSave();
   if (libIs("saved")) renderFavList();
 }
-function showFavBox(g) { // under the Spotify button: the site's own favorites, and where else to look for a song that isn't on Spotify
+// one way to keep a song: the heart. It goes in the Library, and also in Spotify's Liked Songs when Spotify is linked
+function keepSong(g, onlyAdd) {
+  const add = favAt(g) < 0, st = SpotifyLink.status(g);
+  if (!add && onlyAdd) return SpotifyLink.toast("Already in your Library.");
+  favSong(g);
+  if (add && st.linked && !st.none && !st.saved && !st.working) SpotifyLink.save(g);
+}
+function heartTitle(g) {
+  const on = favAt(g) >= 0, st = SpotifyLink.status(g);
+  return on ? "In your Library. Press to take it out" : "Keep this song in your Library" + (st.linked && !st.none ? " and Spotify's Liked Songs" : "") + " (S)";
+}
+function showFavBox(g) { // under the genre's song: the heart, and where else to look for a song that isn't on Spotify
   const box = $("favBox"); if (!box || S.sel !== g) return;
-  const on = favAt(g) >= 0, off = SpotifyLink.status(g).none, ext = (t, href, icon = "out") => el("a", { className: "ext", href, target: "_blank", rel: "noopener" }, ic(icon), t);
-  const b = el("button", { className: off ? "wide save" + (on ? " saved" : "") : "link", ariaPressed: String(on) }, ic("star"),
-    off ? on ? "In my favorites" : "Save to my favorites" : on ? "In my favorites on this site" : "Save to my favorites on this site");
-  b.title = on ? "Press to take it out of your favorites" : off ? "Kept in this browser. Shortcut: S" : "Kept in this browser";
-  b.onclick = () => favSong(g);
-  box.replaceChildren(...(off ? [el("p", { className: "quiet", textContent: "This song isn't on Spotify. Keep it here instead, or look for it elsewhere:" })] : []), b,
-    ...(off ? [el("div", { className: "where" }, ytDownload(g, ext("Find & download on YouTube", ytFind(g), "down")), ext("Look for it on Spotify", spFind(g)))] : []));
+  const on = favAt(g) >= 0, st = SpotifyLink.status(g), off = st.none, ext = (t, href, icon = "out") => el("a", { className: "ext", href, target: "_blank", rel: "noopener" }, ic(icon), t);
+  const b = el("button", { className: "wide save" + (on ? " saved" : ""), ariaPressed: String(on), title: heartTitle(g) }, ic("heart"), on ? "In your Library" : "Keep this song");
+  b.onclick = () => keepSong(g);
+  const note = st.linked && !off ? (st.saved ? "In your Spotify library too." : "Also saves it to your Liked Songs on Spotify.") : st.card && !off ? "Spotify's + on its card saves it to Spotify too." : "";
+  box.replaceChildren(b, ...(note ? [el("p", { className: "quiet", textContent: note })] : []),
+    ...(off ? [el("p", { className: "quiet", textContent: "This song isn't on Spotify. Look for it elsewhere:" }), el("div", { className: "where" }, ytDownload(g, ext("Find & download on YouTube", ytFind(g), "down")), ext("Look for it on Spotify", spFind(g)))] : []));
 }
 // ---------- the one Favorites page: Every Noise's genres and songs, RYM's genres and albums, and Sounds, with a filter
 // and a search. RYM's are kept by rym.js ("en-rym-favs") and the Sounds' by realms.js ("en-realm-favs").
@@ -1481,9 +1491,9 @@ $("forBtn").onclick = () => { renderFor(); openLib("foryou"); };
 function syncSave() {
   document.body.toggleAttribute("data-splinked", SpotifyLink.linked()); // linked: the heart saves, also beside Spotify's card
   if (window.RYMMode && (isRym() || (RYMMode.onAir && RYMMode.onAir()))) return rymSave(); // not rymBar(): this can run before it is defined
-  const g = dockG(), s = g ? SpotifyLink.status(g) : {}, b = $("dSave"), fav = !!g && s.none && favAt(g) >= 0;
-  b.disabled = !g || s.working; b.setAttribute("aria-pressed", s.none ? fav : !!s.saved);
-  b.title = s.none ? fav ? "In your favorites on this site" : "Not on Spotify: save it to your favorites here (S)" : s.card ? "Save it with the + on the Spotify card" : !s.linked ? "Link Spotify to save this song" : s.saved ? "In your Spotify library" : "Save to Spotify (S)";
+  const g = dockG(), s = g ? SpotifyLink.status(g) : {}, b = $("dSave");
+  b.disabled = !g || s.working; b.setAttribute("aria-pressed", !!g && favAt(g) >= 0);
+  b.title = g ? heartTitle(g) : "Keep this song";
   b.setAttribute("aria-label", b.title);
 }
 SpotifyLink.onchange = () => { syncSave(); if (S.sel) { showSongs(S.sel); showFavBox(S.sel); } };
@@ -1491,8 +1501,11 @@ function rymSave() { // RYM mode: the heart keeps the album playing (rym.js deci
   const n = window.RYMMode && RYMMode.now(), h = (n && n.heart) || { on: false, title: "Nothing playing", off: true }, b = $("dSave");
   b.disabled = !!h.off; b.setAttribute("aria-pressed", !!h.on); b.title = h.title; b.setAttribute("aria-label", h.title);
 }
-SpotifyLink.onkey = () => { if (!rymBar() || !window.RYMMode) return false; RYMMode.save(true); return true; }; // S in RYM mode keeps the album, never a song of Every Noise's
-$("dSave").onclick = () => { if (rymBar() && window.RYMMode) return RYMMode.save(); const g = dockG(); if (g) SpotifyLink.status(g).none ? favSong(g) : SpotifyLink.save(g); };
+SpotifyLink.onkey = () => { // S: keeps what is playing, never takes it out
+  if (rymBar() && window.RYMMode) { RYMMode.save(true); return true; }
+  const g = dockG(); if (!g) return false; keepSong(g, true); return true;
+}; // S in RYM mode keeps the album, never a song of Every Noise's
+$("dSave").onclick = () => { if (rymBar() && window.RYMMode) return RYMMode.save(); const g = dockG(); if (g) keepSong(g); };
 function playFrom(h) { const [g, id] = h; if (g !== S.sel) select(g, false); playSong(g, Math.max(0, (g.songs || []).findIndex(o => o.track_id === id)), true); centre(g); }
 function goBack() { const h = back.pop(); if (!h) return; if (playing) fwd.push([playing, playing.track_id]); playFrom(h); }
 function goForward() { const h = fwd.pop(); if (!h) return; if (playing) back.push([playing, playing.track_id]); playFrom(h); }
@@ -1527,6 +1540,23 @@ let detailTab = "listen"; try { const t = localStorage.getItem("en-tab"); if (TA
 function showTab() {
   document.querySelectorAll("#detail .pane").forEach(p => { p.hidden = p.id !== "pane-" + detailTab; p.setAttribute("aria-labelledby", p.id.replace("pane", "tab")); });
   document.querySelectorAll("#detail .tabs button").forEach(b => { const on = b.id === "tab-" + detailTab; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
+}
+// the same genre on RYM: its page when the archive has one by this name, else a search there for the name
+let rymTwins = null, rymTwinWant = null;
+function rymTwinOf(g) {
+  if (!(window.RYMMode && RYMMode.loaded())) return null;
+  if (!rymTwins) { rymTwins = new Map(); const by = EN_GENRES.byName; for (const r of (RYMMode.all ? RYMMode.all() : RYMMode.list())) { const e = (r.near && by(r.near)) || by(r.name); if (e && !rymTwins.has(e.i)) rymTwins.set(e.i, r); } }
+  return rymTwins.get(g.i) || null;
+}
+function rymTwin(g) {
+  if ($("mRym").hidden) return []; // no archive here
+  const r = rymTwinOf(g), n = r && r.albums ? r.albums.length : 0;
+  const b = el("button", { className: "twin", title: r ? "Open it in RYM mode (Y comes back)" : "Look for it among RYM's genres" }, r ? `Also on RYM: ${r.name}${n ? `, ${n} album${n === 1 ? "" : "s"}` : ""}` : "Look for it on RYM", ic("up"));
+  b.onclick = () => {
+    if (r) { S.rymGenre = r.slug; if (isRym() && RYMMode.loaded()) { RYMMode.select(r.slug); saveHash(); } else setMode("rym"); return; }
+    rymQ = g.genre; S.rymGenre = null; rymTwinWant = g; setMode("rym");
+  };
+  return [b];
 }
 function renderDetail(g) {
   const btn = (cls, txt, fn, icon) => { const b = el("button", { className: cls }, icon ? ic(icon) : null, txt); b.onclick = fn; return b; };
@@ -1570,11 +1600,11 @@ function renderDetail(g) {
   }));
   $("detail").replaceChildren(
     el("div", { className: "face" }, el("p", { textContent: isUnder() ? `Underground score ${Math.round(g.uscore)} of 100` : isWorld() && g.world ? `${g.kind}, ${g.places.join(", ")}` : isWeird() && g.score >= 0 ? `Weirdness ${Math.round(g.score)} of 100` : `Number ${g.rank.toLocaleString("en")} of ${N.toLocaleString("en")} by popularity` }), star, close, el("h2", { textContent: g.genre }),
-      el("div", { className: "song" }, pb, el("div", {}, el("strong", { id: "sTrack", textContent: g.track }), el("span", { id: "sArtist", textContent: g.artist })))),
+      el("div", { className: "song" }, pb, el("div", {}, el("strong", { id: "sTrack", textContent: g.track }), el("span", { id: "sArtist", textContent: g.artist }))), ...rymTwin(g)),
     tabBar, el("div", { className: "in" },
       el("div", { className: "pane", id: "pane-listen", role: "tabpanel" },
         el("p", { className: "err", id: "playErr", hidden: true, textContent: "This song can't be played here. Try the Spotify link below." }),
-        SpotifyLink.mount(g), el("div", { id: "favBox" }), ...moves, songsBox, alsoBox, freeBox),
+        el("div", { id: "favBox" }), ...moves, songsBox, alsoBox, freeBox),
       el("div", { className: "pane", id: "pane-story", role: "tabpanel" }, ...why, ...about(g), el("div", { id: "tree" })),
       el("div", { className: "pane", id: "pane-similar", role: "tabpanel" },
         el("h3", { textContent: "How it sounds, 0 to 100" }), bigPrint(g),
@@ -2019,7 +2049,7 @@ const rymBar = () => isRym() || rymCarry(); // the bar shows and controls RYM's 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261217a";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261218a";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2037,7 +2067,9 @@ function enterRym() {
   $("q").value = rymQ; $("q").placeholder = "Search RYM genres";
   if (S.view !== "map" && S.view !== "list") setView("map"); else rymView();
   setAccent(); syncPlay();
-  loadRym().then(rymOnly).then(() => { if (isRym() && !document.body.dataset.realm) { if (rymAlbumWant) { RYMMode.want(rymAlbumWant.slug, rymAlbumWant.key); rymAlbumWant = null; } RYMMode.open({ genre: S.rymGenre, q: rymQ }); } },
+  loadRym().then(rymOnly).then(() => { if (isRym() && !document.body.dataset.realm) {
+    if (rymTwinWant) { const g = rymTwinWant; rymTwinWant = null; RYMMode.load().then(() => { const r = isRym() && rymTwinOf(g); if (!r) return; rymQ = $("q").value = ""; RYMMode.search(""); S.rymGenre = r.slug; RYMMode.select(r.slug); saveHash(); }, () => {}); } /* Look for it on RYM: its page, when there is one by that name */
+    if (rymAlbumWant) { RYMMode.want(rymAlbumWant.slug, rymAlbumWant.key); rymAlbumWant = null; } RYMMode.open({ genre: S.rymGenre, q: rymQ }); } },
     () => { SpotifyLink.toast("Couldn't load RYM mode.", true); setMode("explore", false); });
 }
 function leaveRym() {
@@ -2828,7 +2860,7 @@ addEventListener("hashchange", loadHash);
 // RYM mode's flag: a few bytes saying the archive is there (a copy without it hides the mode)
 {
   const f = el("script", { src: "data/rym-flag.js?v=" + Date.now() });
-  f.onload = () => { if (!window.RYM_PACK) return; $("mRym").hidden = false; renderPF(); if (rymWant) { rymWant = false; setMode("rym"); } };
+  f.onload = () => { if (!window.RYM_PACK) return; $("mRym").hidden = false; renderPF(); if (S.sel && !isRym()) renderDetail(S.sel); /* its link to RYM */ if (rymWant) { rymWant = false; setMode("rym"); } };
   f.onerror = () => f.remove();
   document.head.append(f);
 }

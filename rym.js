@@ -1356,7 +1356,8 @@
     }
     const d = $("detail");
     const star = starBtn(keyG(g), g.name, "btn icon bare fav rymFav", () => favG(g));
-    d.replaceChildren(el("div", { class: "face" }, el("p", {}, sub), star, close, el("h2", {}, g.name), song), tabs, el("div", { class: "in rymIn" }, panes.albums, panes.about));
+    const twin = en && window.EN_GENRES.show ? el("button", { class: "twin", type: "button", title: "Open it on Every Noise's map", onclick: () => window.EN_GENRES.show(en) }, "On Every Noise: " + en.genre, ic("up")) : null; // the same genre on the other side
+    d.replaceChildren(el("div", { class: "face" }, el("p", {}, sub), star, close, el("h2", {}, g.name), song, twin), tabs, el("div", { class: "in rymIn" }, panes.albums, panes.about));
     d.hidden = false; d.scrollTop = 0; d.dataset.rym = g.slug;
     document.body.dataset.detail = "";
     showTab(); syncFace();
@@ -1653,6 +1654,7 @@
     want, progress, seek, volume, skipSong,
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
     list: () => state.list || [],
+    all: () => (state.pack && state.pack.genres) || [], // every genre, whatever the search and filters
     stop: () => { state.onNow = false; stopPlayer(); }, // something else plays now
     onAir: () => !PHONE && !!state.player, // an album is in the website's bar, playing or paused
     save: saveNow, toggle, next: () => step(1), prev: () => step(-1), shuffle, shuffleAll, now: () => state.now,
