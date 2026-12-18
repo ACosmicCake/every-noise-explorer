@@ -12,7 +12,7 @@ body:not([data-realm]) :is(#rStage, #rPanel, #rFilters, #rDock, #rSearch, #rFavs
 #rTip em { display: block; opacity: .8; }
 #rHits em { color: var(--ink2); font-size: 13px; }
 :is(#rPanel, #rFilters) .face .alt { font-style: italic; margin: -6px 0 8px; opacity: .85; }
-#rEmpty { position: fixed; inset: 0; display: grid; place-items: center; padding: 120px var(--gap) calc(var(--dock) + 40px); pointer-events: none; }
+#rEmpty { position: fixed; inset: 0; display: grid; place-items: center; padding: 120px var(--gap) calc(var(--dock) + var(--navb) + 40px); pointer-events: none; }
 #rEmpty .card { max-width: 460px; padding: 24px 28px; pointer-events: auto; }
 #rEmpty h2 { font-size: 30px; font-weight: 700; font-stretch: 80%; margin-bottom: 8px; }
 #rEmpty p + p { margin-top: 10px; }
@@ -25,10 +25,10 @@ body:not([data-realm]) :is(#rStage, #rPanel, #rFilters, #rDock, #rSearch, #rFavs
 #rHits b { color: var(--ink2); font-weight: 400; font-size: 13px; }
 .badge { flex: none; padding: 1px 8px; border-radius: 10px; background: color-mix(in oklab, var(--accent) 18%, transparent); color: var(--ink); font-size: 12px; font-weight: 600; white-space: nowrap; }
 
-#rPanel { position: fixed; z-index: 6; right: var(--gap); top: calc(44px + var(--gap) * 2); bottom: calc(var(--dock) + var(--gap) * 2); width: 380px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
-body[data-realm] #rPanel { bottom: calc(var(--rdock, var(--dock)) + var(--gap) * 2); }
+#rPanel { position: fixed; z-index: 6; right: var(--gap); top: calc(44px + var(--gap) * 2); bottom: calc(var(--dock) + var(--navb) + var(--gap) * 2); width: 380px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+body[data-realm] #rPanel { bottom: calc(var(--rdock, var(--dock)) + var(--navb) + var(--gap) * 2); }
 /* the filters: on the left, under the buttons over the map, beside whatever is open on the right */
-#rFilters { position: fixed; z-index: 6; left: var(--gap); top: calc(44px + 34px + var(--gap) * 3); bottom: calc(var(--rdock, var(--dock)) + var(--gap) * 2); width: 340px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+#rFilters { position: fixed; z-index: 6; left: var(--gl); top: calc(44px + 34px + var(--gap) * 3); bottom: calc(var(--rdock, var(--dock)) + var(--navb) + var(--gap) * 2); width: 340px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
 #rFilters[hidden] { display: none; }
 :is(#rPanel, #rFilters) .face { position: relative; background: var(--accent); color: var(--on); padding: 18px 20px 20px; }
 :is(#rPanel, #rFilters) .face h2 { font-size: clamp(26px, 2.4vw, 36px); font-weight: 700; font-stretch: 78%; line-height: 1.05; overflow-wrap: anywhere; margin: 8px 96px 10px 0; }
@@ -60,7 +60,7 @@ body[data-realm] #rPanel { bottom: calc(var(--rdock, var(--dock)) + var(--gap) *
 .k-recorded { color: #2f8a4c; } .k-converted { color: #b56a12; } .k-sonified { color: #7a4fc2; } .k-recreated { color: #b03a5b; } .k-live { color: #d0453a; }
 :is(#rPanel, #rFilters) .note { margin-top: 12px; }
 
-#rDock { position: fixed; z-index: 7; left: var(--gap); right: var(--gap); bottom: var(--gap); min-height: var(--dock); display: grid; grid-template: "embed embed embed embed" auto "now ctl wave side" var(--dock) / minmax(220px, 1.4fr) auto minmax(140px, 1fr) auto; column-gap: 20px; align-items: center; padding: 0 20px 0 16px; border-radius: 26px; border: 1px solid var(--line); background: var(--panel); }
+#rDock { position: fixed; z-index: 7; left: var(--gl); right: var(--gap); bottom: var(--gap); min-height: var(--dock); display: grid; grid-template: "embed embed embed embed" auto "now ctl wave side" var(--dock) / minmax(220px, 1.4fr) auto minmax(140px, 1fr) auto; column-gap: 20px; align-items: center; padding: 0 20px 0 16px; border-radius: 26px; border: 1px solid var(--line); background: var(--panel); }
 #rEmbed { grid-area: embed; margin: 12px -4px 0 0; max-width: 720px; }
 #rEmbed[hidden] { display: none; }
 #rEmbed iframe, #rEmbed > div { display: block; width: 100%; border: 0; border-radius: 14px; background: var(--wash); }
@@ -87,7 +87,7 @@ body:not([data-realm]) #realmBtn[data-playing]::after { content: ""; width: 9px;
 
 @media (max-width: 900px) {
   #rSearch { order: 9; flex: 1 0 100%; max-width: none; margin: 0; }
-  :is(#rPanel, #rFilters) { left: var(--gap); right: var(--gap); top: auto; width: auto; max-height: 46dvh; bottom: calc(var(--dock) + var(--gap) * 2); }
+  :is(#rPanel, #rFilters) { left: var(--gl); right: var(--gap); top: auto; width: auto; max-height: 46dvh; bottom: calc(var(--dock) + var(--navb) + var(--gap) * 2); }
   #rDock { grid-template: "embed embed embed" auto "now ctl side" var(--dock) / minmax(0, 1fr) auto auto; column-gap: 6px; padding: 0 10px; }
   #rDock .wave, #rDock .vol, #rAny { display: none; }
   #rNow strong { font-size: 16px; }
@@ -97,7 +97,7 @@ body:not([data-realm]) #realmBtn[data-playing]::after { content: ""; width: 9px;
 #rNow a.more, #rPanel a.more { white-space: nowrap; }
 :is(#rPanel, #rFilters) .fetchmore { margin: 10px 0 2px; width: 100%; justify-content: center; }
 /* the buttons for what isn't on a world map (the IPA chart), and the way into everything in the realm */
-#rOff { position: fixed; z-index: 5; left: var(--gap); top: calc(44px + var(--gap) * 2); display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 420px - var(--gap) * 3); }
+#rOff { position: fixed; z-index: 5; left: var(--gl); top: calc(44px + var(--gap) * 2); display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 420px - var(--gap) * 3); }
 #rOff[hidden] { display: none; }
 #rOff .chip { height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 17px; background: var(--panel); color: var(--ink); font-size: 14px; }
 #rOff .chip:hover { background: var(--wash); }
@@ -115,7 +115,7 @@ body:not([data-realm]) #realmBtn[data-playing]::after { content: ""; width: 9px;
 .rmini .pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); box-shadow: 0 0 0 3px rgba(0,0,0,.35); }
 .rmini .pin[hidden] { display: none; }
 :is(#rPanel, #rFilters) .mapcap { margin: 6px 2px 0; font-size: 12px; color: var(--ink2); }
-@media (max-width: 900px) { #rOff { top: auto; bottom: calc(var(--rdock, var(--dock)) + var(--gap) * 2); max-width: none; right: var(--gap); } body:is([data-rpanel], [data-rfilt]) #rOff { display: none; } }
+@media (max-width: 900px) { #rOff { top: auto; bottom: calc(var(--rdock, var(--dock)) + var(--navb) + var(--gap) * 2); max-width: none; right: var(--gap); } body:is([data-rpanel], [data-rfilt]) #rOff { display: none; } }
 
 /* filters (Earth): chosen chips take the realm's colour; ones nothing would match are faint */
 :is(#rPanel, #rFilters) .filters .chip[aria-pressed=true], #rOff .chip.filt[aria-pressed=true] { background: color-mix(in oklab, var(--realm, var(--accent)) 28%, var(--panel)); border-color: var(--realm, var(--accent)); }
