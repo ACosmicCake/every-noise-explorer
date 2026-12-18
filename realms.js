@@ -719,7 +719,7 @@ function build() {
         el("label", { className: "vol", title: "Volume" }, ic("vol"), el("input", { type: "range", id: "rVol", min: 0, max: 100, value: Math.round(audio.volume * 100), ariaLabel: "Volume" })))));
   const search_ = el("div", { className: "search", id: "rSearch" }, ic("search"), el("input", { id: "rQ", type: "search", autocomplete: "off", spellcheck: false, ariaLabel: "Search this realm", placeholder: "Search this realm" }), el("div", { id: "rHits", className: "panel", hidden: true }));
   const favB = el("button", { id: "rFavs", className: "btn icon", ariaLabel: "Your favorites from every realm", title: "Your favorites from every realm" }, ic("star"));
-  $("realmWrap").after(search_, favB);
+  $("topbar").prepend(search_, favB); // the realm's own search, where the music map's is
   favB.onclick = () => window.EN_FAVS ? window.EN_FAVS.show("sounds") : panelFor === "favs" ? select(null) : showFavs(); // the site's one Favorites page
   $("rQ").addEventListener("input", e => search(e.target.value));
   $("rQ").addEventListener("keydown", e => { if (e.key === "Enter") { const b = $("rHits").querySelector("button"); if (b) b.click(); } if (e.key === "Escape") { $("rHits").hidden = true; e.target.blur(); } });

@@ -250,6 +250,23 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
+    await check("the rail opens the Library and Settings, and the lenses are in the top bar", async () => {
+      const { p, ctx, errors } = await page(browser);
+      await p.setViewportSize({ width: 1440, height: 900 });
+      expect(await p.isVisible("#mode"), "Weird isn't in sight");
+      expect(!(await p.evaluate(() => document.body.dataset.filters)), "Filters is open before it was asked for");
+      await p.click("#mode");
+      await p.waitForFunction(() => document.body.dataset.mode === "weird" && document.body.dataset.filters === "open", null, { timeout: 5000 });
+      await p.click("#favBtn");
+      expect(await p.evaluate(() => document.querySelector("#libDialog").open && !document.querySelector("#favBody").hidden), "the Library didn't open on Saved");
+      await p.click("#histBtn");
+      expect(await p.evaluate(() => document.querySelector("#favBody").hidden && !document.querySelector("#histBody").hidden), "History didn't show");
+      await p.click("#libClose"); await p.click("#spBtn");
+      expect(/Sync with your phone/.test(await p.textContent("#syncHost")), "sync isn't in Settings");
+      expect(!errors.length, errors.join("; "));
+      await ctx.close();
+    });
+
     await check("the service worker and manifest are served", async () => {
       const ctx = await browser.newContext(), p = await ctx.newPage();
       await p.goto(BASE, { waitUntil: "load" });

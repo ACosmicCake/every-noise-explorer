@@ -9,7 +9,7 @@
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#16161B"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://p.scdn.co" crossorigin><link rel="preconnect" href="https://open.spotify.com"><link rel="dns-prefetch" href="https://api.spotify.com"><link rel="dns-prefetch" href="https://www.youtube.com"><link rel="dns-prefetch" href="https://www.googleapis.com"><!-- songs start sooner: the connections are ready before the first click -->
-<link rel="stylesheet" href="style.css?v=20261218a">
+<link rel="stylesheet" href="style.css?v=20261218b">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -55,6 +55,24 @@
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
 </svg>
 
+<nav id="nav" aria-label="Main">
+  <span class="navLogo" title="Every Noise Explorer"><svg id="logo" viewBox="-50 -50 100 100" aria-hidden="true"><g fill="none" stroke="var(--ink2)" stroke-opacity=".7" stroke-width="3" stroke-linecap="round"><path d="M-26 -18Q-13 -28 0 -26"/><path d="M0 -26Q15 -26 26 -16"/><path d="M-26 -18Q-25 -4 -16 4"/><path d="M0 -26Q2 -10 12 0"/><path d="M26 -16Q22 -6 12 0"/><path d="M-16 4Q-2 -2 12 0"/><path d="M-16 4Q-26 12 -28 24"/><path d="M-16 4Q-12 18 -2 26"/><path d="M12 0Q2 12 -2 26"/><path d="M12 0Q24 6 28 20"/><path d="M-28 24Q-16 32 -2 26"/><path d="M-2 26Q14 30 28 20"/><path d="M26 -16Q36 2 28 20"/></g><circle cx="-26" cy="-18" r="6.2" fill="#f0532d"/><circle cx="0" cy="-26" r="5.2" fill="#e8a20c"/><circle cx="26" cy="-16" r="6.7" fill="#e8a20c"/><circle cx="-16" cy="4" r="7.2" fill="#f0532d"/><circle cx="12" cy="0" r="7.2" fill="#3f9b1f"/><circle cx="-28" cy="24" r="5.2" fill="#a24fd0"/><circle cx="-2" cy="26" r="6.7" fill="#2f7de0"/><circle cx="28" cy="20" r="5.7" fill="#3f9b1f"/></svg></span>
+  <button id="nExplore" class="nv" aria-current="page" title="The genre map"><svg class="ic"><use href="#i-map"/></svg><span>Explore</span></button>
+  <div class="menu" id="realmWrap">
+    <button id="realmBtn" class="nv" aria-expanded="false" aria-controls="realmMenu" title="Other kinds of sound: animals, languages, the Earth, radio, instruments"><svg class="ic"><use href="#i-globe"/></svg><span>Sounds</span><span id="realmLbl" hidden>Music</span></button>
+    <div id="realmMenu" class="panel pop side" role="group" aria-label="Realm" hidden>
+      <button data-realm="music" aria-pressed="true"><strong>Music</strong><span>Every genre, back to the map</span></button>
+      <button data-realm="animals" aria-pressed="false"><strong>Animals</strong><span>Birds, insects, frogs, mammals, sea life</span></button>
+      <button data-realm="languages" aria-pressed="false"><strong>Languages and voices</strong><span>Speech, the IPA chart, the voice</span></button>
+      <button data-realm="earth" aria-pressed="false"><strong>Earth</strong><span>Rain, storms, rivers, ice and fire, where each was recorded</span></button>
+      <button data-realm="places" aria-pressed="false"><strong>Radio</strong><span>Live stations from every country</span></button>
+      <button data-realm="instruments" aria-pressed="false"><strong>Instruments</strong><span>Sounds, photos and histories</span></button>
+    </div>
+  </div>
+  <button id="favBtn" class="nv" title="Your favorites, listening history and picks for you"><svg class="ic"><use href="#i-star"/></svg><span>Library</span></button>
+  <span class="grow"></span>
+  <button id="spBtn" class="nv" title="Settings: Spotify, YouTube, sync, look and help"><svg class="ic"><use href="#i-gear"/></svg><span>Settings</span><span id="spLabel" hidden>Settings</span></button>
+</nav>
 <!-- ground: the map, or the list -->
 <main id="stage">
   <div id="mapWrap">
@@ -72,29 +90,10 @@
 </main>
 
 <header id="topbar">
-  <h1 class="brand"><svg id="logo" viewBox="-50 -50 100 100" aria-hidden="true"><g fill="none" stroke="var(--ink2)" stroke-opacity=".7" stroke-width="3" stroke-linecap="round"><path d="M-26 -18Q-13 -28 0 -26"/><path d="M0 -26Q15 -26 26 -16"/><path d="M-26 -18Q-25 -4 -16 4"/><path d="M0 -26Q2 -10 12 0"/><path d="M26 -16Q22 -6 12 0"/><path d="M-16 4Q-2 -2 12 0"/><path d="M-16 4Q-26 12 -28 24"/><path d="M-16 4Q-12 18 -2 26"/><path d="M12 0Q2 12 -2 26"/><path d="M12 0Q24 6 28 20"/><path d="M-28 24Q-16 32 -2 26"/><path d="M-2 26Q14 30 28 20"/><path d="M26 -16Q36 2 28 20"/></g><circle cx="-26" cy="-18" r="6.2" fill="#f0532d"/><circle cx="0" cy="-26" r="5.2" fill="#e8a20c"/><circle cx="26" cy="-16" r="6.7" fill="#e8a20c"/><circle cx="-16" cy="4" r="7.2" fill="#f0532d"/><circle cx="12" cy="0" r="7.2" fill="#3f9b1f"/><circle cx="-28" cy="24" r="5.2" fill="#a24fd0"/><circle cx="-2" cy="26" r="6.7" fill="#2f7de0"/><circle cx="28" cy="20" r="5.7" fill="#3f9b1f"/></svg><span>Every Noise</span></h1>
-  <div class="menu" id="realmWrap">
-    <button id="realmBtn" class="btn" aria-expanded="false" aria-controls="realmMenu" title="Which kind of sound"><svg class="ic"><use href="#i-globe"/></svg><span id="realmLbl" class="lbl">Music</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
-    <div id="realmMenu" class="panel pop" role="group" aria-label="Realm" hidden>
-      <button data-realm="music" aria-pressed="true"><strong>Music</strong><span>Every genre</span></button>
-      <button data-realm="animals" aria-pressed="false"><strong>Animals</strong><span>Birds, insects, frogs, mammals, sea life</span></button>
-      <button data-realm="languages" aria-pressed="false"><strong>Languages and voices</strong><span>Speech, the IPA chart, the voice</span></button>
-      <button data-realm="earth" aria-pressed="false"><strong>Earth</strong><span>Rain, storms, rivers, ice and fire, where each was recorded</span></button>
-      <button data-realm="places" aria-pressed="false"><strong>Radio</strong><span>Live stations from every country</span></button>
-      <button data-realm="instruments" aria-pressed="false"><strong>Instruments</strong><span>Sounds, photos and histories</span></button>
-    </div>
-  </div>
-  <div class="menu" id="modeWrap">
-    <button id="modeBtn" class="btn" aria-expanded="false" aria-controls="modeMenu" title="What the map shows: Every Noise or RYM, all of it or Weird, World or Underground"><span id="modeLbl">Every Noise</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
-    <div id="modeMenu" class="panel pop" role="group" aria-label="What the map shows" hidden>
-      <p class="mmHead">Genres</p>
-      <div class="seg mini mmSrc"><button id="mEN" aria-pressed="true" title="Every Noise's 6,291 genres, songs from Spotify">Every Noise</button><button id="mRym" aria-pressed="false" hidden title="RateYourMusic's charts and genre pages, archived (Y)">RYM</button></div>
-      <p class="mmHead">Show</p>
-      <button id="mExplore" aria-pressed="true"><strong>All</strong><span>Every genre, with filters</span></button>
-      <button id="mode" aria-pressed="false" title="W"><strong>Weird</strong><span>The genres that fit in least</span></button>
-      <button id="mWorld" aria-pressed="false" title="G"><strong>World</strong><span>Music that belongs to a place</span></button>
-      <button id="mUnder" aria-pressed="false" title="U"><strong>Underground</strong><span>Leaves out music made to sell</span></button>
-    </div>
+
+  <div id="modeWrap" class="pick">
+    <div class="seg mmSrc" role="group" aria-label="Which genres"><button id="mEN" aria-pressed="true" title="Every Noise's 6,291 genres, songs from Spotify">Every Noise</button><button id="mRym" aria-pressed="false" hidden title="RateYourMusic's charts and genre pages, archived (Y)">RYM</button></div>
+    <div class="seg lens" role="group" aria-label="Lens"><button id="mExplore" aria-pressed="true" title="Every genre, with filters">All</button><button id="mode" aria-pressed="false" title="The genres that fit in least (W)">Weird</button><button id="mUnder" aria-pressed="false" title="Leaves out music made to sell (U)">Underground</button><button id="mWorld" aria-pressed="false" title="Music that belongs to a place (G)">World</button></div>
   </div>
   <button id="toggleFilters" class="btn" aria-expanded="true" aria-controls="filters" title="Show or hide filters (F)"><svg class="ic"><use href="#i-filter"/></svg><span class="lbl">Filters</span><b id="fCount" hidden></b></button>
   <div class="search">
@@ -105,18 +104,6 @@
   </div>
   <div class="seg icons" role="group" aria-label="View">
     <button id="vMap" aria-pressed="true" aria-label="Map" title="Map"><svg class="ic"><use href="#i-map"/></svg></button><button id="vList" aria-pressed="false" aria-label="List" title="List"><svg class="ic"><use href="#i-list"/></svg></button><button id="vTime" aria-pressed="false" aria-label="Timeline" title="Timeline: when genres began"><svg class="ic"><use href="#i-time"/></svg></button><button id="vPlace" aria-pressed="false" aria-label="Where they began" title="Where genres began"><svg class="ic"><use href="#i-pin"/></svg></button>
-  </div>
-  <div class="menu">
-    <button id="moreBtn" class="btn icon" aria-expanded="false" aria-controls="moreMenu" aria-label="Menu" title="Favorites, settings (Spotify and YouTube), download, theme and help"><svg class="ic"><use href="#i-menu"/></svg></button>
-    <div id="moreMenu" class="panel pop right" hidden>
-      <button id="forBtn"><svg class="ic"><use href="#i-dig"/></svg><span class="lbl">For you</span></button>
-      <button id="favBtn"><svg class="ic"><use href="#i-star"/></svg><span class="lbl">Your favorites</span></button>
-      <button id="histBtn"><svg class="ic"><use href="#i-clock"/></svg><span class="lbl">Listening history</span></button>
-      <button id="spBtn"><svg class="ic"><use href="#i-gear"/></svg><span class="lbl" id="spLabel">Settings: Spotify and YouTube</span></button>
-      <button id="export"><svg class="ic"><use href="#i-down"/></svg><span class="lbl">Download these results (CSV)</span></button>
-      <button id="theme"><svg class="ic"><use id="themeIc" href="#i-sun"/></svg><span class="lbl">Light or dark</span></button>
-      <button id="aboutBtn"><svg class="ic"><use href="#i-info"/></svg><span class="lbl">Help and credits</span></button>
-    </div>
   </div>
 </header>
 
@@ -238,22 +225,27 @@
   </div>
 </section>
 
-<dialog id="spDialog" aria-labelledby="spTitle">
-  <div class="ttl"><h2 id="spTitle">Settings: whole songs</h2><button id="spClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+<dialog id="spDialog" class="dlgWide" aria-labelledby="spTitle">
+  <div class="ttl"><h2 id="spTitle">Settings</h2><button id="spClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <h3 class="setHead">Whole songs</h3>
+  <p class="quiet">Each song tries Spotify, then YouTube, then a 30-second preview, and the player says which one is playing.</p>
   <div id="spBody"></div>
   <div id="ytBody"></div>
+  <h3 class="setHead">Your phone</h3>
+  <div id="syncHost"></div>
+  <h3 class="setHead">Look and help</h3>
+  <div class="setRow">
+    <button id="theme" class="btn"><svg class="ic"><use id="themeIc" href="#i-sun"/></svg><span class="lbl">Light or dark</span></button>
+    <button id="aboutBtn" class="btn"><svg class="ic"><use href="#i-info"/></svg><span class="lbl">Help, keys and credits</span></button>
+    <button id="export" class="btn"><svg class="ic"><use href="#i-down"/></svg><span class="lbl">Download these results (CSV)</span></button>
+  </div>
 </dialog>
-<dialog id="histDialog" aria-labelledby="histTitle">
-  <div class="ttl"><h2 id="histTitle">Listening history</h2><button id="histClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
-  <div id="histBody"></div>
-</dialog>
-<dialog id="forDialog" aria-labelledby="forTitle">
-  <div class="ttl"><h2 id="forTitle">For you</h2><button id="forClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
-  <div id="forBody"></div>
-</dialog>
-<dialog id="favDialog" aria-labelledby="favTitle">
-  <div class="ttl"><h2 id="favTitle">Your favorites</h2><button id="favClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
-  <div id="favBody"></div>
+<dialog id="libDialog" class="dlgWide" aria-labelledby="libTitle">
+  <div class="ttl"><h2 id="libTitle">Library</h2><button id="libClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div class="libTabs" role="tablist" aria-label="Library"><button role="tab" id="libSaved" aria-selected="true" aria-controls="favBody">Saved</button><button role="tab" id="histBtn" aria-selected="false" aria-controls="histBody">History</button><button role="tab" id="forBtn" aria-selected="false" aria-controls="forBody">For you</button></div>
+  <div id="favBody" role="tabpanel" aria-labelledby="libSaved"></div>
+  <div id="histBody" role="tabpanel" aria-labelledby="histBtn" hidden></div>
+  <div id="forBody" role="tabpanel" aria-labelledby="forBtn" hidden></div>
 </dialog>
 <dialog id="aboutDialog" aria-labelledby="abTitle">
   <div class="ttl"><h2 id="abTitle">How this works</h2><button id="abClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
@@ -288,7 +280,7 @@
 <script src="audio-grabber.js?v=20261205a"></script>
 <script src="sync.js?v=20261217a"></script>
 <script src="genre-links.js?v=20261211a"></script>
-<script src="app.js?v=20261218a"></script>
+<script src="app.js?v=20261218b"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {})); // sw.js: opens fast, works offline, installable</script>
 </body>
 </html>

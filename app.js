@@ -266,15 +266,16 @@ const PAD = { l: 44, r: 90, t: 130, b: 150 };
 const wide = () => innerWidth > 900;
 const filtersOpen = () => document.body.dataset.filters === "open";
 const cardH = () => document.body.hasAttribute("data-yt") && !document.body.hasAttribute("data-ytfold") ? wide() ? 140 : 228 : document.body.hasAttribute("data-card") ? wide() ? 14 : 84 : 0; // how much taller the player is with Spotify's card in it
+const navL = () => wide() ? 76 : 0, navB = () => wide() ? 0 : 60; // the rail on the left, or the bar along a phone's bottom
 function padTarget() {
   const big = wide(), side = $("filters").offsetWidth;
-  const l = big && filtersOpen() ? side + 72 : big ? 64 : 34, shift = big && !$("detail").hidden && innerWidth - l - 484 > 420;
-  return { l, r: shift ? 484 : big ? 108 : 70, t: big ? 138 : 190, b: (big ? 168 : innerWidth < 560 ? 178 : 150) + cardH() };
+  const l = (big && filtersOpen() ? side + 72 : big ? 64 : 34) + navL(), shift = big && !$("detail").hidden && innerWidth - l - 484 > 420;
+  return { l, r: shift ? 484 : big ? 108 : 70, t: big ? 138 : 190, b: (big ? 168 : innerWidth < 560 ? 178 : 150) + cardH() + navB() };
 }
 // part of the window not covered by panels
 function openArea() {
-  const big = wide(), v = { l: 20, r: W - 76, t: big ? 116 : 180, b: H - (big ? 112 : 96) - cardH() };
-  if (big && filtersOpen()) v.l = $("filters").offsetWidth + 32;
+  const big = wide(), v = { l: 20 + navL(), r: W - 76, t: big ? 116 : 180, b: H - (big ? 112 : 96) - cardH() - navB() };
+  if (big && filtersOpen()) v.l = $("filters").offsetWidth + 32 + navL();
   if (!$("detail").hidden) { if (big) v.r = W - 460; else v.b = $("detail").getBoundingClientRect().top - 10; }
   return v;
 }
@@ -347,7 +348,7 @@ function buildHaze() {
 }
 function readChrome() {
   chromeDirty = false;
-  chrome = ["topbar", "filters", "detail", "dock", "rail", "legend", "count", "chips"].map(id => $(id).getBoundingClientRect()).filter(r => r.width && r.left < W && r.right > 0).map(r => [r.left - 6, r.top - 6, r.right + 6, r.bottom + 6]);
+  chrome = ["nav", "topbar", "filters", "detail", "dock", "rail", "legend", "count", "chips"].map(id => $(id).getBoundingClientRect()).filter(r => r.width && r.left < W && r.right > 0).map(r => [r.left - 6, r.top - 6, r.right + 6, r.bottom + 6]);
 }
 function paint() {
   if (!W || !H || S.view !== "map") return;
@@ -1227,7 +1228,7 @@ function syncFav() {
   if (g && st) { const on = isFavG(g); st.setAttribute("aria-pressed", on); st.title = on ? "In your favorites. Press to take it out" : "Add this genre to your favorites"; st.setAttribute("aria-label", st.title); }
   if (g) showFavBox(g);
   syncSave();
-  if ($("favDialog").open) renderFavList();
+  if (libIs("saved")) renderFavList();
 }
 function showFavBox(g) { // under the Spotify button: the site's own favorites, and where else to look for a song that isn't on Spotify
   const box = $("favBox"); if (!box || S.sel !== g) return;
@@ -1247,7 +1248,7 @@ const favFold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p
 const REALM_NAMES = { animals: "Animals", languages: "Languages and voices", earth: "Earth", places: "Radio", instruments: "Instruments" };
 let rymAlbumWant = null;
 function openRymFav(f) {
-  $("favDialog").close();
+  $("libDialog").close();
   if (document.body.dataset.realm) toRealm("music");
   S.rymGenre = f.slug;
   if (isRym() && window.RYMMode && RYMMode.loaded()) { RYMMode.want(f.slug, f.album != null ? f.k : null); saveHash(); return; }
@@ -1255,7 +1256,7 @@ function openRymFav(f) {
   setMode("rym");
 }
 function openSoundFav(f) {
-  $("favDialog").close();
+  $("libDialog").close();
   if (window.RYMMode) RYMMode.close();
   loadRealms().then(() => EN_REALM.openFav(f), () => SpotifyLink.toast("Couldn't load that part of the page. Try again in a moment.", true));
 }
@@ -1263,8 +1264,8 @@ function dropKept(key, k) { // takes a RYM or Sounds favorite out, and tells its
   try { localStorage.setItem(key, JSON.stringify(favLoad(key).filter(f => f.k !== k))); } catch {}
   GistSync.changed(); dispatchEvent(new Event("en-synced"));
 }
-addEventListener("en-favs", () => { if ($("favDialog").open) renderFavList(); });
-window.EN_FAVS = { show: kind => { if (kind) favKind = kind; renderFavs(); if (!$("favDialog").open) $("favDialog").showModal(); } };
+addEventListener("en-favs", () => { if (libIs("saved")) renderFavList(); });
+window.EN_FAVS = { show: kind => { if (kind) favKind = kind; renderFavs(); openLib("saved"); } };
 function renderFavs() {
   const q = el("input", { type: "search", className: "favQ", placeholder: "Search your favorites", value: favQ, ariaLabel: "Search your favorites" });
   q.oninput = () => { favQ = q.value; renderFavList(); };
@@ -1275,7 +1276,7 @@ function renderFavs() {
     navigator.clipboard.writeText(text).then(() => SpotifyLink.toast("Copied. Send it to your phone and paste it in the app's Library, under Bring favorites over."), () => SpotifyLink.toast("Couldn't copy. Try again.", true));
   };
   $("favBody").replaceChildren(q, kinds, el("div", { id: "favList" }), ...(favG.length || favS.length ? [phone] : []),
-    syncBox(), el("p", { className: "note", textContent: GistSync.status().linked ? "Favorites are kept in this browser and in your private gist on GitHub. Songs on Spotify can also be saved to your Spotify library." : "Favorites are kept in this browser only, on this device. Songs on Spotify can also be saved to your Spotify library." }));
+    el("p", { className: "note", textContent: GistSync.status().linked ? "Favorites are kept in this browser and in your private gist on GitHub. Songs on Spotify can also be saved to your Spotify library." : "Favorites are kept in this browser only, on this device. Songs on Spotify can also be saved to your Spotify library." }));
   renderFavList();
 }
 function renderFavList() {
@@ -1297,7 +1298,7 @@ function renderFavList() {
   };
   section("genres", "Genres", gs.filter(g => hit(g.genre, ...g.families, ...g.regions)).map(g => {
     const b = el("button", { className: "tune" }, glyph(g, css3(readable(g.color))), el("span", {}, el("strong", { textContent: g.genre }), el("small", { textContent: [...g.families, ...g.regions].join(", ") || "Open it" })));
-    b.onclick = () => { $("favDialog").close(); if (document.body.dataset.realm) toRealm("music"); if (isRym()) setMode("explore", false); select(g, true); centre(g); };
+    b.onclick = () => { $("libDialog").close(); if (document.body.dataset.realm) toRealm("music"); if (isRym()) setMode("explore", false); select(g, true); centre(g); };
     return el("li", {}, b, x(`Take ${g.genre} out of your favorites`, () => { favG = favG.filter(k => k !== g.slug); favSave(); }));
   }), "None yet. Press the star next to a genre's name to keep it here.");
   section("songs", "Songs", favS.filter(s => hit(s.track, s.artist, s.genre)).map(s => {
@@ -1340,23 +1341,25 @@ GistSync.setup({
     favG = d.genres.slice(); favS = d.songs.map(fromSync); favKeep();
     try { localStorage.setItem("en-realm-favs", JSON.stringify(d.sounds)); localStorage.setItem("en-rym-favs", JSON.stringify(d.rym || [])); localStorage.setItem("en-rym-added", JSON.stringify(d.rymAdded || [])); } catch {}
     dispatchEvent(new Event("en-synced")); // realms.js and rym.js read their favorites again
-    if ($("favDialog").open) renderFavList();
+    if (libIs("saved")) renderFavList();
   },
-  onchange: () => { if ($("favDialog").open) { const b = $("syncBox"); if (b) b.replaceWith(syncBox()); } },
+  onchange: () => { if ($("spDialog").open) renderSync(); if (libIs("saved")) renderFavs(); },
 });
+function renderSync() { $("syncHost").replaceChildren(syncBox()); } // in Settings, under Your phone
+$("spBtn").addEventListener("click", renderSync);
 function syncBox() {
-  const st = GistSync.status(), box = el("div", { id: "syncBox", className: "sync" }, el("h3", { textContent: "Sync with your phone" }));
+  const st = GistSync.status(), box = el("div", { id: "syncBox", className: "sync" }, el("h4", { textContent: "Sync with your phone" }));
   if (st.linked) {
     const now = el("button", { className: "link", textContent: st.busy ? "Syncing…" : "Sync now", disabled: st.busy }); now.onclick = () => GistSync.sync();
     const code = el("button", { className: "link", textContent: "Copy for the phone's sync" });
     code.onclick = () => navigator.clipboard.writeText(GistSync.phoneCode()).then(() => SpotifyLink.toast("Copied. Paste it in the app: Settings, Sync with the website."), () => SpotifyLink.toast("Couldn't copy. Try again.", true));
-    const off = el("button", { className: "link", textContent: "Stop syncing in this browser" }); off.onclick = () => { GistSync.unlink(); renderFavs(); };
+    const off = el("button", { className: "link", textContent: "Stop syncing in this browser" }); off.onclick = () => { GistSync.unlink(); renderSync(); };
     box.append(el("p", { className: "quiet", textContent: `Synced with ${st.login ? "@" + st.login + "'s" : "your"} private gist on GitHub, ${GistSync.ago(st.last)}. Genres, songs and saved sounds stay the same here and in the phone app.` }),
       ...(st.error ? [el("p", { className: "err", textContent: st.error })] : []), el("div", { className: "where" }, now, code, off));
     return box;
   }
   if (!syncSetup) {
-    const b = el("button", { className: "link", textContent: "Set up sync" }); b.onclick = () => { syncSetup = true; renderFavs(); };
+    const b = el("button", { className: "link", textContent: "Set up sync" }); b.onclick = () => { syncSetup = true; renderSync(); };
     box.append(el("p", { className: "quiet", textContent: "Keep the same favorites here and in the phone app, through a private gist on your GitHub account. No other server is involved." }), b);
     return box;
   }
@@ -1364,10 +1367,10 @@ function syncBox() {
   const go = el("button", { className: "btn solid", textContent: "Start syncing" }), msg = el("p", { className: "err", hidden: true });
   go.onclick = async () => {
     go.disabled = true; go.textContent = "Connecting…"; msg.hidden = true;
-    try { await GistSync.link(inp.value); syncSetup = false; renderFavs(); SpotifyLink.toast("Sync is on. Your favorites are in your private gist."); }
+    try { await GistSync.link(inp.value); syncSetup = false; renderSync(); SpotifyLink.toast("Sync is on. Your favorites are in your private gist."); }
     catch (e) { msg.textContent = e.message; msg.hidden = false; go.disabled = false; go.textContent = "Start syncing"; }
   };
-  const cancel = el("button", { className: "link", textContent: "Cancel" }); cancel.onclick = () => { syncSetup = false; renderFavs(); };
+  const cancel = el("button", { className: "link", textContent: "Cancel" }); cancel.onclick = () => { syncSetup = false; renderSync(); };
   box.append(el("ol", {},
     el("li", {}, el("a", { href: GistSync.tokenUrl, target: "_blank", rel: "noopener", textContent: "Make a GitHub token" }), " with only the ", el("b", { textContent: "gist" }), " box ticked (it is ticked for you). Pick how long it lasts, then press Generate token."),
     el("li", { textContent: "Copy the token and paste it here. It stays in this browser and is sent only to GitHub." }),
@@ -1377,7 +1380,7 @@ function syncBox() {
 }
 function playFav(s) { // a saved song, from favorites or the history: find it in its genre's list, or put it there
   const g = G.find(o => o.slug === s.g); if (!g) return;
-  for (const d of ["favDialog", "histDialog", "forDialog"]) if ($(d).open) $(d).close();
+  $("libDialog").close();
   loadSongs(g).then(list => {
     let n = list.findIndex(o => o.track_id && o.track_id === s.track_id || o.page && o.page === s.page);
     if (n < 0) { const { id, g: _, genre, t, ...song } = s; n = Math.min(g.at + 1, list.length); list.splice(n, 0, song); }
@@ -1385,7 +1388,18 @@ function playFav(s) { // a saved song, from favorites or the history: find it in
     playSong(g, n); centre(g);
   });
 }
-$("favBtn").onclick = () => { renderFavs(); $("favDialog").showModal(); }; $("favClose").onclick = () => $("favDialog").close();
+// ---------- the Library: what you kept, what you heard and what you might like, as three tabs of one page
+const LIB_TABS = { saved: ["libSaved", "favBody"], history: ["histBtn", "histBody"], foryou: ["forBtn", "forBody"] };
+let libTab = "saved";
+const libIs = t => $("libDialog").open && libTab === t;
+function openLib(t) {
+  libTab = t;
+  for (const [k, [tab, pane]] of Object.entries(LIB_TABS)) { $(tab).setAttribute("aria-selected", k === t); $(pane).hidden = k !== t; }
+  if (!$("libDialog").open) $("libDialog").showModal();
+}
+$("favBtn").onclick = () => { renderFavs(); openLib("saved"); };
+$("libSaved").onclick = () => { renderFavs(); openLib("saved"); };
+$("libClose").onclick = () => $("libDialog").close();
 
 // ---------- listening history: each song heard for 5 seconds, newest first, kept in this browser only
 const HIST_MAX = 1000;
@@ -1399,7 +1413,7 @@ function heardLater(g) { // called as a song starts: log it if it is still playi
     hist.unshift({ t: Date.now(), track, artist, of: artistOf(g), track_id, url, page, preview, spare, via, g: g.slug, genre: g.genre });
     if (hist.length > HIST_MAX) hist.length = HIST_MAX;
     try { localStorage.setItem("en-history", JSON.stringify(hist)); } catch {}
-    if ($("histDialog").open) renderHist();
+    if (libIs("history")) renderHist();
   }, 5000);
 }
 const dayName = ms => {
@@ -1414,7 +1428,7 @@ function renderHist() {
   const top = [...count].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => [G.find(o => o.slug === k), n]).filter(([g]) => g);
   const some = histAll ? hist : hist.slice(0, 100), out = [];
   if (top.length) out.push(el("h3", { textContent: "Heard most" }), el("div", { className: "pills" }, ...top.map(([g, n]) => {
-    const b = el("button", { textContent: `${g.genre} (${n})`, title: `Open ${g.genre}` }); b.onclick = () => { $("histDialog").close(); select(g, true); centre(g); }; return b;
+    const b = el("button", { textContent: `${g.genre} (${n})`, title: `Open ${g.genre}` }); b.onclick = () => { $("libDialog").close(); select(g, true); centre(g); }; return b;
   })));
   let day = "", list = null;
   for (const h of some) {
@@ -1434,7 +1448,7 @@ function renderHist() {
   body.replaceChildren(el("p", { className: "quiet", textContent: `${hist.length.toLocaleString()} song${hist.length === 1 ? "" : "s"} heard. Kept in this browser only.` }), ...out,
     el("div", { className: "foot" }, ...(hist.length > some.length || histAll ? [more] : []), clear));
 }
-$("histBtn").onclick = () => { renderHist(); $("histDialog").showModal(); }; $("histClose").onclick = () => $("histDialog").close();
+$("histBtn").onclick = () => { renderHist(); openLib("history"); };
 // ---------- For you: genres you haven't heard that sound like the ones you star, save songs from and play most
 function forYou() {
   ensureMetrics();
@@ -1454,7 +1468,7 @@ function forYou() {
 function renderFor() {
   const body = $("forBody"), { picks, seeds } = forYou();
   if (!picks.length) return body.replaceChildren(el("p", { className: "quiet", textContent: seeds ? "You've heard everything that sounds like your favorites. Star a few more genres for new ideas." : "Star a few genres, save a few songs, or just listen for a while: genres you haven't heard that sound like them show up here." }));
-  const go = g => { $("forDialog").close(); playEn(g); };
+  const go = g => { $("libDialog").close(); playEn(g); };
   const lucky = el("button", { className: "btn solid", textContent: "Play one for me" }); lucky.onclick = () => go(picks[Math.floor(Math.random() * Math.min(8, picks.length))].g);
   const list = el("ul", { className: "favs" }, ...picks.map(({ g, like }) => {
     const b = el("button", { className: "tune" }, ic("play"), el("span", {}, el("strong", { textContent: g.genre }), el("small", { textContent: `Sounds like ${like.genre}` + (g.families && g.families.length ? " · " + g.families[0] : "") })));
@@ -1463,7 +1477,7 @@ function renderFor() {
   }));
   body.replaceChildren(el("p", { className: "quiet", textContent: `Genres you haven't heard yet that sound closest to the ${seeds} genre${seeds === 1 ? "" : "s"} you star, save songs from or play most. It changes as you listen.` }), el("div", { className: "foot" }, lucky), list);
 }
-$("forBtn").onclick = () => { renderFor(); $("forDialog").showModal(); }; $("forClose").onclick = () => $("forDialog").close();
+$("forBtn").onclick = () => { renderFor(); openLib("foryou"); };
 function syncSave() {
   document.body.toggleAttribute("data-splinked", SpotifyLink.linked()); // linked: the heart saves, also beside Spotify's card
   if (window.RYMMode && (isRym() || (RYMMode.onAir && RYMMode.onAir()))) return rymSave(); // not rymBar(): this can run before it is defined
@@ -1927,11 +1941,11 @@ let rymFlt = "all"; try { rymFlt = localStorage.getItem("en-rym-flt") || "all"; 
 const enFlt = () => isExplore() || isRym() ? "all" : S.mode, curFlt = () => isRym() ? rymFlt : enFlt();
 function showPick() {
   const f = curFlt();
-  $("modeLbl").textContent = (isRym() ? "RYM" : "Every Noise") + (f === "all" ? "" : " · " + fltName(f));
   $("mEN").setAttribute("aria-pressed", !isRym()); $("mRym").setAttribute("aria-pressed", isRym());
   for (const [id, k] of [["mExplore", "all"], ["mode", "weird"], ["mWorld", "world"], ["mUnder", "underground"]]) $(id).setAttribute("aria-pressed", f === k);
 }
 function pickFlt(f) {
+  if (!isRym() && f !== "all" && wide() && S.mode !== f) setFilters(true); // a lens's own choices (and its Dig button) are in that panel
   if (!isRym()) return toMode(f === "all" ? "explore" : f);
   rymFlt = f; try { localStorage.setItem("en-rym-flt", f); } catch {}
   showPick(); rymOnly().then(() => { if (window.RYMMode && RYMMode.loaded()) RYMMode.open({ genre: S.rymGenre, q: $("q").value }); });
@@ -2455,9 +2469,9 @@ function setFilters(open) {
 $("toggleFilters").onclick = () => setFilters(!filtersOpen());
 $("fClose").onclick = () => { setFilters(false); $("toggleFilters").focus(); };
 $("aboutBtn").onclick = () => $("aboutDialog").showModal(); $("abClose").onclick = () => $("aboutDialog").close();
-for (const id of ["aboutDialog", "spDialog", "favDialog", "histDialog", "forDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
+for (const id of ["aboutDialog", "spDialog", "libDialog"]) $(id).addEventListener("click", e => { if (e.target === $(id)) { const r = $(id).getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $(id).close(); } });
 // ---- menus: what the map shows and the top-right menu
-const MENUS = [["realmBtn", "realmMenu"], ["modeBtn", "modeMenu"], ["moreBtn", "moreMenu"]];
+const MENUS = [["realmBtn", "realmMenu"]];
 const menuOpen = () => MENUS.some(([, m]) => !$(m).hidden);
 function closeMenus(focusBack) {
   for (const [b, m] of MENUS) if (!$(m).hidden) { $(m).hidden = true; $(b).setAttribute("aria-expanded", "false"); if (focusBack) $(b).focus(); }
@@ -2478,8 +2492,8 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 // ---- realms: animals, languages, places and the other kinds of sound (realms.js and realms.css, fetched the first time one opens)
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
-  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261207g" }));
-  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261217a", async: false }); // in this order
+  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261218a" }));
+  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261218a", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
 });
@@ -2495,6 +2509,7 @@ function toRealm(k, p) {
   if (window.RYMMode) RYMMode.close(); // an album player does not keep playing behind another realm
   loadRealms().then(() => EN_REALM.open(k, p), () => SpotifyLink.toast("Couldn't load that part of the page. Try again in a moment.", true));
 }
+$("nExplore").onclick = () => { closeMenus(); for (const d of document.querySelectorAll("dialog[open]")) d.close(); toRealm("music"); };
 $("realmMenu").addEventListener("click", e => { const b = e.target.closest("button[data-realm]"); if (b) toRealm(b.dataset.realm); });
 document.addEventListener("keydown", e => {
   if (document.body.dataset.realm) { if (e.key === "Escape" && menuOpen()) closeMenus(true); return; } // a realm has its own keys (realms.js)
@@ -2818,7 +2833,7 @@ addEventListener("hashchange", loadHash);
   document.head.append(f);
 }
 
-if (innerWidth >= 1180) document.body.dataset.filters = "open"; else $("toggleFilters").setAttribute("aria-expanded", "false");
+$("toggleFilters").setAttribute("aria-expanded", "false"); // the map first: Filters opens when asked, or with a lens
 setIc("themeIc", getCSS().dark ? "sun" : "moon");
 if (innerWidth < 560) $("q").placeholder = "Search";
 recolor(); resize();
