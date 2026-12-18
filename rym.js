@@ -83,7 +83,7 @@
   const favA = (g, a) => toggleFav(keyA(g, a), () => ({ k: keyA(g, a), slug: g.slug, name: g.name, album: a.album || "", artist: a.artist || "", year: a.year || "", art: a.art || "" }));
   function starBtn(k, label, cls, fn) { // the star: pressed when kept
     const b = el("button", { class: cls, type: "button" }, ic("star"));
-    const sync = () => { const on = isFav(k); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? label + ": in your favorites" : "Add " + label + " to your favorites"); b.title = on ? "In your favorites. Press to take it out" : "Add to your favorites"; };
+    const sync = () => { const on = isFav(k); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? label + ": in your Library" : "Add " + label + " to your Library"); b.title = on ? "In your favorites. Press to take it out" : "Add to your Library"; };
     b.addEventListener("click", e => { e.stopPropagation(); fn(); sync(); });
     b._sync = sync; sync();
     return b;
@@ -1082,7 +1082,7 @@
       return SL().savedUri(u) ? { on: true, title: "In your Spotify library" } : { on: false, title: "Save " + what + " (S)" };
     }
     const kept = isFav(keyA(p.g, p.a));
-    return { on: kept, title: kept ? "In your favorites (press to take it out)" : "Keep this album in your favorites (S)" };
+    return { on: kept, title: kept ? "In your favorites (press to take it out)" : "Keep this album in your Library (S)" };
   }
   const saving = new Set();
   async function saveNow(onlyAdd) { // onlyAdd: the S key, which never takes anything out
@@ -1102,12 +1102,12 @@
       saving.delete(u); announce();
       return;
     }
-    const was = isFav(keyA(p.g, p.a)); if (was && onlyAdd) return toast("Already in your favorites."); favA(p.g, p.a);
-    if (was) return toast("Taken out of your favorites.");
-    if (p.type !== "spotify") return toast("Kept in your favorites.");
+    const was = isFav(keyA(p.g, p.a)); if (was && onlyAdd) return toast("Already in your Library."); favA(p.g, p.a);
+    if (was) return toast("Taken out of your Library.");
+    if (p.type !== "spotify") return toast("Kept in your Library.");
     toast(p.preview
-      ? "Kept in your favorites. Spotify plays only previews here, so its card isn't logged in and its + can't save. Log in to Spotify in this browser, or link your account in the top-right menu so this heart saves to Spotify."
-      : "Kept in your favorites. To save to Spotify from this heart, link your account in the top-right menu; the + on the Spotify card saves only when it is logged in.");
+      ? "Kept in your Library. Spotify plays only previews here, so its card isn't logged in and its + can't save. Log in to Spotify in this browser, or link your account in Settings so this heart saves to Spotify."
+      : "Kept in your Library. To save to Spotify from this heart, link your account in Settings; the + on the Spotify card saves only when it is logged in.");
   }
   function note(p, msg) { if (state.player === p) { p.msg = msg; announce(); } }
   function play(g, a, type) {
@@ -1347,7 +1347,7 @@
         el("p", { class: "rymDesc" }, g.tier === "chart" ? "RYM's chart of the genre's top albums, as the Wayback Machine saved it" + (g.capture ? " on " + fmtDate(g.capture) : "") + "."
           : g.tier === "page" ? "The albums shown on the genre's own RYM page, as the Wayback Machine saved it" + (g.capture ? " on " + fmtDate(g.capture) : "") + "."
           : g.tier === "seed" ? "One album RYM featured for the genre." : "The archive has nothing of RYM's own for this genre."),
-        g._fetched ? el("p", { class: "rymDesc" }, "Filled in on " + g._fetched + " from RYM's live page (" + (g._fetchUrl || genreUrl(g)) + ") with Fetch from RYM, because the archive had " + (g._orig && g._orig.albums.length ? "no description" : "no albums") + ". Kept on this device and in your synced favorites.") : null,
+        g._fetched ? el("p", { class: "rymDesc" }, "Filled in on " + g._fetched + " from RYM's live page (" + (g._fetchUrl || genreUrl(g)) + ") with Fetch from RYM, because the archive had " + (g._orig && g._orig.albums.length ? "no description" : "no albums") + ". Kept on this device and in your synced Library.") : null,
         g._added ? el("p", { class: "rymDesc" }, "Albums marked Added come from Wikidata (filed under the genre with this RYM genre ID) or from Every Noise's genre of the same name, because the archive had fewer than ten.") : null) };
     const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "About this genre" }, ...[["albums", "Albums"], ["about", "About"]].map(([k, t]) =>
       el("button", { role: "tab", type: "button", id: "rymTab-" + k, "aria-controls": "rymPane-" + k, onclick: () => { state.tab = k; showTab(); } }, t)));

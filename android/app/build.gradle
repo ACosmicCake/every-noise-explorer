@@ -7,8 +7,8 @@ android {
         applicationId 'com.everynoise.jelly'
         minSdk 26
         targetSdk 34
-        versionCode 26
-        versionName '2.24'
+        versionCode 27
+        versionName '2.25'
     }
     buildTypes { release { minifyEnabled false } }
     compileOptions {

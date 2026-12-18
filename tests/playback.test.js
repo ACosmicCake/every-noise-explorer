@@ -267,6 +267,19 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
+    await check("the Sounds menu lists the realms one under another, and a realm fills the room beside the rail", async () => {
+      const { p, ctx, errors } = await page(browser);
+      await p.setViewportSize({ width: 1440, height: 900 });
+      await p.click("#realmBtn");
+      const xs = await p.$$eval("#realmMenu button", bs => bs.map(b => Math.round(b.getBoundingClientRect().left)));
+      expect(xs.length >= 5 && new Set(xs).size === 1, "the realms aren't stacked: " + xs.join(","));
+      await p.click("[data-realm=instruments]");
+      await p.waitForFunction(() => document.body.dataset.realm === "instruments", null, { timeout: 8000 });
+      expect(await p.isVisible("#rDock"), "the realm's player isn't showing");
+      expect(!errors.length, errors.join("; "));
+      await ctx.close();
+    });
+
     await check("a genre links to its RYM twin and back, and the heart keeps its song in the Library", async () => {
       const { p, ctx } = await page(browser);
       await p.goto(BASE + "#genre=shoegaze", { waitUntil: "load" });

@@ -566,7 +566,7 @@ button.gLink:hover { color: var(--accent); }
 body:not([data-realm]) #nExplore, body[data-realm] #realmBtn, #nav .nv[aria-expanded=true] { background: color-mix(in oklab, var(--accent) 18%, transparent); color: var(--ink); }
 body:not([data-realm]) #nExplore .ic, body[data-realm] #realmBtn .ic { color: var(--accent); }
 #realmBtn[data-playing]::after { content: ""; position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin: -30px 0 0 30px; }
-#realmMenu.side { top: 0; left: calc(100% + 10px); }
+#realmMenu.railPop { top: 0; left: calc(100% + 10px); width: 320px; }
 #topbar { left: var(--gl); }
 /* which genres, and the lens on them, always in sight */
 .pick { display: flex; gap: 8px; flex: none; }
@@ -589,12 +589,16 @@ dialog.dlgWide { width: min(760px, calc(100vw - 24px)); }
   #nav .navLogo, #nav .grow { display: none; }
   .nv { flex: 1; width: auto; min-height: 52px; border-radius: 12px; }
   #nav .menu { flex: 1; display: flex; }
-  #realmMenu.side { position: fixed; top: auto; left: var(--gap); right: var(--gap); bottom: calc(var(--navb) + 8px); min-width: 0; grid-auto-flow: row; }
-  #realmMenu.side:not([hidden]) { display: grid; }
+  #realmMenu.railPop { position: fixed; top: auto; left: var(--gap); right: var(--gap); bottom: calc(var(--navb) + 8px); min-width: 0; grid-auto-flow: row; }
+  #realmMenu.railPop:not([hidden]) { display: grid; }
   .pick { order: -2; flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; }
   .search { order: 9; flex: 1 1 140px; }
 }
-@media (max-width: 560px) { .pick .seg button { padding: 0 10px; } }
+@media (max-width: 560px) { /* the source and the four lenses fit on one row of a phone */
+  .pick { gap: 6px; } .pick .seg button { padding: 0 8px; font-size: 14px; }
+  .pick .mmSrc button:first-child { font-size: 0; } .pick .mmSrc button:first-child::after { content: "EN"; font-size: 14px; }
+}
+@media (max-width: 374px) { .pick .seg button { padding: 0 6px; font-size: 13px; } .pick .mmSrc button:first-child::after { font-size: 13px; } }
 /* the same genre on the other side: Every Noise's from RYM's page, RYM's from Every Noise's */
 .twin { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; border: 0; border-radius: 16px; padding: 6px 12px; background: rgb(0 0 0 / .18); color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .twin:hover { background: rgb(0 0 0 / .28); } .twin .ic { width: 14px; height: 14px; }
@@ -606,3 +610,12 @@ dialog.dlgWide { width: min(760px, calc(100vw - 24px)); }
 .upNext span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 600; }
 @media (max-width: 1180px) { .upNext { display: none !important; } }
 body:is([data-card], [data-yt]:not([data-ytfold])) .upNext { display: none !important; }
+/* smoother: the views, the Library and Settings, and the Library's tabs ease in instead of popping up */
+#listWrap, .vpanel, #stage { animation: viewIn .22s ease-out; }
+@keyframes viewIn { from { opacity: 0; } }
+dialog[open] { animation: dlgIn .22s cubic-bezier(.2,.8,.2,1); } dialog[open]::backdrop { animation: viewIn .22s ease-out; }
+@keyframes dlgIn { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+:is(#favBody, #histBody, #forBody):not([hidden]) { animation: viewIn .18s ease-out; }
+.upNext span { transition: opacity .2s; }
+#topbar, #rail, #legend { transition: opacity .2s, left .3s, right .3s; }
+:is(#listWrap, .vpanel, #detail, #filters, dialog) { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }

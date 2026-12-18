@@ -36,12 +36,12 @@ function keep(k, make) {
   if (i >= 0) l.splice(i, 1); else l.unshift(make());
   store.set("en-realm-favs", l);
   if (window.GistSync) GistSync.changed();
-  toast(i >= 0 ? "Taken out of your favorites" : "Kept in your favorites");
+  toast(i >= 0 ? "Taken out of your Library" : "Kept in your Library");
   dispatchEvent(new CustomEvent("en-favs", { detail: { from: "sounds" } }));
 }
 function starOf(k, label, make) {
   const b = el("button", { className: "tog sStar" }, ic("star"));
-  const sync = () => { const on = isKept(k); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? label + ": in your favorites" : "Keep " + label + " in your favorites"); };
+  const sync = () => { const on = isKept(k); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? label + ": in your Library" : "Keep " + label + " in your Library"); };
   b.onclick = e => { e.stopPropagation(); keep(k, make); sync(); };
   b._sync = sync; sync(); return b;
 }

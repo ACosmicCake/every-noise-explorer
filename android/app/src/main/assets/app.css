@@ -328,7 +328,7 @@ button.gLink { display: inline; min-height: 0; min-width: 0; margin: 0; padding:
 .pfFlt button { flex: 1 0 auto; min-height: 30px; padding: 0 5px; border-radius: 15px; background: var(--panel2); color: var(--ink2); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .pfFlt button[aria-pressed=true] { background: var(--accent); color: var(--on); }
 .exSrc { flex: 1; min-width: 0; }
-.exSrc button { white-space: nowrap; font-size: 12.5px; padding: 0 4px; }
+.exSrc button { white-space: nowrap; font-size: 12.5px; padding: 0 5px; }
 .exCount { flex: none; display: block; margin: -2px 2px 0; color: var(--ink2); font-size: 11px; min-height: 13px; }
 .rymNow { flex: none; padding: 10px 12px; border-radius: 16px; background: var(--panel); }
 .rymNow[hidden] { display: none; }
@@ -337,7 +337,7 @@ button.gLink { display: inline; min-height: 0; min-width: 0; margin: 0; padding:
 .rymNow .rymSongs { max-height: 150px; }
 
 /* the Library's kinds: one row that scrolls sideways, not three lines of pills */
-.libKinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; } .libKinds::-webkit-scrollbar { display: none; } .libKinds > button { flex: none; }
+.libKinds { flex-wrap: wrap; gap: 5px; padding-bottom: 2px; } .libKinds > button { flex: none; }  /* all five kinds in sight, on two rows when they need it */
 
 /* ---------- the Now screen: what plays next, and where Shuffle picks from (one line; Change opens both choices) */
 .upNext { flex: none; display: flex; align-items: baseline; gap: 6px; width: 100%; min-height: 30px; padding: 4px 12px; border-radius: 15px; background: var(--panel2); color: var(--ink); font-size: 12px; text-align: left; }
@@ -353,3 +353,18 @@ button.gLink { display: inline; min-height: 0; min-width: 0; margin: 0; padding:
 /* a genre's page: the same genre in RYM */
 .pHead .twin { display: inline-flex; align-items: center; gap: 4px; margin: 6px 62px 0 8px; padding: 3px 9px; min-height: 26px; border-radius: 13px; background: color-mix(in oklab, var(--gOn) 14%, transparent); color: inherit; font-size: 11.5px; font-weight: 700; text-align: left; }
 .pHead .twin .ic { width: 13px; height: 13px; flex: none; }
+
+/* smoother: tabs fade in, a genre's page slides in from the right, sheets rise, the toast eases, presses give a little */
+.view:not([hidden]) { animation: vIn .18s ease-out; }
+@keyframes vIn { from { opacity: 0; } }
+.page:not([hidden]) { animation: pageIn .24s cubic-bezier(.2,.8,.2,1); }
+@keyframes pageIn { from { transform: translateX(28px); opacity: 0; } }
+#sheet:not([hidden]) { animation: sheetIn .24s cubic-bezier(.2,.8,.2,1); }
+@keyframes sheetIn { from { transform: translateY(40px); opacity: 0; } }
+#shade:not([hidden]) { animation: vIn .2s ease-out; }
+#toast:not([hidden]) { animation: toastIn .2s ease-out; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(8px); } }
+button { transition: transform .08s, background-color .15s, color .15s; } button:active:not(:disabled) { transform: scale(.96); }
+.ctl .go:active { transform: scale(.92); }
+.scroll, .vlist, .page { -webkit-overflow-scrolling: touch; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
