@@ -1972,6 +1972,7 @@ function reasons(g) {
 }
 
 function setMode(m, animate) {
+  if (animate) try { localStorage.setItem("en-rym-on", m === "rym" ? "1" : "0"); } catch {} // your own switch: the app opens in RYM again next time
   if (m === "rym") { if (S.mode !== "rym") enterRym(); else if (window.RYMMode && RYMMode.loaded()) RYMMode.select(S.rymGenre); saveHash(); return; }
   if (S.mode === "rym") leaveRym();
   S.mode = m; if (m === "weird") ensureMetrics();
@@ -2074,7 +2075,7 @@ const rymBar = () => isRym() || rymCarry(); // the bar shows and controls RYM's 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const Q_PLACE = $("q").placeholder, RYM_V = "20261218f";
+const Q_PLACE = $("q").placeholder, RYM_V = "20261223a";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2835,6 +2836,7 @@ function saveHash() {
   const s = p.toString();
   if (location.hash.slice(1) !== s) history.replaceState(null, "", s ? "#" + s : location.pathname + location.search);
 }
+let hashFirst = true; // the app's first open, not a link followed later
 function loadHash() {
   const p = new URLSearchParams(location.hash.slice(1));
   S.q = $("q").value = p.get("q") || ""; S.qArtist = $("qArtist").checked = p.has("artists");
@@ -2876,6 +2878,8 @@ function loadHash() {
   { const n = p.get("artist"); S.artist = n ? { n, set: null } : null; // the list is still to come
     if (n) loadArtists().then(() => { if (!S.artist || S.artist.n !== n) return; S.artist = findArtist(n) || null; if (isExplore()) applyFilters(); }, () => {}); }
   let mode = ["weird", "underground", "world", "rym"].includes(p.get("mode")) ? p.get("mode") : "explore";
+  try { if (hashFirst && !location.hash.slice(1) && localStorage.getItem("en-rym-on") === "1") mode = "rym"; } catch {} // opened plain, last left in RYM
+  hashFirst = false;
   S.rymGenre = p.get("rym") || null;
   if (mode === "rym" && !window.RYM_PACK) { rymWant = true; mode = "explore"; } // until the flag says the archive is here
   setMode(mode, false);
