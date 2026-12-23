@@ -1054,7 +1054,7 @@
   function announce() { // tells the player bar (app.js) and the genre's panel what is playing
     const p = state.player, l = p || state.last, g = l && l.g, list = playableIn(g), i = l ? list.indexOf(l.a) : -1;
     const now = l && l.g ? { slug: g.slug, genre: g.name, album: l.a.album || "", artist: l.a.artist || "", type: l.type, playing: !!(p && p.playing), msg: (p && p.msg) || state.flash || "",
-      color: (enGenre(g) || {}).color || "", prev: i > 0, next: i >= 0 && i < list.length - 1, song: p ? songNow(p) : null, heart: heart() } : null;
+      color: (enGenre(g) || {}).color || "", prev: i > 0, next: i >= 0 && (i < list.length - 1 || othersTo(g).length > 0), song: p ? songNow(p) : null, heart: heart() } : null;
     state.now = now;
     dispatchEvent(new CustomEvent("rym-now", { detail: now }));
     if (PHONE) markList();
@@ -1232,8 +1232,30 @@
     if (state.player !== p || p.over) return; p.over = true;
     let keep = true; try { keep = localStorage.getItem("en-keep") !== "0"; } catch {}
     const list = playableIn(p.g), a = list[list.indexOf(p.a) + 1];
+    if (keep && !a && moveOn(p.g)) return; // the genre's last album: on to another RYM genre
     if (!keep || !a) { p.playing = false; note(p, a ? "Album over. Keep playing is off (R)" : "That was the genre's last album here"); return; }
     nowNext = !!state.onNow; play(p.g, a);
+  }
+  // when a genre runs out, another RYM genre from the list shown (never Every Noise's), one not yet played this time if there is one
+  const movedFrom = new Set();
+  const othersTo = g => (state.list.length ? state.list : results()).filter(x => x._play > 0 && x !== g);
+  const HEARD = ["electric", "bouncy", "energy", "dynamics", "instrumental"];
+  function nearest(g, pool) { // the dozen that sound most like it, by the scores of Every Noise's genre of the same name; all of them when it has none
+    const a = enGenre(g); if (!a || a.energy == null) return pool;
+    const far = pool.map(x => [x, enGenre(x)]).filter(([, b]) => b && b !== a).map(([x, b]) => [x, HEARD.reduce((s, k) => s + (a[k] - b[k]) ** 2, 0)]).sort((x, y) => x[1] - y[1]).slice(0, 12).map(x => x[0]);
+    return far.length ? far : pool;
+  }
+  function moveOn(g) {
+    if (state.genreEnd) return state.genreEnd(g) !== false; // the phone picks it, by its Shuffle-picks-from choice
+    const pool = othersTo(g); if (!pool.length) return false;
+    movedFrom.add(g.slug);
+    const fresh = pool.filter(x => !movedFrom.has(x.slug)), from = nearest(g, fresh.length ? fresh : pool), n = from[Math.floor(Math.random() * from.length)];
+    if (!fresh.length) movedFrom.clear();
+    if (SL() && SL().toast) SL().toast(`That was ${g.name}'s last album. On to ${n.name}.`);
+    nowNext = !!state.onNow;
+    if (state.genre === g.slug) playGenre(n); else play(n, playableIn(n)[0]); // the panel follows only when it was showing the genre that ran out
+    const row = rowAt(n.slug); if (row) row.scrollIntoView({ block: "nearest" });
+    return true;
   }
   function mark(g, a, type) {
     const p = state.player = { g, a, type, playing: true, msg: "" };
@@ -1286,6 +1308,7 @@
     const l = state.player || state.last; if (!l) return;
     const list = playableIn(l.g), a = list[list.indexOf(l.a) + d];
     if (a) { nowNext = !!(state.player ? state.onNow : l.onNow); play(l.g, a); }
+    else if (d > 0) moveOn(l.g); // past the genre's last album: another RYM genre
   }
   function shuffle() { // a random genre from the list, and its top album
     const pool = (state.list.length ? state.list : results()).filter(g => g._play > 0 && g.slug !== state.genre);
@@ -1586,7 +1609,6 @@
     if (!m.list) return;
     state.open = true;
     if (opts.q != null) state.q = opts.q;
-    if (window.EN_MUSIC && !PHONE) window.EN_MUSIC.pause(); // the phone's music goes on while you look around
     if (!state.built) {
       state.built = true;
       m.list.addEventListener("scroll", onListScroll, { passive: true });
@@ -1679,6 +1701,7 @@
     stepKey: d => { const l = state.player || state.last; if (!l) return null; const list = playableIn(l.g), a = list[list.indexOf(l.a) + d]; return a ? keyA(l.g, a) : null; }, // the album d on in the genre that plays
     shuffleList: () => { state.want = { list: true }; if (state.pack && state.open) doWant(); },
     wantPlay: (slug, key) => { state.want = { slug, key: key || null, play: true }; if (state.pack && state.open) doWant(); },
+    onGenreEnd: fn => { state.genreEnd = fn || null; },
     setOnly: fn => { state.only = fn || null; if (state.pack && state.open) { renderList(); if (state.mount) state.mount.list.scrollTop = 0; } },
     load: () => loadPack().then(p => p.genres), playOn, setHost: el => { nowBox = el; }, onNow: () => !!(state.onNow && (state.player || state.last)),
     isFav: k => isFav(k), favNow: () => { const p = state.player || state.last; if (!p) return false; favA(p.g, p.a); announce(); return isFav(keyA(p.g, p.a)); },

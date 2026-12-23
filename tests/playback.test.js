@@ -21,9 +21,9 @@ const AUDIO = wav();
 
 let failures = 0, nth = 0;
 async function check(name, fn) {
-  if (nth++ % PARTS !== PART) return;
+  if (process.env.ONLY ? !new RegExp(process.env.ONLY).test(name) : nth++ % PARTS !== PART) return; // ONLY="Back": just the checks whose name matches
   try { await fn(); console.log("ok   " + name); }
-  catch (e) { failures++; console.log("FAIL " + name + "\n     " + String(e && e.message || e).split("\n")[0]); }
+  catch (e) { failures++; console.log("FAIL " + name + "\n     " + String(e && e.message || e).split("\n")[0] + " " + (/playback\.test\.js:\d+/g.exec(String(e && e.stack).split("\n").filter(l => /playback\.test/.test(l)).join()) || [""])[0]); }
 }
 const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
 
@@ -320,6 +320,56 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.waitForSelector("#detail .twin", { timeout: 8000 });
       await p.click("#detail .twin");
       await p.waitForFunction(() => document.body.dataset.mode === "explore" && /genre=shoegaze/.test(location.hash), null, { timeout: 8000 });
+      await ctx.close();
+    });
+
+    await check("one bar everywhere: a song plays on in RYM and in Sounds, a sound plays on over the music map, and Space acts on it", async () => {
+      const { p, ctx, errors } = await page(browser);
+      await ctx.route(/^https:/, r => r.request().resourceType() === "media" ? r.fulfill({ status: 200, contentType: "audio/wav", headers: { "access-control-allow-origin": "*" }, body: AUDIO }) : r.fallback());
+      const bar = () => p.evaluate(() => [document.body.dataset.bar, document.querySelector("#dPlay").getAttribute("aria-label"), document.querySelector("#rPlay") ? document.querySelector("#rPlay").getAttribute("aria-label") : ""].join(" "));
+      await p.goto(BASE + "#genre=shoegaze", { waitUntil: "load" });
+      await p.click("#playBtn");
+      await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 5000 });
+      await p.waitForSelector("#mRym:not([hidden])"); await p.click("#mRym");
+      await p.waitForFunction(() => /rym=shoegaze/.test(location.hash) && !document.querySelector("#detail").hidden, null, { timeout: 15000 });
+      expect(await bar() === "song Pause ", "opening RYM stopped the song or took its bar: " + await bar());
+      await p.click("#realmBtn"); await p.click("[data-realm=earth]");
+      await p.waitForFunction(() => /realm=earth/.test(location.hash), null, { timeout: 8000 });
+      expect(await p.isVisible("#dock") && await bar() === "song Pause Play", "Sounds hides the bar of the song playing: " + await bar());
+      await p.keyboard.press("x");
+      await p.waitForFunction(() => document.body.dataset.bar === "sound" && document.querySelector("#rPlay").getAttribute("aria-label") === "Pause", null, { timeout: 8000 });
+      expect(!(await p.isVisible("#dock")) && /Play$/.test((await bar()).replace(/ \w+$/, "")), "the song plays on under the sound");
+      await p.click("#nExplore");
+      expect(await p.isVisible("#rDock"), "the sound's bar is gone on the music map");
+      await p.keyboard.press("Space");
+      await p.waitForFunction(() => document.querySelector("#rPlay").getAttribute("aria-label") === "Play", null, { timeout: 3000 });
+      expect(!errors.length, errors.join("; "));
+      await ctx.close();
+    });
+
+    await check("the browser's Back goes back a genre at a time, then out of Sounds, and the song plays on", async () => {
+      const { p, ctx, errors } = await page(browser);
+      const at = h => p.waitForFunction(h => location.hash === h, h, { timeout: 8000 });
+      for (const q of ["shoegaze", "dream pop"]) { await p.fill("#q", q); await p.waitForTimeout(200); await p.press("#q", "Enter"); await p.waitForFunction(q => document.querySelector("#detail h2") && document.querySelector("#detail h2").textContent === q, q, { timeout: 5000 }); }
+      const here = await p.evaluate(() => location.hash);
+      await p.click("#playBtn");
+      await p.click("#realmBtn"); await p.click("[data-realm=instruments]");
+      await p.waitForFunction(() => /realm=instruments/.test(location.hash), null, { timeout: 8000 });
+      await p.goBack(); await at(here);
+      expect(!(await p.evaluate(() => document.body.dataset.realm)), "Back didn't leave Sounds");
+      await p.goBack(); await p.waitForFunction(() => document.querySelector("#detail h2").textContent === "shoegaze", null, { timeout: 5000 });
+      expect(await p.evaluate(() => document.querySelector("#dGenre").textContent) === "dream pop", "Back changed what plays");
+      await p.goForward(); await at(here);
+      expect(!errors.length, errors.join("; "));
+      await ctx.close();
+    });
+
+    await check("history keeps RYM albums and sounds beside the songs", async () => {
+      const row = (kind, o) => ({ t: Date.now(), kind, k: kind, name: "Shoegaze", ...o });
+      const { p, ctx } = await page(browser, { storage: { "en-history": JSON.stringify([row("rym", { slug: "shoegaze", album: "Loveless", artist: "My Bloody Valentine" }), row("sound", { r: "earth", node: "x", play: "url:x", title: "Rain on a roof", by: "Someone" }), { t: Date.now(), track: "Alison", artist: "Slowdive", track_id: "x", g: "shoegaze", genre: "shoegaze" }]) } });
+      await p.click("#favBtn"); await p.click("#histBtn");
+      const rows = await p.$$eval("#histBody .favs strong", x => x.map(e => e.textContent));
+      expect(rows.join() === "Loveless,Rain on a roof,Alison", "history shows " + rows.join());
       await ctx.close();
     });
 

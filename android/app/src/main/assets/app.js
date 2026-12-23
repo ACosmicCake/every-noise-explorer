@@ -799,6 +799,8 @@ function rymAlbum(d) { // the genre's next (or previous) album; past its last, a
   loadRym().then(rg => { const test = rymTest(rymFlt), pool = rg.filter(g => g._play > 0 && (!test || test(g))); if (!pool.length) return; const g = pickFresh(pool, g => g.slug === r.slug, g => rymHeard.has(g.slug)); toast(`That was ${r.genre}'s last album. On to ${g.name}.`); playRym(g.slug, null); }, e => toast(e.message));
 }
 setInterval(() => { if (!document.hidden && view === "now" && spAlbum()) spSongCheck(0); }, 15000);
+// Keep playing at a genre's last album: on to another genre the way the round button goes (Shuffle picks from: RYM keeps it RYM)
+if (window.RYMMode && RYMMode.onGenreEnd) RYMMode.onGenreEnd(() => { rymAlbum(1); return true; });
 addEventListener("rym-now", () => { rymLive = !!(RYMMode.onNow() && RYMMode.now()); renderNow(); }); // an album from a genre's page too
 const songOf = g => ({ t: g.track, a: g.artist, p: g.preview || "", u: g.url || "", i: g.track_id || "", g: g.slug, v: g.via || "" });
 const songFrom = s => ({ track: s.t, artist: s.a, track_id: s.i || (s.p ? "p:" + s.p : "u:" + s.u), preview: s.p || "", url: s.u || "", page: "", via: s.v || (s.u ? (/archive\.org/.test(s.u) ? "free release" : "Apple preview") : "") });
