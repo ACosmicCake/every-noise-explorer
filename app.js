@@ -47,7 +47,7 @@ G.forEach((g, i) => {
 const S = {
   q: "", qArtist: false, fam: new Set(), reg: new Set(), famX: new Set(), regX: new Set(), range: {},
   ax: "bouncy", ay: "electric", ac: "original", fade: true, view: "map", sel: null,
-  sort: "popularity", dir: -1, mode: "explore", artist: null, rymGenre: null,
+  sort: "popularity", dir: -1, mode: "explore", artist: null, rymGenre: null, rg: null, // rg: the open genre, when it is one only RYM has (its slug)
 };
 let match = new Uint8Array(N).fill(1), results = G.slice();
 
@@ -94,11 +94,13 @@ function applyFilters() {
   sortResults();
   updateFacet(famUI, famC, S.fam, S.famX, "famSum"); updateFacet(regUI, regC, S.reg, S.regX, "regSum");
   renderChips();
-  $("count").textContent = results.length === N ? `${N.toLocaleString("en")} genres` : `${results.length.toLocaleString("en")} of ${N.toLocaleString("en")} genres`;
+  pickExtras(groups);
+  const n = results.length + extras.length, all = N + extraAll.length;
+  $("count").textContent = n === all ? `${num(all)} genres` : `${num(n)} of ${num(all)} genres`;
   afterFilter();
 }
 function afterFilter() {
-  $("empty").hidden = results.length > 0;
+  $("empty").hidden = results.length > 0 || isExplore() && extras.length > 0;
   for (const id of ["random", "export", "dig", "uDig", "gDig"]) $(id).disabled = !results.length;
   if (S.view === "list") renderList(true);
   if (S.view === "time") renderTimeline();
@@ -199,7 +201,7 @@ let colors = [], labelCol = [], accentNow = "rgb(255,122,92)", accentKey = "";
 const IDLE = ["#1b1420", "#f4f0f7"]; // nothing in hand: ink
 // The page is neutral; the panel wears the colour of the thing opened, the player that of the thing playing.
 function setAccent() {
-  const css = getCSS(), idle = { color: IDLE[+css.dark] }, open = (isRym() ? rymTint : S.sel) || null; // RYM: the colour of Every Noise's genre of the same name
+  const css = getCSS(), idle = { color: IDLE[+css.dark] }, open = (isRym() || S.rg ? rymTint : S.sel) || null; // RYM: the colour of Every Noise's genre of the same name
   const rym = rymBar() && window.RYMMode && RYMMode.now(), on = rym ? rym.color && { color: rym.color } : playing;
   const [c, m] = [open || on || idle, on || open || idle].map(g => g === idle ? rgb(g.color) : readable(g.color, 4.5)), key = css3(c), bar = css3(m);
   if (key + bar === accentKey) return;
@@ -222,7 +224,7 @@ function recolor() {
   const L = $("legend");
   if (ac === "original") {
     L.replaceChildren(...[["#e24632", "Red: more energy"], ["#3f9b1f", "Green: more varied"], ["#3467e6", "Blue: more instrumental"]]
-      .map(([c, t]) => { const i = el("i"); i.style.background = css3(readable(c)); return el("span", {}, i, t); }));
+      .map(([c, t]) => { const i = el("i"); i.style.background = css3(readable(c)); return el("span", {}, i, t); }), ...(isExplore() && extraAll.length ? [el("span", { title: "Genres only RateYourMusic has: albums, no songs" }, el("i", { className: "ring" }), "Albums only")] : []));
   } else {
     const { p2, p98 } = stats[S.ac], i = el("i", { className: "ramp" });
     i.style.background = `linear-gradient(90deg, ${rampFor(dark).join(",")})`;
@@ -383,25 +385,20 @@ function paint() {
     if (R > 3) ctx.stroke();
     inView.push(i);
   }
+  if (!rym && isExplore()) paintDots(css); // the genres only RYM has: rings among the dots
   paintLabels(css, inView);
   if (rym) paintRym(css);
   paintWords(css);
   paintFx();
 }
 function paintLabels(css, inView) { // most popular (or weirdest) first, skipping collisions
-  const cell = 60, grid = new Map(), placed = [];
-  const each = (b, fn) => {
-    for (let gx = Math.floor(b[0] / cell); gx <= Math.floor(b[2] / cell); gx++)
-      for (let gy = Math.floor(b[1] / cell); gy <= Math.floor(b[3] / cell); gy++) if (fn(gx * 4096 + gy)) return true;
-    return false;
-  };
-  const clash = b => each(b, key => (grid.get(key) || []).some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]));
-  const put = b => { each(b, key => { (grid.get(key) || grid.set(key, []).get(key)).push(b); }); };
+  const { put, clash } = boxes(), placed = [];
   const order = [];
   for (let n = inView.length - 1; n >= 0; n--) if (G[inView[n]] !== S.sel && !kinSet.has(G[inView[n]])) order.push(inView[n]);
   if (!isExplore()) { const key = isWeird() ? "score" : isUnder() ? "uscore" : "popularity"; order.sort((a, b) => G[b][key] - G[a][key]); }
   order.unshift(...kin.filter(g => match[g.i]).map(g => g.i));
   const cap = Math.max(24, W * H / 9000);
+  if (S.rg) { const o = rymDots.find(o => o.r.slug === S.rg); if (o && o.X === o.X) { ctx.font = `600 15px ${FONT}`; put([o.X - 14, o.Y - 14, o.X + ctx.measureText(o.r.name).width + 24, o.Y + 14]); } }
   chrome.forEach(put); axisBoxes().forEach(put); // no name over the axes' words
   if (S.sel) { // room for the selected name
     const X = sx(posX[S.sel.i]), Y = sy(posY[S.sel.i]), w = textW(S.sel, 15) + 56; put([X - 14, Y - 18, X + w, Y + 18]);
@@ -415,6 +412,7 @@ function paintLabels(css, inView) { // most popular (or weirdest) first, skippin
     if (clash(b)) continue;
     put(b); placed.push([g, x0, Y, f]);
   }
+  if (isExplore()) paintNames(css, rymDots.filter(o => o.X === o.X), { put, clash }, cap / 3);
   ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.lineJoin = "round";
   for (const [g, x0, Y, f] of placed.reverse()) {
     ctx.font = `400 ${f}px ${FONT}`;
@@ -548,6 +546,11 @@ function nearest(px, py, reach) {
   }
   return best;
 }
+function under(p, near, reach) { // what is at a point of the map: a genre, or a dot of RYM's
+  const o = isRym() || isExplore() ? rymNear(p[0], p[1], near) : null, g = isRym() ? null : nearest(p[0], p[1], reach);
+  if (!o || !g) return o || g;
+  return Math.hypot(sx(posX[g.i]) - p[0], sy(posY[g.i]) - p[1]) <= Math.hypot(o.X - p[0], o.Y - p[1]) ? g : o;
+}
 const at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
 function setHover(g, px, py) {
   const tip = $("tip");
@@ -575,7 +578,7 @@ cv.addEventListener("pointerdown", e => {
 const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
 cv.addEventListener("pointermove", e => {
   const p = at(e);
-  if (!pts.has(e.pointerId)) return isRym() ? rymTip(rymNear(p[0], p[1], 12), ...p) : setHover(nearest(p[0], p[1], 16), ...p);
+  if (!pts.has(e.pointerId)) { const h = under(p, 12, 16); setHover(h && h.fam ? h : null, ...p); if (!(h && h.fam)) rymTip(h, ...p); else if (rymHov) { rymHov = null; draw(); } return; }
   pts.set(e.pointerId, p);
   if (pts.size === 2) {
     const d = dist(), [a, b] = [...pts.values()];
@@ -585,7 +588,7 @@ cv.addEventListener("pointermove", e => {
   if (!down) return;
   if (Math.hypot(p[0] - down.p[0], p[1] - down.p[1]) > 4) down.moved = true;
   if (!down.moved) return;
-  setHover(null); if (isRym()) rymTip(null);
+  setHover(null); rymTip(null);
   if (down.box) {
     const b = $("box"); b.hidden = false;
     b.style.left = Math.min(p[0], down.p[0]) + "px"; b.style.top = Math.min(p[1], down.p[1]) + "px";
@@ -599,16 +602,10 @@ function up(e) {
   const p = at(e), d = down; down = null; cv.classList.remove("drag"); $("box").hidden = true;
   if (!d || e.type === "pointercancel") return;
   if (!d.moved) {
-    if (isRym()) { // RYM: a dot opens its genre
-      const o = rymNear(p[0], p[1], e.pointerType === "touch" ? 22 : 12);
-      if (!wide() && filtersOpen()) setFilters(false);
-      if (!window.RYMMode) return;
-      if (o) { rymTip(null); RYMMode.select(o.r.slug); } else if (RYMMode.genre()) RYMMode.select(null);
-      return;
-    }
-    const g = nearest(p[0], p[1], e.pointerType === "touch" ? 26 : 16);
+    const touch = e.pointerType === "touch", h = under(p, touch ? 22 : 12, touch ? 26 : 16);
     if (!wide() && filtersOpen()) setFilters(false);
-    if (g) { setHover(null); select(g, true); centre(g); } else if (S.sel) select(null);
+    if (h && h.fam) { setHover(null); select(h, true); centre(h); } else if (h) { rymTip(null); openRym(h.r.slug); }
+    else if (window.RYMMode && RYMMode.genre()) RYMMode.select(null); else if (S.sel) select(null);
     return;
   }
   if (d.box) {
@@ -619,7 +616,7 @@ function up(e) {
   }
 }
 cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-cv.addEventListener("pointerleave", () => { setHover(null); if (isRym()) rymTip(null); });
+cv.addEventListener("pointerleave", () => { setHover(null); rymTip(null); });
 cv.addEventListener("wheel", e => { e.preventDefault(); const p = at(e); zoomAt(p[0], p[1], Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016))); }, { passive: false });
 cv.addEventListener("keydown", e => {
   const mv = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
@@ -1291,15 +1288,7 @@ let favKind = "all", favQ = "";
 const FAV_KINDS = [["all", "All"], ["genres", "Genres"], ["songs", "Songs"], ["rym", "RYM"], ["sounds", "Sounds"]];
 const favFold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
 const REALM_NAMES = { animals: "Animals", languages: "Languages and voices", earth: "Earth", places: "Radio", instruments: "Instruments" };
-let rymAlbumWant = null;
-function openRymFav(f) {
-  $("libDialog").close();
-  if (document.body.dataset.realm) toRealm("music");
-  S.rymGenre = f.slug;
-  if (isRym() && window.RYMMode && RYMMode.loaded()) { RYMMode.want(f.slug, f.album != null ? f.k : null); saveHash(); return; }
-  rymAlbumWant = { slug: f.slug, key: f.album != null ? f.k : null };
-  setMode("rym");
-}
+function openRymFav(f) { openRym(f.slug, f.album != null ? f.k : null, f.album != null); } // its genre's page; an album also plays
 function openSoundFav(f) {
   $("libDialog").close();
   if (window.RYMMode) RYMMode.close();
@@ -1582,7 +1571,8 @@ function similar(g, n) {
     .sort((a, b) => a[1] - b[1]).slice(0, n).map(x => x[0]);
 }
 function select(g, autoplay) {
-  const was = !!S.sel;
+  const was = !!S.sel || !!S.rg;
+  if (S.rg) { S.rg = null; rymTint = null; accentKey = ""; RYMMode.drop(); } // the page open was one only RYM has
   S.sel = g; kin = g ? similar(g, 10) : []; kinSet = new Set(kin); chromeDirty = true; prep(g);
   $("detail").hidden = !g; g ? document.body.dataset.detail = "" : delete document.body.dataset.detail;
   if (g) {
@@ -1597,29 +1587,75 @@ function select(g, autoplay) {
   syncPlay(); saveHash(); draw();
 }
 // the panel's three tabs: the songs, where it came from, and what sounds like it
-const TABS = [["listen", "Songs"], ["story", "Story"], ["similar", "Similar"]];
+const TABS = [["listen", "Songs"], ["albums", "Albums"], ["story", "Story"], ["similar", "Similar"]];
 let detailTab = "listen"; try { const t = localStorage.getItem("en-tab"); if (TABS.some(([k]) => k === t)) detailTab = t; } catch {}
+const tabsNow = () => TABS.filter(([k]) => k !== "albums" || HAS_RYM());
 function showTab() {
+  if (detailTab === "albums" && !HAS_RYM()) detailTab = "listen";
   document.querySelectorAll("#detail .pane").forEach(p => { p.hidden = p.id !== "pane-" + detailTab; p.setAttribute("aria-labelledby", p.id.replace("pane", "tab")); });
   document.querySelectorAll("#detail .tabs button").forEach(b => { const on = b.id === "tab-" + detailTab; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
 }
-// the same genre on RYM: its page when the archive has one by this name, else a search there for the name
-let rymTwins = null, rymTwinWant = null;
-function rymTwinOf(g) {
-  if (!(window.RYMMode && RYMMode.loaded())) return null;
-  if (!rymTwins) { rymTwins = new Map(); const by = EN_GENRES.byName; for (const r of (RYMMode.all ? RYMMode.all() : RYMMode.list())) { const e = (r.near && by(r.near)) || by(r.name); if (e && !rymTwins.has(e.i)) rymTwins.set(e.i, r); } }
-  return rymTwins.get(g.i) || null;
+// ---------- RYM's genres among Every Noise's (data/rym-index.js, read once the page is up). A genre both have is one genre
+// with one page: its albums, and what RYM says about it, are in it. The ones only RYM has are rings on the map, by the
+// genre most like them, with a page of their own (rym.js draws it).
+const twins = new Map(); let extraAll = [], extras = [], rymIx = null; // twins: genre -> RYM's; extras: the dots of those only RYM has, as filtered
+const HAS_RYM = () => !$("mRym").hidden;
+const rymIndex = () => rymIx ||= loadRym().then(() => RYMMode.load()).then(list => {
+  rymAt.clear(); twins.clear(); extraAll = [];
+  for (const x of list) { const o = rymPlace(x); if (!o) continue; if (o.how === "same") { if (!twins.has(o.g.i) || twins.get(o.g.i).n < x.n) twins.set(o.g.i, x); } }
+  for (const x of list) { const o = rymAt.get(x.slug); if (o && !(o.how === "same" && twins.get(o.g.i) === x)) { o.how = o.how === "same" ? "hand" : o.how; extraAll.push(o); } }
+  spread(extraAll); recolor();
+  if (isExplore()) applyFilters();
+}, e => { rymIx = null; throw e; });
+function rymPlace(x) { // where a RYM genre is on the map: by the Every Noise genre the index names; a new kind, by what it is a kind of
+  if (rymAt.has(x.slug)) return rymAt.get(x.slug);
+  const up = !x.en && x.parent && RYMMode.all().find(y => y.slug === x.parent), p = up && rymPlace(up), g = x.en ? bySlug.get(x.en) : p && p.g;
+  const o = g ? { r: x, g, how: x.how || "hand" } : null; rymAt.set(x.slug, o); return o;
 }
-function rymTwin(g) {
-  if ($("mRym").hidden) return []; // no archive here
-  const r = rymTwinOf(g), n = r && r.albums ? r.albums.length : 0;
-  const b = el("button", { className: "twin", title: r ? "Open it in RYM mode (Y comes back)" : "Look for it among RYM's genres" }, r ? `Also on RYM: ${r.name}${n ? `, ${n} album${n === 1 ? "" : "s"}` : ""}` : "Look for it on RYM", ic("up"));
-  b.onclick = () => {
-    if (r) { S.rymGenre = r.slug; if (isRym() && RYMMode.loaded()) { RYMMode.select(r.slug); saveHash(); } else setMode("rym"); return; }
-    rymQ = g.genre; S.rymGenre = null; rymTwinWant = g; setMode("rym");
-  };
-  return [b];
+function spread(list) { // several by one genre: a spiral out from it
+  const by = new Map(); for (const o of list) (by.get(o.g.i) || by.set(o.g.i, []).get(o.g.i)).push(o);
+  for (const group of by.values()) {
+    group.sort((a, b) => (b.how === "same") - (a.how === "same") || b.r.n - a.r.n);
+    group.forEach((o, j) => { const n = j + (group[0].how === "same" ? 0 : 1), a = n * 2.39996, d = n ? 9 * Math.sqrt(n) : 0; o.dx = Math.cos(a) * d; o.dy = Math.sin(a) * d; o.R = o.r.n ? 2.6 + Math.min(4, Math.sqrt(o.r.n) * .6) : 3; });
+  }
 }
+function pickExtras(groups) { // which of them the search and filters leave: they have a name and no scores, family or artists here
+  extras = isExplore() && !S.artist && !S.fam.size && !S.reg.size && !Object.keys(S.range).length ? extraAll.filter(o => !groups.length || groups.some(gr => gr.every(x => x.test(o.t ||= o.r.name.toLowerCase()) !== x.not))) : [];
+  if (!isRym()) rymDots = extras;
+}
+// a genre of RYM's, from anywhere in the app: its page, at an album of it if one is named, which also plays when asked to
+async function openRym(slug, key, andPlay) {
+  if ($("libDialog").open) $("libDialog").close();
+  const go = ++rymGo;
+  try { await rymIndex(); } catch { return SpotifyLink.toast("Couldn't load RYM's genres. Try again in a moment.", true); }
+  if (go !== rymGo) return;
+  if (inRealm()) toRealm("music");
+  if (isRym()) { S.rymGenre = slug; RYMMode.want(slug, key || null, !andPlay); saveHash(); return; }
+  const o = rymAt.get(slug); if (!o) return;
+  RYMMode.tab("albums");
+  if (twins.get(o.g.i) === o.r) { if (S.sel !== o.g) { detailTab = "albums"; select(o.g); } else { detailTab = "albums"; showTab(); } centre(o.g); }
+  else RYMMode.select(slug);
+  if (!key) return;
+  await RYMMode.full(slug).catch(() => {});
+  setTimeout(() => RYMMode.reveal(key)); if (andPlay) RYMMode.playOn(slug, key);
+}
+let rymGo = 0;
+function rymInto(g) { // the Albums tab of a genre's page, and what RYM says in its Story
+  if (!HAS_RYM()) return;
+  rymIndex().then(() => {
+    if (S.sel !== g || !$("pane-albums")) return;
+    const x = twins.get(g.i);
+    if (x) return RYMMode.mountPane(x.slug, $("pane-albums"), $("rymStory"));
+    const near = rymClose(g, 10);
+    $("pane-albums").replaceChildren(el("p", { className: "quiet", textContent: `RateYourMusic has no genre called ${g.genre}.` + (near.length ? " Its closest there:" : "") }), el("div", { className: "pills" }, ...near.map(x => { const b = el("button", { textContent: x.name }); b.onclick = () => openRym(x.slug); return b; })));
+  }, () => { if (S.sel === g && $("pane-albums")) $("pane-albums").replaceChildren(el("p", { className: "quiet", textContent: "Couldn't load RYM's albums. Try again in a moment." })); });
+}
+function rymClose(g, n, not) { // RYM's genres closest to one of Every Noise's: those placed by it, then those of the genres that sound like it
+  const out = new Set();
+  for (const o of [g, ...similar(g, 24)]) { if (twins.has(o.i)) out.add(twins.get(o.i)); for (const x of rymBy(o)) out.add(x); if (out.size > n) break; }
+  out.delete(not); return [...out].slice(0, n);
+}
+const rymBy = g => extraAll.filter(o => o.g === g).map(o => o.r);
 // the top of every page in the panel: Back and Forward (the browser's own), and Close
 function faceNav(close) {
   const b = (icon, label, fn, off) => { const x = el("button", { className: "btn icon bare", ariaLabel: label, title: label, disabled: !!off }, ic(icon)); x.onclick = fn; return x; };
@@ -1675,19 +1711,20 @@ function renderDetail(g) {
   const link = (t, href) => el("a", { textContent: t, href, target: "_blank", rel: "noopener" });
   const tags = [...g.families.map(f => pill(f, () => { S.fam.clear(); S.famX.clear(); S.fam.add(f); applyFilters(); })), ...g.regions.map(r => pill(r, () => { S.reg.clear(); S.regX.clear(); S.reg.add(r); applyFilters(); }))];
   const songsBox = el("div", { id: "songs" }), freeBox = el("div", { id: "free" }), alsoBox = el("div", { id: "also" });
-  const tabBar = el("div", { className: "tabs", role: "tablist", ariaLabel: "About this genre" }, ...TABS.map(([k, t]) => {
+  const tabBar = el("div", { className: "tabs", role: "tablist", ariaLabel: "About this genre" }, ...tabsNow().map(([k, t]) => {
     const b = el("button", { role: "tab", textContent: t, id: "tab-" + k }); b.setAttribute("aria-controls", "pane-" + k);
-    b.onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const n = TABS[(TABS.findIndex(x => x[0] === k) + d + TABS.length) % TABS.length][0]; $("tab-" + n).click(); $("tab-" + n).focus(); };
+    b.onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const T = tabsNow(), n = T[(T.findIndex(x => x[0] === k) + d + T.length) % T.length][0]; $("tab-" + n).click(); $("tab-" + n).focus(); };
     b.onclick = () => { detailTab = k; try { localStorage.setItem("en-tab", k); } catch {} showTab(); if ($("detail").scrollTop > b.parentNode.offsetTop) $("detail").scrollTop = b.parentNode.offsetTop; }; return b;
   }));
   $("detail").replaceChildren(
     el("div", { className: "face" }, faceNav(() => select(null)), el("p", { className: "what", textContent: isUnder() ? `Genre · underground score ${Math.round(g.uscore)} of 100` : isWorld() && g.world ? `Genre · ${g.kind}, ${g.places.join(", ")}` : isWeird() && g.score >= 0 ? `Genre · weirdness ${Math.round(g.score)} of 100` : "Genre" }), el("h2", { textContent: g.genre }),
-      el("p", { className: "born" }, ...bornLine(g)), el("div", { className: "acts" }, pb, star, moreMenu(g)), ...rymTwin(g)),
+      el("p", { className: "born" }, ...bornLine(g)), el("div", { className: "acts" }, pb, star, moreMenu(g))),
     tabBar, el("div", { className: "in" },
       el("div", { className: "pane", id: "pane-listen", role: "tabpanel" },
         el("p", { className: "err", id: "playErr", hidden: true, textContent: "This song can't be played here. Try the Spotify link below." }),
         el("div", { id: "favBox" }), ...moves, songsBox, alsoBox, freeBox),
-      el("div", { className: "pane", id: "pane-story", role: "tabpanel" }, ...why, ...about(g), el("div", { id: "tree" })),
+      ...(HAS_RYM() ? [el("div", { className: "pane", id: "pane-albums", role: "tabpanel" }, el("p", { className: "quiet", textContent: "Loading the albums…" }))] : []),
+      el("div", { className: "pane", id: "pane-story", role: "tabpanel" }, ...why, ...about(g), el("div", { id: "tree" }), el("div", { id: "rymStory" })),
       el("div", { className: "pane", id: "pane-similar", role: "tabpanel" },
         el("h3", { textContent: "How it sounds, 0 to 100" }), bigPrint(g),
         ...(isExplore() ? [near] : []),
@@ -1695,7 +1732,7 @@ function renderDetail(g) {
         el("h3", { textContent: "Sounds closest" }),
         el("div", { className: "kin" }, ...kin.map(o => { const b = el("button", {}, glyph(o, css3(readable(o.color))), el("span", { textContent: o.genre })); b.onclick = () => { select(o, true); centre(o); }; return b; })),
         ...relatedTo(g))));
-  showTab(); syncFav();
+  showTab(); syncFav(); rymInto(g);
   showFree(g); renderAuto(); showAlso(g); showTree(g);
   loadSongs(g).then(() => { if (S.sel === g) showSongs(g); });
 }
@@ -1843,15 +1880,18 @@ function buildHead() {
   }));
 }
 LW.append(head, space);
+let rows_ = [], listOf = null, listFor = null;
 function renderList(top) {
   if (top) LW.scrollTop = 0;
   for (const [key] of COLS) if (headBtn[key]) headBtn[key].textContent = headBtn[key]._name + (S.sort === key ? (S.dir < 0 ? " ↓" : " ↑") : "");
-  space.style.height = results.length * RH + "px";
+  if (top || listOf !== extras || listFor !== results) { listOf = extras; listFor = results; rows_ = !extras.length ? results : S.sort === "genre" ? [...results, ...extras].sort((a, b) => (a.genre || a.r.name).localeCompare(b.genre || b.r.name, undefined, { sensitivity: "base" }) * S.dir) : [...results, ...[...extras].sort((a, b) => b.r.n - a.r.n)]; } // the genres only RYM has have no scores: after the rest
+  space.style.height = rows_.length * RH + "px";
   space.style.minWidth = slim ? "0" : `calc(500px + ${numCols().length * 96}px)`;
-  const a = Math.max(0, Math.floor(LW.scrollTop / RH) - 8), b = Math.min(results.length, a + Math.ceil(LW.clientHeight / RH) + 18), rows = [];
+  const a = Math.max(0, Math.floor(LW.scrollTop / RH) - 8), b = Math.min(rows_.length, a + Math.ceil(LW.clientHeight / RH) + 18), rows = [];
   const nums = slim ? numCols().filter(([c]) => c === S.sort).concat([numCols()[isExplore() || isWorld() ? 5 : 0]]).slice(0, 1) : numCols();
   for (let n = a; n < b; n++) {
-    const g = results[n], p = el("button", { className: "play", ariaLabel: "Play " + g.genre }, ic(isOn(g) ? "pause" : "play")); p._g = g;
+    const g = rows_[n]; if (g.r) { rows.push(extraRow(g, n, nums)); continue; }
+    const p = el("button", { className: "play", ariaLabel: "Play " + g.genre }, ic(isOn(g) ? "pause" : "play")); p._g = g;
     p.onclick = e => { e.stopPropagation(); if (S.sel !== g) select(g, false); play(g); };
     const tags = t => el("span", { className: "tags", textContent: t.join(", "), title: t.join(", ") }), [kindOf, whereOf] = isWorld() && g.world ? [[g.kind], g.places] : [g.families, g.regions];
     const row = el("div", { className: "row body" + (g === S.sel ? " sel" : "") }, p, el("button", { className: "name", textContent: g.genre }),
@@ -1862,6 +1902,13 @@ function renderList(top) {
     rows.push(row);
   }
   space.replaceChildren(...rows);
+}
+function extraRow(o, n, nums) { // a genre only RYM has
+  const x = o.r, p = el("button", { className: "play", ariaLabel: "Play " + x.name, disabled: !x.play }, ic("play")); p.onclick = e => { e.stopPropagation(); playRymAlbum(x.slug); };
+  const row = el("div", { className: "row body" + (x.slug === S.rg ? " sel" : "") }, p, el("button", { className: "name", textContent: x.name }),
+    ...(slim ? [] : [el("span", { className: "tags", textContent: "Albums only" }), el("span", { className: "tags", textContent: "Near " + o.g.genre, title: "Near " + o.g.genre })]), ...nums.map((_, i) => el("span", { className: "num none", textContent: i ? "" : `${x.n} album${x.n === 1 ? "" : "s"}` })));
+  row.style.setProperty("--c", css3(readable(o.g.color))); row.style.top = n * RH + "px"; row.onclick = () => openRym(x.slug);
+  return row;
 }
 LW.addEventListener("scroll", () => renderList());
 const VIEWS = ["map", "list", "time", "place"];
@@ -2030,7 +2077,7 @@ function reasons(g) {
 function setMode(m, animate) {
   if (animate) try { localStorage.setItem("en-rym-on", m === "rym" ? "1" : "0"); } catch {} // your own switch: the app opens in RYM again next time
   if (m === "rym") { if (S.mode !== "rym") enterRym(); else if (window.RYMMode && RYMMode.loaded()) RYMMode.select(S.rymGenre); saveHash(); return; }
-  if (S.mode === "rym") leaveRym();
+  const back = S.mode === "rym" ? leaveRym() : null; // the page to go on with, when only RYM has it
   S.mode = m; if (m === "weird") ensureMetrics();
   const w = m === "weird", u = m === "underground", o = m === "world"; document.body.dataset.mode = m; cssCache = null; accentKey = "";
   S.sort = w ? "score" : u ? "uscore" : "popularity"; S.dir = -1;
@@ -2043,6 +2090,7 @@ function setMode(m, animate) {
   renderAuto(); if (S.sel) renderDetail(S.sel);
   syncPlay();
   if (animate) animateTo(); else { setPositions(); draw(); }
+  if (back) openRym(back);
 }
 const toMode = m => { if (S.mode === m) return; setMode(m, true); };
 // What the map shows: Every Noise's genres or RYM's, then all of them or the Weird, World or Underground ones. For Every
@@ -2103,7 +2151,7 @@ function rymTest(f) {
   if (f === "underground") for (const g of RG) { const t = g.name.toLowerCase(); if (UG.SIGNS.some(x => x.re && x.re.test(t))) byName.add(g.slug); }
   return rymTests[f] = g => byName.has(g.slug) || set.has(RYMMode.enOf(g));
 }
-const rymGenres = () => loadRym().then(() => RYMMode.load()).then(list => { if (RG !== list) { RG = list; rymTests = {}; } return list; });
+const rymGenres = () => loadRym().then(() => RYMMode.load()).then(list => { if (RG !== list) { RG = list; rymTests = {}; } return list; }); // for the lenses
 const rymOnly = () => !window.RYM_PACK ? Promise.resolve() : (rymFlt === "all" ? loadRym().then(() => RYMMode.setOnly(null)) : rymGenres().then(() => RYMMode.setOnly(rymTest(rymFlt)))).catch(() => {});
 
 // ---------- Shuffle (N): a random genre from the mode you are in. In Explore, Weird, Underground and World, one of the
@@ -2133,7 +2181,7 @@ function soundBar() { return air === "sound" || !air && inRealm(); } // the bar 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const RYM_V = "20261223c";
+const RYM_V = "20261223d";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2142,8 +2190,7 @@ const loadRym = () => rymAsked ||= new Promise((ok, no) => {
 });
 let enBack = null; // the genre that was open when you went to RYM
 function enterRym() {
-  enBack = S.sel; if (S.sel && !S.rymGenre && !rymTwinWant) rymTwinWant = S.sel; // its page there, when RYM has the same genre
-  if (S.sel) select(null);
+  const was = enBack = S.sel, rg = S.rg; if (was || rg) { S.rymGenre = rg; select(null); } // the page goes on there: its own, or that of the same genre
   S.mode = "rym"; document.body.dataset.mode = "rym"; cssCache = null; accentKey = ""; rymTint = null;
   setBox(false); setHover(null); stopCam(); $("axes").hidden = true;
   for (const id of ["explorePanel", "weirdPanel", "underPanel", "worldPanel"]) $(id).hidden = true;
@@ -2153,19 +2200,20 @@ function enterRym() {
   $("qf").value = rymQ; $("qfSongs").hidden = true;
   if (S.view !== "map" && S.view !== "list") setView("map"); else rymView();
   setAccent(); syncPlay();
-  loadRym().then(rymOnly).then(() => { if (isRym() && !document.body.dataset.realm) {
-    if (rymTwinWant) { const g = rymTwinWant; rymTwinWant = null; RYMMode.load().then(() => { const r = isRym() && rymTwinOf(g); if (!r) return; rymQ = $("qf").value = ""; RYMMode.search(""); S.rymGenre = r.slug; RYMMode.select(r.slug); saveHash(); }, () => {}); } /* Look for it on RYM: its page, when there is one by that name */
-    if (rymAlbumWant) { RYMMode.want(rymAlbumWant.slug, rymAlbumWant.key); rymAlbumWant = null; } RYMMode.open({ genre: S.rymGenre, q: rymQ }); } },
+  rymIndex().then(rymOnly).then(() => { if (isRym() && !document.body.dataset.realm) {
+    if (was && twins.has(was.i)) S.rymGenre = twins.get(was.i).slug;
+    RYMMode.open({ genre: S.rymGenre, q: rymQ }); } },
     () => { SpotifyLink.toast("Couldn't load RYM mode.", true); setMode("explore", false); });
 }
 function leaveRym() {
-  const r = S.rymGenre && window.RYMMode && RYMMode.loaded() && RYMMode.all().find(x => x.slug === S.rymGenre), twin = r ? RYMMode.enOf(r) : null;
-  S.sel = twin || enBack; enBack = null; kin = S.sel ? similar(S.sel, 10) : []; kinSet = new Set(kin); // back at the same genre, or the one you came from
+  const o = S.rymGenre && rymAt.get(S.rymGenre), same = o && twins.get(o.g.i) === o.r;
+  S.sel = same ? o.g : o ? null : enBack; S.rymGenre = null; enBack = null; kin = S.sel ? similar(S.sel, 10) : []; kinSet = new Set(kin); // back at the same genre, or the one you came from
   $("detail").hidden = !S.sel; if (S.sel) document.body.dataset.detail = "";
   if (window.RYMMode) RYMMode.close();
   $("prev").setAttribute("aria-label", "Previous"); $("prev").title = "Previous (P)"; renderPF();
   $("rymPanel").hidden = true;
   rymQ = $("qf").value; $("qf").value = S.q; $("qfSongs").hidden = false; rymTint = null;
+  return o && !same ? o.r.slug : null;
 }
 function rymSongBtns() { // an album with song marks: a song back and on, beside the play button
   const pr = rymBar() && window.RYMMode && RYMMode.progress && RYMMode.progress(), on = !!(pr && pr.songs.length > 1), s = pr && pr.song;
@@ -2200,83 +2248,49 @@ addEventListener("rym-list", () => { if (isRym()) rymBuild(); });
 $("dock").addEventListener("click", e => { // RYM mode: the bar's buttons act on RYM's albums
   if (!rymBar() || !window.RYMMode) return;
   const b = e.target.closest("button"), n = RYMMode.now();
-  const open = () => { if (!n) return; if (inRealm()) toRealm("music"); if (isRym()) return RYMMode.select(n.slug); S.rymGenre = n.slug; toMode("rym"); }; // from anywhere: RYM, at the album's genre
+  const open = () => { if (n) openRym(n.slug); }; // from anywhere: its genre's page
   const act = b && { dPlay: () => RYMMode.toggle(), prev: () => RYMMode.prev(), skip: () => RYMMode.next(), random: () => surprise(), dTile: open, dGenre: open }[b.id];
   if (!act) return;
   e.stopImmediatePropagation(); e.preventDefault(); act();
 }, true);
-addEventListener("rym-select", e => {
-  if (!isRym() || !e.detail) return;
-  const o = e.detail.slug && rymAt.get(e.detail.slug), color = e.detail.color || (o && o.g && o.g.color);
-  S.rymGenre = e.detail.slug; rymTint = color ? { color } : null; accentKey = ""; cssCache = null; setAccent(); saveHash();
-  if (S.view === "map") { chromeDirty = true; layout(true); if (o && o.g) setTimeout(() => isRym() && centre(o.g), 340); }
+addEventListener("rym-select", e => { // rym.js opened or closed a genre's page
+  if (!e.detail) return;
+  const slug = e.detail.slug, o = slug && rymAt.get(slug), color = e.detail.color || (o && o.g.color);
+  if (isRym()) S.rymGenre = slug; else { S.rg = slug; if (slug) { S.sel = null; kin = []; kinSet = new Set(); if (!wide() && filtersOpen()) setFilters(false); } }
+  rymTint = color ? { color } : null; accentKey = ""; cssCache = null; setAccent(); syncPlay(); saveHash();
+  if (S.view === "map") { chromeDirty = true; layout(true); if (o) setTimeout(() => (isRym() || S.rg === slug) && centre(o.g), 340); }
+  else if (!isRym()) { if (S.view === "list") renderList(); else if (S.view === "time") renderTimeline(); else renderOrigins(); }
 });
-// ---------- RYM on the map: each RYM genre by the Every Noise genre most like it. Placed by, in turn: a choice made by hand
-// for genres the rules below miss or misplace; the same name; the
-// end of its name ("Acoustic Texas Blues" by texas blues); where most of its albums' artists are (data/artists.js); the
-// first genre its description names; where a few of its artists are. What none of these place stays in the list.
-const rymAt = new Map(); let rymDots = [], rymHov = null, rymReady = null, rymOk = false;
-const RYM_HOW = { hand: "Placed by hand, near", same: "Same name as Every Noise's", name: "Placed by its name, near", artists: "Placed where most of its artists are, near", desc: "Placed by its description, near", few: "Placed where a few of its artists are, near" };
-const RYM_SKIP = new Set(["tone", "poetry", "sound", "music", "vocal", "vocals", "song", "songs", "voice", "dance", "band", "bands", "piano", "guitar"]);
-function rymPlace(r) {
-  if (rymAt.has(r.slug)) return rymAt.get(r.slug);
-  const by = EN_GENRES.byName, at = (g, how) => { const o = g ? { r, g, how } : null; rymAt.set(r.slug, o); return o; };
-  let g = r.near && by(r.near); if (g) return at(g, "hand"); // chosen by hand (the archive's "near", work/rym-pilot/places.txt)
-  g = by(r.name); if (g) return at(g, "same");
-  const w = r.name.replace(/\bmusic\b/gi, " ").trim().split(/[\s-]+/).filter(Boolean);
-  for (let s = 0; s < w.length; s++) if (w.length - s >= 2 || s === 0) { g = by(w.slice(s).join(" ")); if (g) return at(g, "name"); }
-  const votes = new Map(); let hit = 0, top = null, most = 0;
-  for (const a of r.albums || []) for (const n of String(a.artist || "").split(/\s+(?:&|\/|and)\s+|,\s*/)) {
-    const x = n.trim() && findArtist(n.trim()); if (!x) continue;
-    hit++; for (const i of x.set) { const c = (votes.get(i) || 0) + 1; votes.set(i, c); if (c > most) { most = c; top = G[i]; } }
-  }
-  if (hit >= 3 && most >= 2) return at(top, "artists");
-  const t = fold(r.desc || "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  for (let i = 0; i < t.length; i++) for (let n = Math.min(4, t.length - i); n >= 1; n--) {
-    const name = t.slice(i, i + n).join(" "); if (n === 1 && (name.length < 4 || RYM_SKIP.has(name))) continue;
-    g = by(name); if (g) return at(g, "desc");
-  }
-  return at(hit >= 2 ? top : null, "few");
-}
-function rymBuild() { // the dots for the genres in RYM's list, each by its Every Noise genre; several by one spiral out from it
-  if (!window.RYMMode) return;
-  if (!rymReady) rymReady = loadArtists().catch(() => {}).then(() => { rymOk = true; rymAt.clear(); if (isRym()) rymBuild(); });
-  const list = RYMMode.list(), by = new Map();
-  rymDots = [];
-  if (rymOk) for (const r of list) { const o = rymPlace(r); if (o) { (by.get(o.g.i) || by.set(o.g.i, []).get(o.g.i)).push(o); } }
-  for (const group of by.values()) {
-    group.sort((a, b) => (b.how === "same") - (a.how === "same") || b.r.albums.length - a.r.albums.length);
-    group.forEach((o, j) => { const a = j * 2.39996, d = j ? 9 * Math.sqrt(j) : 0; o.dx = Math.cos(a) * d; o.dy = Math.sin(a) * d; o.R = o.r.albums.length ? 2.6 + Math.min(4, Math.sqrt(o.r.albums.length) * .6) : 3; rymDots.push(o); });
-  }
-  if (S.view === "map") $("count").textContent = !rymDots.length && list.length ? "Placing RYM's genres on the map…" : `${rymDots.length.toLocaleString("en")} of ${list.length.toLocaleString("en")} genres on the map`;
+// ---------- Only RYM's map: each RYM genre by the Every Noise genre most like it (scripts/build_rym.js finds which)
+const rymAt = new Map(); let rymDots = [], rymHov = null;
+const RYM_HOW = { hand: "Close to", same: "The same genre as Every Noise's", name: "By its name, close to", artists: "Where most of its artists are, close to", desc: "By its description, close to", few: "Where a few of its artists are, close to" };
+function rymBuild() { // the dots for the genres in RYM's list
+  if (!window.RYMMode || !RYMMode.loaded()) return;
+  const list = RYMMode.list();
+  rymDots = list.map(rymPlace).filter(Boolean).map(o => ({ ...o })); spread(rymDots);
+  if (S.view === "map") $("count").textContent = `${num(rymDots.length)} genre${rymDots.length === 1 ? "" : "s"}`;
   rymHov = null; hazeDirty = chromeDirty = true; draw();
 }
 function rymView() { // map or list
   if (S.view === "map") { resize(); rymBuild(); }
   else if (window.RYMMode && RYMMode.loaded()) { const n = RYMMode.list().length; $("count").textContent = `${n.toLocaleString("en")} genre${n === 1 ? "" : "s"}`; }
 }
-function paintRym(css) {
-  const sel = window.RYMMode && RYMMode.genre(), now = window.RYMMode && RYMMode.now(), on = now && now.playing ? now.slug : null;
-  const shown = [];
-  ctx.lineWidth = 1.25;
+function paintDots(css) { // RYM's genres: a dot; a ring when no songs come with it, or no albums
+  ctx.lineWidth = 1.25; const only = !isRym();
   for (const o of rymDots) {
     const X = sx(posX[o.g.i]) + o.dx, Y = sy(posY[o.g.i]) + o.dy; o.X = X; o.Y = Y;
     if (X < -14 || Y < -14 || X > W + 14 || Y > H + 14) { o.X = NaN; continue; }
-    ctx.beginPath(); ctx.arc(X, Y, o.R, 0, 7);
-    if (o.r.albums.length) { ctx.fillStyle = colors[o.g.i]; ctx.fill(); ctx.strokeStyle = css.base; ctx.stroke(); }
-    else { ctx.strokeStyle = colors[o.g.i]; ctx.stroke(); } // no albums: a ring
-    shown.push(o);
+    const c = colors[o.g.i], R = only ? Math.min(4, o.R) : o.R; ctx.beginPath(); ctx.arc(X, Y, R, 0, 7);
+    if (o.r.n && !only) { ctx.fillStyle = c; ctx.fill(); ctx.strokeStyle = css.base; ctx.stroke(); }
+    else { if (only) { ctx.fillStyle = css.base; ctx.fill(); ctx.lineWidth = 1.6; } ctx.strokeStyle = c; ctx.stroke(); }
   }
+}
+function paintNames(css, shown, { put, clash }, cap) { // names: the marked ones first, then the genres with most albums, skipping collisions and the panels
+  const sel = window.RYMMode && RYMMode.genre(), now = window.RYMMode && RYMMode.now(), on = now && now.playing ? now.slug : null, placed = [];
   const marked = shown.filter(o => o.r.slug === sel || o.r.slug === on || o === rymHov);
   ctx.strokeStyle = css.ink; ctx.lineWidth = 2;
   for (const o of marked) { ctx.beginPath(); ctx.arc(o.X, o.Y, o.R + 3.5, 0, 7); ctx.stroke(); }
-  // names: the marked ones first, then the genres with most albums, skipping collisions and the panels
-  const cell = 60, grid = new Map(), cap = Math.max(24, W * H / 9000), placed = [];
-  const each = (b, fn) => { for (let gx = Math.floor(b[0] / cell); gx <= Math.floor(b[2] / cell); gx++) for (let gy = Math.floor(b[1] / cell); gy <= Math.floor(b[3] / cell); gy++) if (fn(gx * 4096 + gy)) return true; return false; };
-  const clash = b => each(b, key => (grid.get(key) || []).some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]));
-  const put = b => { each(b, key => { (grid.get(key) || grid.set(key, []).get(key)).push(b); }); };
-  chrome.forEach(put);
-  const order = marked.concat(shown.filter(o => !marked.includes(o)).sort((a, b) => b.r.albums.length - a.r.albums.length));
+  const order = marked.concat(shown.filter(o => !marked.includes(o)).sort((a, b) => b.r.n - a.r.n));
   for (const o of order) {
     if (placed.length > cap) break;
     const big = marked.includes(o), f = big ? 15 : 12.5;
@@ -2293,6 +2307,15 @@ function paintRym(css) {
     ctx.fillStyle = big ? css.ink : labelCol[o.g.i]; ctx.fillText(o.r.name, x0, o.Y);
   }
 }
+function boxes() { // the names' boxes placed so far, in a grid, so that no two overlap
+  const cell = 60, grid = new Map();
+  const each = (b, fn) => { for (let gx = Math.floor(b[0] / cell); gx <= Math.floor(b[2] / cell); gx++) for (let gy = Math.floor(b[1] / cell); gy <= Math.floor(b[3] / cell); gy++) if (fn(gx * 4096 + gy)) return true; return false; };
+  return { clash: b => each(b, key => (grid.get(key) || []).some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])), put: b => { each(b, key => { (grid.get(key) || grid.set(key, []).get(key)).push(b); }); } };
+}
+function paintRym(css) {
+  paintDots(css); const room = boxes(); chrome.forEach(room.put);
+  paintNames(css, rymDots.filter(o => o.X === o.X), room, Math.max(24, W * H / 9000));
+}
 function rymNear(px, py, reach) {
   let best = null, bd = 1e9;
   for (const o of rymDots) if (o.X === o.X) { const d = Math.hypot(o.X - px, o.Y - py) - o.R; if (d < reach && d < bd) { bd = d; best = o; } }
@@ -2302,9 +2325,9 @@ function rymTip(o, px, py) {
   const tip = $("tip");
   if (o !== rymHov) {
     rymHov = o; cv.classList.toggle("hit", !!o); draw();
-    if (o) { const n = o.r.albums.length; tip.replaceChildren(el("strong", { textContent: o.r.name }), el("div", { textContent: n ? `${n} album${n === 1 ? "" : "s"} archived` : "No albums archived" }), el("div", { textContent: `${RYM_HOW[o.how]} ${o.g.genre}` })); }
+    if (o) { const n = o.r.n; tip.replaceChildren(el("strong", { textContent: o.r.name }), el("div", { textContent: n ? `${n} album${n === 1 ? "" : "s"} from RateYourMusic` : "No albums archived" }), el("div", { textContent: isRym() && o.how === "same" ? "Also has songs on the whole map" : `${RYM_HOW[o.how]} ${o.g.genre}` })); }
   }
-  tip.hidden = !o;
+  if (o || !hover) tip.hidden = !o;
   if (o) {
     const w = tip.offsetWidth, h = tip.offsetHeight, top = py + 30;
     tip.style.left = Math.max(4, px + 18 + w > W ? px - w - 14 : px + 18) + "px";
@@ -2317,6 +2340,12 @@ window.EN_GENRES = (() => { // Every Noise's genre of the same name as a RYM gen
   return {
     key, byName: n => { if (!by) { by = new Map(); for (const g of G) if (!by.has(key(g.genre))) by.set(key(g.genre), g); } return by.get(key(n)) || null; },
     show: g => { toMode("explore"); select(g, true); centre(g); },
+    of: x => (x.en && bySlug.get(x.en)) || null,
+    take: x => { const o = !isRym() && rymAt.get(x.slug); if (!o || twins.get(o.g.i) !== o.r) return false; openRym(x.slug); return true; }, // a genre both have opens as one
+    rymNear: x => { // for the page rym.js draws: what is close to it
+      const o = rymAt.get(x.slug); if (!o) return { rym: [], en: [] };
+      return { rym: rymClose(o.g, 12, x).map(y => ({ name: y.name, go: () => isRym() ? RYMMode.select(y.slug) : openRym(y.slug) })), en: isRym() ? [] : [o.g, ...similar(o.g, 7)].map(g => ({ name: g.genre, go: () => { select(g, true); centre(g); } })) };
+    },
   };
 })();
 const UG = window.Underground, UM = [
@@ -2565,9 +2594,9 @@ function searchAll(raw) { // -> [{ name, rows: [{ fit, title, sub, icon, color, 
 }
 const REALM_TINT = { animals: "#2b7a4b", languages: "#7a4fc2", earth: "#23808b", places: "#2f6fb5", instruments: "#9a6f1f" };
 function openGenre(g) { hideHits(); $("q").blur(); showGenre(g); }
-function openRymGenre(slug, key) { hideHits(); $("q").blur(); openRymFav({ slug, album: key ? "" : null, k: key }); }
+function openRymGenre(slug, key) { hideHits(); $("q").blur(); openRym(slug, key); }
 function playRymAlbum(slug, key) { // plays it in the bar; what you are looking at stays
-  loadRym().then(() => RYMMode.playOn(slug, key)).then(x => { if (!x) SpotifyLink.toast("Nothing of it plays here.", true); }, () => SpotifyLink.toast("Couldn't load RYM's albums. Try again in a moment.", true));
+  rymIndex().then(() => RYMMode.playOn(slug, key)).then(x => { if (!x) SpotifyLink.toast("Nothing of it plays here.", true); }, () => SpotifyLink.toast("Couldn't load RYM's albums. Try again in a moment.", true));
 }
 const soundsFail = () => SpotifyLink.toast("Couldn't load that part of the page. Try again in a moment.", true);
 function openSoundNode(x) { hideHits(); $("q").blur(); loadRealms().then(() => EN_REALM.openFav({ r: x.realm, node: x.id }), soundsFail); }
@@ -2669,8 +2698,8 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 // ---- realms: animals, languages, places and the other kinds of sound (realms.js and realms.css, fetched the first time one opens)
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
-  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261223c" }));
-  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261223c", async: false }); // in this order
+  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261223d" }));
+  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261223d", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
 });
@@ -2691,6 +2720,7 @@ function toRealm(k, p) {
     if (window.EN_REALM) EN_REALM.close();
     $("realmLbl").textContent = "Music"; document.querySelectorAll("#realmMenu button").forEach(b => b.setAttribute("aria-pressed", b.dataset.realm === "music"));
     if (isRym() && window.RYMMode) RYMMode.open({ genre: S.rymGenre, q: $("qf").value });
+    else if (S.rg) RYMMode.select(S.rg);
     resize(); syncPlay(); saveHash(); return;
   }
   if (window.RYMMode) RYMMode.close(); // its panel; an album playing plays on in the bar
@@ -2716,7 +2746,7 @@ document.addEventListener("keydown", e => {
   }
   const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
   if (e.key === "Escape") {
-    if (menuOpen()) closeMenus(true); else if (!$("hits").hidden) { if ($("hits").contains(t)) $("q").focus(); hideHits(); } else if (boxMode) setBox(false); else if (field && t.value) return; else if (field) t.blur(); else if (!wide() && filtersOpen()) setFilters(false); else if (S.sel) select(null);
+    if (menuOpen()) closeMenus(true); else if (!$("hits").hidden) { if ($("hits").contains(t)) $("q").focus(); hideHits(); } else if (boxMode) setBox(false); else if (field && t.value) return; else if (field) t.blur(); else if (!wide() && filtersOpen()) setFilters(false); else if (S.sel) select(null); else if (S.rg) RYMMode.select(null);
     return;
   }
   if (field) return;
@@ -2949,7 +2979,8 @@ function stepTo(p) { // Back or Forward to a place that differs only by what is 
   const view = VIEWS.includes(p.get("view")) ? p.get("view") : "map"; if (view !== S.view) setView(view);
   if (isRym()) { if (window.RYMMode && RYMMode.loaded()) RYMMode.select(p.get("rym")); saveHash(); return true; }
   const g = bySlug.get(p.get("genre")) || null;
-  if (g !== S.sel) { select(g, false); if (g) centre(g); }
+  if (!g && p.get("rym")) { if (S.rg !== p.get("rym")) openRym(p.get("rym")); return true; }
+  if (g !== S.sel || S.rg) { select(g, false); if (g) centre(g); }
   return true;
 }
 function saveHash() {
@@ -2990,7 +3021,7 @@ function saveHash() {
     if (GD.rep.size) p.set("not", [...GD.rep].join("~"));
   }
   if (isExplore() && S.artist) p.set("artist", S.artist.n);
-  if (S.sel) p.set("genre", S.sel.slug);
+  if (S.sel) p.set("genre", S.sel.slug); else if (S.rg) p.set("rym", S.rg);
   putHash(musicAt = p.toString());
 }
 let hashFirst = true; // the app's first open, not a link followed later
@@ -3039,17 +3070,17 @@ function loadHash() {
   let mode = ["weird", "underground", "world", "rym"].includes(p.get("mode")) ? p.get("mode") : "explore";
   try { if (hashFirst && !location.hash.slice(1) && localStorage.getItem("en-rym-on") === "1") mode = "rym"; } catch {} // opened plain, last left in RYM
   hashFirst = false;
-  S.rymGenre = p.get("rym") || null;
+  S.rymGenre = p.get("rym") || null; const rg = p.get("rym"); // without RYM's mode: the page of a genre only RYM has
   if (mode === "rym" && !window.RYM_PACK) { rymWant = true; mode = "explore"; } // until the flag says the archive is here
   setMode(mode, false);
-  if (mode !== "rym") { setView(view); select(g || null, false); if (g) centre(g); }
+  if (mode !== "rym") { setView(view); select(g || null, false); if (g) centre(g); else if (rg && !rymWant) openRym(rg); }
   if (p.get("realm")) toRealm(p.get("realm"), p); else if (document.body.dataset.realm) toRealm("music");
 }
 addEventListener("hashchange", loadHash);
 // RYM mode's flag: a few bytes saying the archive is there (a copy without it hides the mode)
 {
   const f = el("script", { src: "data/rym-flag.js?v=" + Date.now() });
-  f.onload = () => { if (!window.RYM_PACK) return; $("mRym").hidden = false; renderPF(); if (S.sel && !isRym()) renderDetail(S.sel); /* its link to RYM */ if (rymWant) { rymWant = false; setMode("rym"); } };
+  f.onload = () => { if (!window.RYM_PACK) return; $("mRym").hidden = false; renderPF(); if (S.sel && !isRym()) renderDetail(S.sel); /* its albums */ setTimeout(() => rymIndex().catch(() => {}), 900); /* once the map is up */ if (rymWant) { rymWant = false; setMode("rym"); } };
   f.onerror = () => f.remove();
   document.head.append(f);
 }

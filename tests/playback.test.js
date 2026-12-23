@@ -148,7 +148,9 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
         return r.fulfill({ status: 200, contentType: "application/json", body: /contains/.test(u) ? "[false]" : "{}" }); });
       await p.goto(BASE + "#mode=rym", { waitUntil: "load" });
       await p.waitForFunction(() => window.RYMMode && RYMMode.loaded(), null, { timeout: 30000 });
-      await p.evaluate(() => RYMMode.select(RYMMode.list().find(g => g.albums.some(a => a.spotify && a.spotify.id && a.spotify_playable !== false)).slug));
+      await p.evaluate(async () => { // the first genre with an album on Spotify; a genre's albums load when they are asked for
+        for (const g of RYMMode.list()) { if (!g.n) continue; await RYMMode.full(g.slug); if (g.albums.some(a => a.spotify && a.spotify.id && a.spotify_playable !== false)) return RYMMode.select(g.slug); }
+      });
       await p.click(".rymAlbum .btn.primary");
       await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause" && !/Starting|Press play/.test(document.querySelector("#dWhy").textContent), null, { timeout: 10000 });
       expect(await p.isVisible("#dSave"), "no heart in the RYM bar");
@@ -278,7 +280,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.waitForFunction(() => document.body.dataset.bar === "sound" && /Blue Whale/.test(document.querySelector("#rNow").textContent), null, { timeout: 8000 });
       expect(await p.evaluate(() => /genre=shoegaze/.test(location.hash) && !document.body.dataset.realm), "playing a sound left the genre: " + await p.evaluate(() => location.hash));
       await row("Songs of the Humpback Whale").locator(".hit").click();
-      await p.waitForFunction(() => /rym=/.test(location.hash) && [...document.querySelectorAll("#detail .rymATitle")].some(x => /Humpback Whale/.test(x.textContent)), null, { timeout: 15000 });
+      await p.waitForFunction(() => !/genre=shoegaze/.test(location.hash) && [...document.querySelectorAll("#detail .rymATitle")].some(x => /Humpback Whale/.test(x.textContent)), null, { timeout: 15000 });
       expect(!errors.length, errors.join("; "));
       await ctx.close();
     });
@@ -323,17 +325,42 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
-    await check("a genre links to its RYM twin and back, and the heart keeps its song in the Library", async () => {
-      const { p, ctx } = await page(browser);
+    await check("one page a genre: its songs, RYM's albums and RYM's words, and Only RYM keeps it open; the heart keeps its song", async () => {
+      const { p, ctx, errors } = await page(browser);
       await p.goto(BASE + "#genre=shoegaze", { waitUntil: "load" });
-      await p.waitForSelector("#detail .twin", { timeout: 8000 });
+      await p.waitForSelector("#tab-albums", { timeout: 8000 });
       await p.click("#favBox .save");
       await p.waitForFunction(() => document.querySelector("#dSave").getAttribute("aria-pressed") === "true" && /When the Sun Hits/.test(localStorage.getItem("en-fav-songs")), null, { timeout: 5000 });
-      await p.click("#detail .twin");
-      await p.waitForFunction(() => document.body.dataset.mode === "rym" && /rym=shoegaze/.test(location.hash), null, { timeout: 10000 });
-      await p.waitForSelector("#detail .twin", { timeout: 8000 });
-      await p.click("#detail .twin");
-      await p.waitForFunction(() => document.body.dataset.mode === "explore" && /genre=shoegaze/.test(location.hash), null, { timeout: 8000 });
+      await p.click("#tab-albums");
+      await p.waitForSelector("#pane-albums .rymAlbum", { timeout: 10000 });
+      expect(/RateYourMusic's chart.*archived/.test(await p.textContent("#pane-albums .rymWhence")), "the albums don't say whose list it is");
+      await p.click("#tab-story");
+      expect(/From RateYourMusic/.test(await p.textContent("#rymStory")), "RYM's words aren't in the Story");
+      await p.keyboard.press("y");
+      await p.waitForFunction(() => document.body.dataset.mode === "rym" && /rym=shoegaze/.test(location.hash) && !!document.querySelector("#rymPane-albums"), null, { timeout: 10000 });
+      expect(!(await p.locator("#detail .tabs button", { hasText: "Songs" }).count()), "a Songs tab in Only RYM");
+      await p.keyboard.press("y");
+      await p.waitForFunction(() => document.body.dataset.mode === "explore" && /genre=shoegaze/.test(location.hash) && !!document.querySelector("#tab-listen"), null, { timeout: 8000 });
+      expect(!errors.length, errors.join("; "));
+      await ctx.close();
+    });
+
+    await check("the genres only RYM has are on the map, in search and in the list, with a page of their own that Back and Escape close", async () => {
+      const { p, ctx, errors } = await page(browser);
+      await p.goto(BASE, { waitUntil: "load" });
+      await p.waitForFunction(() => /^8,0\d\d genres$/.test(document.querySelector("#count").textContent), null, { timeout: 15000 });
+      expect(/Albums only/.test(await p.textContent("#legend")), "the legend doesn't explain the rings");
+      await p.fill("#q", "afro-jazz"); await p.locator("#hits").getByText("Afro-Jazz", { exact: true }).first().click();
+      await p.waitForSelector("#rymPane-albums .rymAlbum", { timeout: 10000 });
+      expect(await p.evaluate(() => document.body.dataset.mode === "explore" && location.hash === "#rym=afro-jazz"), "it left the map of everything: " + await p.evaluate(() => location.hash));
+      await p.click("#rymTab-similar"); await p.click("#rymPane-similar .pills:last-of-type button");
+      await p.waitForFunction(() => /genre=/.test(location.hash), null, { timeout: 5000 });
+      await p.goBack(); await p.waitForFunction(() => location.hash === "#rym=afro-jazz" && document.querySelector("#detail").dataset.rym === "afro-jazz", null, { timeout: 5000 });
+      await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press("Escape");
+      await p.waitForFunction(() => document.querySelector("#detail").hidden && !location.hash.includes("rym"), null, { timeout: 5000 });
+      await p.fill("#q", ""); await p.click("#vList"); await p.click("#toggleFilters"); await p.fill("#qf", "afro-jazz");
+      await p.waitForFunction(() => /Afro-Jazz/.test(document.querySelector("#listWrap").textContent), null, { timeout: 5000 });
+      expect(!errors.length, errors.join("; "));
       await ctx.close();
     });
 

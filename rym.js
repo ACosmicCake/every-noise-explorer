@@ -51,7 +51,7 @@
   const TIERS = [["all", "Every genre"], ["chart", "RYM charts"], ["page", "Genre pages"], ["seed", "Featured album"], ["curated", "Curated"], ["added", "Added albums"], ["playable", "Plays here"], ["fetched", "Fetched from RYM"], ["none", "Empty"]];
   const TIER_SAY = { chart: "The genre's top albums chart, ranked and rated", page: "Albums shown on the genre's own page, unranked", seed: "One album RYM featured for the genre", curated: "An album picked by hand where the archive had none", added: "Thin or empty in the archive, so albums were added from Wikidata or Every Noise, each labelled", playable: "At least one album plays in this app", fetched: "Filled in from RYM's live page with Fetch from RYM", none: "Nothing archived for the genre" };
   const SORTS = [["tier", "Charts first"], ["az", "A to Z"], ["count", "Most albums"], ["play", "Most that play here"], ["date", "Newest capture"]];
-  const state = { pack: null, loading: null, genre: null, q: "", tier: "all", sort: "tier", open: false, player: null, last: null, now: null, flash: "", tab: "albums", built: false, list: [] };
+  const state = { pack: null, loading: null, genre: null, q: "", tier: "all", sort: "tier", open: false, player: null, last: null, now: null, flash: "", tab: "albums", page: { face: null }, built: false, list: [] };
   let searchTimer = 0;
 
   // ---------- favorites: genres and albums, { k, slug, name, album?, artist?, year?, art? }
@@ -93,48 +93,59 @@
   addEventListener("en-synced", () => { favs = favLoad(); refreshStars(); });
 
   // ---------- the pack
+  // The website reads an index of the genres (data/rym-index.js), and a genre's albums and history from data/rym/ when its
+  // page opens or it plays (full). The phone app reads the whole archive, data/rym.js, from its own storage.
+  const SPLIT = !PHONE, SPLIT_V = "1"; // SPLIT_V: change it when scripts/build_rym.js writes the files another way
+  const ver = () => location.protocol === "file:" ? "" : "?v=" + encodeURIComponent(window.RYM_DATE || "1") + (SPLIT ? "." + SPLIT_V : "");
+  const script = src => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src + ver(); s.async = true; s.onload = () => ok(); s.onerror = () => { s.remove(); no(new Error(src)); }; document.head.append(s); });
+  const tidy = g => { for (const a of g.albums) if (a.artist) a.artist = a.artist.replace(/\s*[&/,+]\s*$/, ""); }; // "Fela Kuti &": the archive's markup lost the second act
+  const files = new Map();
+  function full(g) { // -> a promise of the genre with its albums
+    if (!g._lazy) return Promise.resolve(g);
+    if (!files.has(g.in)) files.set(g.in, script("data/rym/" + g.in + ".js").catch(e => { files.delete(g.in); throw e; }));
+    return files.get(g.in).then(() => {
+      if (!g._lazy) return g;
+      Object.assign(g, window.RYM_ALBUMS[g.in][g.slug]); g._lazy = false; tidy(g); derive(g); rebuild(g);
+      return g;
+    });
+  }
+  const fullFail = () => { if (SL() && SL().toast) SL().toast("Couldn't load RYM's albums. Try again in a moment.", true); };
   function loadPack() {
     if (state.pack) return Promise.resolve(state.pack);
     if (state.loading) return state.loading;
-    state.loading = new Promise((ok, no) => {
-      const s = document.createElement("script");
-      s.src = "data/rym.js" + (location.protocol === "file:" ? "" : "?v=" + encodeURIComponent(window.RYM_DATE || "1"));
-      s.async = true;
-      s.onload = () => {
-        if (!window.RYM_DATA || !Array.isArray(window.RYM_DATA.genres)) { state.loading = null; return no(new Error("No RYM pack")); }
-        state.pack = window.RYM_DATA;
-        for (const g of state.pack.genres) {
-          for (const a of g.albums) if (a.artist) a.artist = a.artist.replace(/\s*[&/,+]\s*$/, ""); // "Fela Kuti &": the archive's markup lost the second act
-          if (g.fetched) { g._fetched = g.fetched; g._fetchUrl = g.fetched_url || ""; } // merged into the pack by scripts/merge_rym_added.py
-          derive(g);
-        }
-        for (const r of newLoad()) addNewGenre(r);
-        for (const r of addedLoad()) fills.set(r.slug, r);
-        for (const g of state.pack.genres) if (fills.has(g.slug) || g.about || g.chart_at) rebuild(g);
-        ok(state.pack);
-        liveLoad().then(recs => { // what earlier runs read from live RYM, kept in this browser's database
-          if (!recs.length) return;
-          // Before helper 1.8, a genre RYM didn't know by its address got RYM's overall chart saved as its own: the same
-          // albums under many genres. Those charts are dropped, to be read again.
-          const sig = r => r.chart && r.chart.albums && r.chart.albums.length >= 10 ? r.chart.albums.slice(0, 5).map(a => a.rym || a.album).join("|") : "";
-          const seen = new Map();
-          for (const r of recs) { const k = sig(r); if (k) seen.set(k, (seen.get(k) || 0) + 1); }
-          for (const r of recs) if ((seen.get(sig(r)) || 0) >= 3) { delete r.chart; livePut(r); }
-          for (const r of recs) { live.set(r.slug, r); const g = state.pack.genres.find(x => x.slug === r.slug); if (g) rebuild(g); }
-          refresh();
-        });
-      };
-      s.onerror = () => { state.loading = null; no(new Error("No RYM pack")); };
-      document.head.append(s);
-    });
+    state.loading = script(SPLIT ? "data/rym-index.js" : "data/rym.js").then(() => {
+      const pack = SPLIT ? window.RYM_INDEX : window.RYM_DATA;
+      if (!pack || !Array.isArray(pack.genres)) throw new Error("No RYM pack");
+      state.pack = pack;
+      for (const g of pack.genres) {
+        if (SPLIT) { g.albums = []; g._lazy = true; } else tidy(g);
+        if (g.fetched) { g._fetched = g.fetched; g._fetchUrl = g.fetched_url || ""; } // merged into the pack by scripts/merge_rym_added.py
+        derive(g);
+      }
+      for (const r of newLoad()) addNewGenre(r);
+      for (const r of addedLoad()) fills.set(r.slug, r);
+      const filled = pack.genres.filter(g => fills.has(g.slug) || !SPLIT && (g.about || g.chart_at));
+      if (SPLIT) Promise.all(filled.map(full)).then(l => { if (l.length) refresh(); }, () => {}); else filled.forEach(rebuild);
+      liveLoad().then(recs => { // what earlier runs read from live RYM, kept in this browser's database
+        if (!recs.length) return;
+        // Before helper 1.8, a genre RYM didn't know by its address got RYM's overall chart saved as its own: the same
+        // albums under many genres. Those charts are dropped, to be read again.
+        const sig = r => r.chart && r.chart.albums && r.chart.albums.length >= 10 ? r.chart.albums.slice(0, 5).map(a => a.rym || a.album).join("|") : "";
+        const seen = new Map();
+        for (const r of recs) { const k = sig(r); if (k) seen.set(k, (seen.get(k) || 0) + 1); }
+        for (const r of recs) if ((seen.get(sig(r)) || 0) >= 3) { delete r.chart; livePut(r); }
+        for (const r of recs) { live.set(r.slug, r); const g = pack.genres.find(x => x.slug === r.slug); if (g) rebuild(g); }
+        refresh();
+      });
+      return pack;
+    }).catch(e => { state.loading = null; throw e; });
     return state.loading;
   }
   function derive(g) { // the fields worked out from a genre's albums
     for (const a of g.albums) if (!(a.spotify && a.spotify.id)) { const f = found[foundKey(a)]; if (f) Object.assign(a, { spotify: { id: f.id, type: "album" }, spotify_playable: f.playable }); }
-    g._curated = g.albums.some(a => a.curated);
-    g._added = g.albums.some(a => a.filled);
-    g._play = g.albums.filter(canPlay).length;
-    g._kind = !g.albums.length ? (g.tier === "new" ? "New on RYM" : "Empty") : g._fetched ? "From RYM" : g._curated ? "Curated" : g.albums.every(a => a.filled) ? "Added" : g.tier === "chart" ? "Chart" : g.tier === "page" ? "Genre page" : g.tier === "seed" ? "Featured" : "Archived";
+    if (!g._lazy) Object.assign(g, { n: g.albums.length, play: g.albums.filter(canPlay).length, curated: g.albums.some(a => a.curated), added: g.albums.some(a => a.filled), only: g.albums.every(a => a.filled) }); // else as the index counted them
+    g._curated = !!g.curated; g._added = !!g.added; g._play = g.play;
+    g._kind = !g.n ? (g.tier === "new" ? "New on RYM" : "Empty") : g._fetched ? "From RYM" : g._curated ? "Curated" : g.only ? "Added" : g.tier === "chart" ? "Chart" : g.tier === "page" ? "Genre page" : g.tier === "seed" ? "Featured" : "Archived";
     g._find = ((g.name || "") + " " + (g.slug || "")).toLowerCase();
   }
   const ytOf = a => a.youtube && (a.youtube.id || a.youtube.list) ? a.youtube : null;
@@ -142,7 +153,7 @@
   const canPlay = a => !!(a.spotify && a.spotify.id && a.spotify_playable !== false) || !!ytOf(a) || !!(a.deezer && a.deezer.id);
   const genreUrl = g => g.rym || "https://rateyourmusic.com/genre/" + g.slug + "/";
   // Every Noise's genre for a RYM genre: the one it was placed by hand next to, else the one of the same name
-  const enGenre = g => (window.EN_GENRES && ((g.near && window.EN_GENRES.byName(g.near)) || window.EN_GENRES.byName(g.name))) || null;
+  const enGenre = g => (window.EN_GENRES && ((!PHONE && window.EN_GENRES.of(g)) || (g.near && window.EN_GENRES.byName(g.near)) || window.EN_GENRES.byName(g.name))) || null;
 
   function inTier(g, t) {
     if (t === "all") return true;
@@ -150,8 +161,8 @@
     if (t === "added") return g._added;
     if (t === "playable") return g._play > 0;
     if (t === "fetched") return !!g._fetched;
-    if (t === "none") return !g.albums.length;
-    return g.tier === t && g.albums.length > 0 && !g._curated;
+    if (t === "none") return !g.n;
+    return g.tier === t && g.n > 0 && !g._curated;
   }
   function results() {
     const q = state.q.trim().toLowerCase(), words = q ? q.split(/\s+/) : [];
@@ -162,8 +173,8 @@
     const by = {
       tier: (a, b) => (rank[a.tier] ?? 9) - (rank[b.tier] ?? 9) || byName(a, b),
       az: byName,
-      count: (a, b) => b.albums.length - a.albums.length || byName(a, b),
-      play: (a, b) => b._play - a._play || b.albums.length - a.albums.length || byName(a, b),
+      count: (a, b) => b.n - a.n || byName(a, b),
+      play: (a, b) => b._play - a._play || b.n - a.n || byName(a, b),
       date: (a, b) => String(b.capture || "").localeCompare(String(a.capture || "")) || byName(a, b),
     }[state.sort] || byName;
     return list.sort(by);
@@ -191,13 +202,15 @@
   }
   const addedLoad = () => { try { const v = JSON.parse(localStorage.getItem(ADDED)); return Array.isArray(v) ? v.filter(r => r && r.slug) : []; } catch { return []; } };
   let fetching = null;
-  const needsFetch = g => !g.albums.length || !g.desc;
+  const needsFetch = g => !g.n || !g.desc;
   const inApp = () => !!(window.Android && typeof window.Android.rymFetch === "function");
   // A genre as shown: the pack's (g._orig), with an empty genre filled from what was fetched (fills, from Fetch from RYM;
   // live.page, from a run), the history and hierarchy of its live genre page, and its live chart merged into the albums.
   const fills = new Map(), live = new Map(); // slug -> fill record; slug -> { slug, page: {...}, chart: {...} }
   function applyAdded(g, r) { fills.set(r.slug, r); rebuild(g); }
   function rebuild(g) {
+    if (g._lazy) return; // when its albums are read
+    if (!g._orig && !fills.has(g.slug) && !live.has(g.slug) && !g.about && !g.chart_at) return; // as the archive has it
     if (!g._orig) g._orig = { desc: g.desc, albums: g.albums, about: g.about || "", parents: g.parents || null, children: g.children || null, chartAt: g.chart_at || "" };
     const o = g._orig, f = fills.get(g.slug), L = live.get(g.slug) || {}, p = L.page, c = L.chart;
     let albums = o.albums, desc = o.desc || "";
@@ -236,9 +249,9 @@
     return out;
   }
   function refresh() { // after the albums of some genres changed
-    if (!state.open || !state.mount) return;
-    if (!PHONE) { renderList(); renderPanel(); }
-    const g = state.genre && state.pack.genres.find(x => x.slug === state.genre); if (g) renderAlbums(g);
+    if (PHONE && (!state.open || !state.mount)) return;
+    if (!PHONE && state.mount) { renderList(); renderPanel(); }
+    const g = state.genre && state.pack.genres.find(x => x.slug === state.genre); if (g) renderAlbums(g); if (pane) pane.draw();
   }
   // the browser's database for what runs read (too big for localStorage): "en-rym-live", one record per genre
   let dbP = null;
@@ -393,7 +406,7 @@
     try { localStorage.setItem(ADDED, JSON.stringify(all)); } catch {}
     if (window.GistSync) window.GistSync.changed();
     applyAdded(g, rec);
-    if (state.mount && state.genre === g.slug) renderAlbums(g);
+    redraw(g);
     if (!PHONE && state.mount) { renderList(); renderPanel(); }
     return "";
   }
@@ -452,7 +465,7 @@
     return { out: more > 0 ? [plural(more, "album") + " from its chart the list didn't have"] : [], n: albums.length };
   }
   function updDrawn(g) { // after a step of Check for updates: the genre's page and the list drawn again
-    if (state.mount && state.genre === g.slug) renderAlbums(g);
+    redraw(g);
     if (state.mount) { if (PHONE) renderList(); else { renderList(); renderPanel(); } }
   }
   // What Check for updates found, in words. chart: takeChart's answer, or { say } when the chart wasn't read
@@ -518,6 +531,7 @@
     if (!d || d.enRym !== 1 || typeof d.slug !== "string" || typeof d.html !== "string") return "That isn't a page from the Send to Every Noise bookmark.";
     const g = state.pack && state.pack.genres.find(x => x.slug === d.slug);
     if (!g) return "This archive has no RYM genre called " + d.slug + ".";
+    if (g._lazy) { full(g).then(() => { const say = takeSent(d); if (say) SL().toast(say, true); }, fullFail); return ""; }
     const url = /^https:\/\/(www\.)?rateyourmusic\.com\/genre\//.test(d.url || "") ? d.url : "";
     if (updWant === d.slug) { // the bookmark reads genre pages only, so no chart this way
       updWant = ""; const r = takeUpdate(g, d.html, url), b = updLine(g);
@@ -596,7 +610,7 @@
   const fresh = (r, k) => r && r[k] && Date.now() - Date.parse(r[k].at) < FRESH && (r[k].v >= (k === "chart" ? 3 : 2) || (k === "page" ? !r[k].missing : (r[k].albums || []).length > 0));
   const saysMissing = html => /not found|\b404\b|doesn.t exist|does not exist|no such/i.test(String(html || "").replace(/<[^>]+>/g, " "));
   const toRun = () => !state.pack ? [] : state.pack.genres.filter(g => { const r = live.get(g.slug); return !((chartsOnly() || fresh(r, "page")) && fresh(r, "chart")); })
-    .sort((a, b) => a.albums.length - b.albums.length || a.name.localeCompare(b.name));
+    .sort((a, b) => a.n - b.n || a.name.localeCompare(b.name));
   const chartUrl = g => "https://rateyourmusic.com/charts/top/album/all-time/g:" + encodeURIComponent(g.slug).replace(/-/g, "%2d") + "/"; // RYM writes a dash in a chart's genre as %2d
   function runStart() {
     if (run || !helperRuns) return;
@@ -696,7 +710,7 @@
     live.set(g.slug, rec); livePut(rec); rebuild(g);
     const was = run.step;
     runNext(); // this genre's page after its chart, else the next genre's chart
-    if (state.genre === g.slug) renderAlbums(g);
+    redraw(g);
     if (!PHONE && (was === "page" || run.chartsOnly)) renderList();
     runSave();
     run.since++;
@@ -1253,7 +1267,7 @@
     if (!fresh.length) movedFrom.clear();
     if (SL() && SL().toast) SL().toast(`That was ${g.name}'s last album. On to ${n.name}.`);
     nowNext = !!state.onNow;
-    if (state.genre === g.slug) playGenre(n); else play(n, playableIn(n)[0]); // the panel follows only when it was showing the genre that ran out
+    if (state.genre === g.slug) playGenre(n); else full(n).then(() => play(n, playableIn(n)[0]), fullFail); // the panel follows only when it was showing the genre that ran out
     const row = rowAt(n.slug); if (row) row.scrollIntoView({ block: "nearest" });
     return true;
   }
@@ -1265,9 +1279,10 @@
     return p;
   }
   function playGenre(g) { // its top album that plays here
+    if (g._lazy) { if (!g._play) return false; full(g).then(() => playGenre(g), fullFail); return true; }
     const a = playableIn(g)[0];
     if (!a) return false;
-    if (state.genre !== g.slug) select(g.slug);
+    if (state.genre !== g.slug && !(pane && pane.g === g)) select(g.slug);
     play(g, a);
     return true;
   }
@@ -1335,8 +1350,8 @@
       Object.assign(a, { spotify: { id: hit.id, type: "album" }, spotify_playable: hit.playable, spotify_name: hit.name, spotify_artist: hit.artist, spotify_year: hit.year });
       remember(a, hit); // kept on this device, so the album has its Play button next time
       if (!a.art && hit.art) a.art = hit.art;
-      g._play = g.albums.filter(canPlay).length;
-      if (state.genre === g.slug) renderAlbums(g);
+      derive(g);
+      redraw(g);
       if (still()) play(g, a, "spotify");
     } catch (e) { if (still()) tellFind(title, e.message || "Spotify search failed."); }
   }
@@ -1344,18 +1359,14 @@
   // ---------- a genre's albums: the website's right-hand panel (the same face, play button and tabs as any genre's
   // panel), or the phone's page
   function renderAlbums(g) {
-    const m = state.mount; if (!m) return;
+    const m = state.mount || (PHONE ? null : state.page); if (!m) return;
     const en = enGenre(g);
-    const sub = [g._kind === "Chart" ? "RYM chart" : g._kind, g.capture ? "archived " + fmtDate(g.capture) : "", g._fetched ? "fetched " + g._fetched : "", g.albums.length ? plural(g.albums.length, "album") : "", g._play ? fmt(g._play) + " play here" : ""].filter(Boolean).join(" · ");
+    const sub = [g._kind === "Chart" ? "RYM chart" : g._kind, g.capture ? "archived " + fmtDate(g.capture) : "", g._fetched ? "fetched " + g._fetched : "", g.n ? plural(g.n, "album") : "", g._play ? fmt(g._play) + " play here" : ""].filter(Boolean).join(" · ");
     const close = el("button", { class: PHONE ? "iconBtn" : "btn icon bare close", type: "button", "aria-label": PHONE ? "Back" : "Close", onclick: () => PHONE ? (window.goBack && window.goBack()) : closeGenre() }, ic(PHONE ? "back" : "x"));
     const links = el("p", { class: "rymLinks" }, ext(genreUrl(g), "The genre on RYM", "link"),
       en && window.EN_GENRES.show ? el("button", { class: "link", type: "button", onclick: () => window.EN_GENRES.show(en) }, "Every Noise's " + en.genre) : null);
     const foot = el("p", { class: "note rymFoot" }, "As archived: titles, ranks, ratings and links from the Wayback Machine's copy of RYM. Ratings are only ever RYM's own. Anything from elsewhere says so: Curated, Added, or Not from RYM with its source.");
-    const list = el("div", { class: "rymList" });
-    for (const a of g.albums) { const r = albumRow(g, a); r._a = a; list.append(r); }
-    const empty = el("div", { class: "rymEmpty" }, el("h3", {}, "Nothing archived for this genre"),
-      el("p", {}, g.note || "The Wayback Machine has no chart, genre page or featured album for it."),
-      fetchBox(g) || ext(genreUrl(g), "Open it on RYM", "btn"));
+    const { list, empty } = albumList(g);
     const descFetch = g.albums.length && !g.desc ? fetchBox(g) : null; // albums but no description: the button goes in About
     const upd = updBox(g), updRow = el("div", { class: "rymUpdRow" }, upd.btn, g._pageAt ? el("small", { class: "rymSrc" }, "last read " + g._pageAt) : null);
     if (PHONE) {
@@ -1373,32 +1384,67 @@
       page.replaceChildren(head, body); page.hidden = false; page.scrollTop = 0; page.dataset.rym = g.slug;
       return;
     }
-    // website: the face (what it is, its name, a big play button with the album it plays), then Albums and About tabs
+    // website: the page of a genre only RYM has, and of every genre while Only RYM is on. The same face and tabs as any
+    // genre's page (app.js), without songs
     const go = el("button", { class: "playPill", type: "button", "aria-label": "Play", onclick: () => faceGo(g) }, ic("play"));
     const song = el("p", { class: "born" });
     m.face = { g, go, song };
-    const panes = { albums: el("div", { class: "pane", id: "rymPane-albums", role: "tabpanel" }, ...(g.albums.length ? [list, foot] : [empty])),
-      about: el("div", { class: "pane", id: "rymPane-about", role: "tabpanel" },
-        g.desc ? el("p", { class: "rymDesc" }, ...descLinks(g)) : descFetch, updRow, upd.box, ...story(g), links,
-        el("h3", {}, "Where this comes from"),
-        el("p", { class: "rymDesc" }, g.tier === "chart" ? "RYM's chart of the genre's top albums, as the Wayback Machine saved it" + (g.capture ? " on " + fmtDate(g.capture) : "") + "."
-          : g.tier === "page" ? "The albums shown on the genre's own RYM page, as the Wayback Machine saved it" + (g.capture ? " on " + fmtDate(g.capture) : "") + "."
-          : g.tier === "seed" ? "One album RYM featured for the genre." : "The archive has nothing of RYM's own for this genre."),
-        g._fetched ? el("p", { class: "rymDesc" }, "Filled in on " + g._fetched + " from RYM's live page (" + (g._fetchUrl || genreUrl(g)) + ") with Fetch from RYM, because the archive had " + (g._orig && g._orig.albums.length ? "no description" : "no albums") + ". Kept on this device and in your synced Library.") : null,
-        g._added ? el("p", { class: "rymDesc" }, "Albums marked Added come from Wikidata (filed under the genre with this RYM genre ID) or from Every Noise's genre of the same name, because the archive had fewer than ten.") : null) };
-    const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "About this genre" }, ...[["albums", "Albums"], ["about", "About"]].map(([k, t]) =>
+    const near = window.EN_GENRES.rymNear(g), pills = (t, l) => l.length ? [el("h3", {}, t), el("div", { class: "pills" }, ...l.map(x => el("button", { type: "button", onclick: x.go }, x.name)))] : [];
+    const panes = { albums: el("div", { class: "pane", id: "rymPane-albums", role: "tabpanel" }, ...albumsPane(g)),
+      story: el("div", { class: "pane", id: "rymPane-story", role: "tabpanel" }, ...storyPane(g)),
+      similar: el("div", { class: "pane", id: "rymPane-similar", role: "tabpanel" }, ...pills("Close to it on RYM", near.rym), ...pills("Close to it, with songs", near.en)) };
+    const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "About this genre" }, ...[["albums", "Albums"], ["story", "Story"], ["similar", "Similar"]].map(([k, t]) =>
       el("button", { role: "tab", type: "button", id: "rymTab-" + k, "aria-controls": "rymPane-" + k, onclick: () => { state.tab = k; showTab(); } }, t)));
     function showTab() {
       for (const k of Object.keys(panes)) { panes[k].hidden = state.tab !== k; $("rymTab-" + k) && $("rymTab-" + k).setAttribute("aria-selected", String(state.tab === k)); }
     }
-    const d = $("detail");
-    const star = starBtn(keyG(g), g.name, "btn icon bare fav rymFav", () => favG(g));
-    const twin = en && window.EN_GENRES.show ? el("button", { class: "twin", type: "button", title: "Open it on Every Noise's map", onclick: () => window.EN_GENRES.show(en) }, "On Every Noise: " + en.genre, ic("up")) : null; // the same genre on the other side
-    d.replaceChildren(el("div", { class: "face" }, window.EN_MUSIC.faceNav(closeGenre), el("p", { class: "what" }, "Genre on RYM"), el("h2", {}, g.name), el("p", { class: "born" }, sub), el("div", { class: "acts" }, go, star), song, twin), tabs, el("div", { class: "in rymIn" }, panes.albums, panes.about));
-    d.hidden = false; d.scrollTop = 0; d.dataset.rym = g.slug;
+    const d = $("detail"), same = !d.hidden && d.dataset.rym === g.slug, top = same ? d.scrollTop : 0; // drawn again: where you were
+    d.replaceChildren(el("div", { class: "face" }, window.EN_MUSIC.faceNav(closeGenre), el("p", { class: "what" }, "Genre"), el("h2", {}, g.name), el("p", { class: "born" }, sub),
+      el("div", { class: "acts" }, go, starBtn(keyG(g), g.name, "btn icon bare fav rymFav", () => favG(g))), song), tabs, el("div", { class: "in rymIn" }, panes.albums, panes.story, panes.similar));
+    d.hidden = false; d.dataset.rym = g.slug;
     document.body.dataset.detail = "";
-    showTab(); syncFace();
+    showTab(); syncFace(); d.scrollTop = top;
+    if (g._lazy) full(g).then(() => { if (state.genre === g.slug) renderAlbums(g); }, () => { const w = $("rymPane-albums"); if (w && state.genre === g.slug) w.replaceChildren(el("p", { class: "quiet" }, "Couldn't load the albums. "), el("button", { class: "link", type: "button", onclick: () => renderAlbums(g) }, "Try again")); });
   }
+  function albumList(g) {
+    const list = el("div", { class: "rymList" });
+    for (const a of g.albums) { const r = albumRow(g, a); r._a = a; list.append(r); }
+    return { list, empty: el("div", { class: "rymEmpty" }, el("h3", {}, "Nothing archived for this genre"),
+      el("p", {}, g.note || "The Wayback Machine has no chart, genre page or featured album for it."),
+      fetchBox(g) || ext(genreUrl(g), "Open it on RYM", "btn")) };
+  }
+  const whence = g => (g.tier === "chart" ? "RateYourMusic's chart of the genre" : g.tier === "page" ? "The albums on RateYourMusic's page for the genre" : g.tier === "seed" ? "An album RateYourMusic featured for the genre" : "Albums for a genre of RateYourMusic's") + (g.capture ? ", archived " + fmtDate(g.capture) : "") + ".";
+  function albumsPane(g) { // the genre's albums, under a line saying whose list it is and from when
+    if (g._lazy) return [el("p", { class: "quiet" }, "Loading the albums…")];
+    const { list, empty } = albumList(g);
+    return g.albums.length ? [el("p", { class: "quiet rymWhence" }, whence(g) + " ", ext(genreUrl(g), "Open it on RYM", "link")), list, el("p", { class: "note rymFoot" }, "As archived: titles, ranks, ratings and links from the Wayback Machine's copy of RYM. Ratings are only ever RYM's own. Anything from elsewhere says so: Curated, Added, or Not from RYM with its source.")] : [empty];
+  }
+  function storyPane(g) { // what RYM says about it
+    if (g._lazy) return [el("p", { class: "quiet" }, "Loading…")];
+    const upd = updBox(g), updRow = el("div", { class: "rymUpdRow" }, upd.btn, g._pageAt ? el("small", { class: "rymSrc" }, "last read " + g._pageAt) : null);
+    return [g.desc ? el("p", { class: "rymDesc" }, ...descLinks(g)) : g.albums.length ? fetchBox(g) : null, ...story(g),
+      el("h3", {}, "Where this comes from"),
+      el("p", { class: "rymDesc" }, g.tier === "chart" ? "RYM's chart of the genre's top albums, as the Wayback Machine saved it" + (g.capture ? " on " + fmtDate(g.capture) : "") + "."
+        : g.tier === "page" ? "The albums shown on the genre's own RYM page, as the Wayback Machine saved it" + (g.capture ? " on " + fmtDate(g.capture) : "") + "."
+        : g.tier === "seed" ? "One album RYM featured for the genre." : "The archive has nothing of RYM's own for this genre."),
+      g._fetched ? el("p", { class: "rymDesc" }, "Filled in on " + g._fetched + " from RYM's live page (" + (g._fetchUrl || genreUrl(g)) + ") with Fetch from RYM, because the archive had " + (g._orig && g._orig.albums.length ? "no description" : "no albums") + ". Kept on this device and in your synced Library.") : null,
+      g._added ? el("p", { class: "rymDesc" }, "Albums marked Added come from Wikidata (filed under the genre with this RYM genre ID) or from Every Noise's genre of the same name, because the archive had fewer than ten.") : null,
+      updRow, upd.box].filter(Boolean);
+  }
+  // RYM's albums and its words about a genre inside that genre's own page (app.js), when RYM has the same genre
+  let pane = null; // { g, albums, story, draw }: the one on the page now
+  function mountPane(slug, albums, story) {
+    const g = state.pack && state.pack.genres.find(x => x.slug === slug); if (!g) return;
+    const me = pane = { g, draw() { if (pane !== me || !albums.isConnected) return; albums.replaceChildren(...albumsPane(g)); story.replaceChildren(el("h3", {}, "From RateYourMusic"), ...storyPane(g)); } };
+    me.draw();
+    if (g._lazy) return full(g).then(me.draw, () => { if (pane === me) albums.replaceChildren(el("p", { class: "quiet" }, "Couldn't load the albums. "), el("button", { class: "link", type: "button", onclick: () => mountPane(slug, albums, story) }, "Try again")); });
+    return Promise.resolve();
+  }
+  function reveal(key) { // the album in the page that is open: brought into view, and marked for a moment
+    const r = $("detail").querySelector(`.rymAlbum[data-key="${CSS.escape(key)}"]`); if (!r) return;
+    r.scrollIntoView({ block: "center" }); r.classList.add("found"); setTimeout(() => r.classList.remove("found"), 2500);
+  }
+  function redraw(g) { if (state.genre === g.slug) renderAlbums(g); if (pane && pane.g === g) pane.draw(); }
   function faceGo(g) {
     const p = state.player;
     if (p && p.g === g) return toggle();
@@ -1407,10 +1453,11 @@
     playGenre(g);
   }
   function syncFace() { // the panel's play button shows what the genre plays, and whether it is playing
-    const f = state.mount && state.mount.face; if (!f || !f.go.isConnected) return;
+    const f = (state.mount || state.page).face; if (!f || !f.go.isConnected) return;
     const p = state.player, l = p || state.last, mine = l && l.g === f.g ? l.a : null, a = mine || playableIn(f.g)[0];
     const on = !!(p && p.g === f.g && p.playing);
-    f.song.hidden = f.go.hidden = !a;
+    f.song.hidden = !a; f.go.hidden = !a && !f.g._play;
+    if (!a && f.g._play) f.go.replaceChildren(ic("play"), "Play " + f.g.name);
     if (!a) return;
     f.go.replaceChildren(ic(on ? "pause" : "play"), on ? "Pause" : "Play " + f.g.name); f.go.setAttribute("aria-label", on ? "Pause" : "Play " + f.g.name);
     f.song.textContent = `${mine ? on ? "Playing" : "Next" : "Starts with"} ${a.album || "Untitled"}${a.artist ? ` by ${a.artist}` : ""}`;
@@ -1422,7 +1469,7 @@
   }
   function closeGenre(quiet) { // quiet: leaving the mode, which keeps the genre for coming back
     if (PHONE && !state.onNow) stopPlayer(); // the website's album plays on in the bar, as songs do in the other modes, also when you go to Every Noise; so does one on the phone's Now screen
-    if (state.mount) state.mount.face = null;
+    state.page.face = null; if (state.mount) state.mount.face = null;
     state.genre = null;
     if (PHONE) { const p = $("page"); if (p.dataset.rym) { delete p.dataset.rym; p.hidden = true; p.replaceChildren(); } }
     else { const d = $("detail"); if (d.dataset.rym) { delete d.dataset.rym; d.hidden = true; d.replaceChildren(); delete document.body.dataset.detail; } }
@@ -1457,10 +1504,11 @@
     if (!state.pack) return;
     const g = state.pack.genres.find(x => x.slug === slug);
     if (!g) return closeGenre();
+    if (!PHONE && !state.open && window.EN_GENRES.take(g)) return; // a genre Every Noise has too: its one page (app.js)
     const host = PHONE ? $("page") : $("detail");
     if (state.genre === g.slug && host && !host.hidden && host.dataset.rym === g.slug) return; // already open: keep its player going
     if (PHONE && state.player && state.player.g !== g && !state.onNow) stopPlayer();
-    state.genre = g.slug;
+    state.genre = g.slug; pane = null; const box = !PHONE && $("detail"); if (box) box.scrollTop = 0;
     renderAlbums(g);
     markList();
     tell(g);
@@ -1475,12 +1523,12 @@
   let shown = 0, marked = new Set(), header = null;
   const bar = (n, of) => { const i = el("i"); i.style.width = Math.min(100, of ? n / of * 100 : 0) + "%"; return el("u", {}, i); };
   function rowFor(g) {
-    const sig = [g.albums.length, g._play, g.capture, g._kind, (g.desc || "").length].join("|"), hit = rowCache.get(g.slug);
+    const sig = [g.n, g._play, g.capture, g._kind, (g.desc || "").length].join("|"), hit = rowCache.get(g.slug);
     if (hit && hit._sig === sig && hit._g === g) return hit;
     const en = enGenre(g);
     let row;
     if (PHONE) { // the same row as the other modes': its play button in its genre's colour, the name, a number
-      const sub = [g._kind, g.albums.length ? plural(g.albums.length, "album") : "", g.capture ? fmtDate(g.capture) : ""].filter(Boolean).join(" · ");
+      const sub = [g._kind, g.n ? plural(g.n, "album") : "", g.capture ? fmtDate(g.capture) : ""].filter(Boolean).join(" · ");
       row = el("div", { class: "row rymRow", "data-slug": g.slug },
         el("button", { type: "button", class: "pl play", "aria-label": g._play ? "Play " + g.name : g.name + ": nothing plays here", disabled: !g._play }, el("i", {}, ic("play"))),
         el("button", { type: "button", class: "nm" }, el("b", {}, g.name), el("small", {}, sub)),
@@ -1492,8 +1540,8 @@
         el("button", { class: "name", type: "button" }, g.name),
         el("span", { class: "tags" }, g._kind),
         el("span", { class: "tags" }, fmtDate(g.capture) || "–"),
-        el("span", { class: "num" }, bar(g.albums.length, 40), el("span", {}, g.albums.length ? fmt(g.albums.length) : "–")),
-        el("span", { class: "num" }, bar(g._play, g.albums.length), el("span", {}, g._play ? fmt(g._play) : "–")));
+        el("span", { class: "num" }, bar(g.n, 40), el("span", {}, g.n ? fmt(g.n) : "–")),
+        el("span", { class: "num" }, bar(g._play, g.n), el("span", {}, g._play ? fmt(g._play) : "–")));
       if (en) row.style.setProperty("--c", en.color);
     }
     row._sig = sig; row._g = g;
@@ -1562,7 +1610,7 @@
     }));
     const order = el("div", { class: "facet rymFacet", role: "radiogroup", "aria-label": "Order" }, ...SORTS.map(([k, t]) =>
       el("label", {}, el("input", { type: "radio", name: "rymSort", value: k, checked: state.sort === k, onchange: () => setSort(k) }), t)));
-    const pk = state.pack, withAlbums = pk ? pk.genres.filter(g => g.albums.length).length : 0, ten = pk ? pk.genres.filter(g => g.albums.length >= 10).length : 0;
+    const pk = state.pack, withAlbums = pk ? pk.genres.filter(g => g.n).length : 0, ten = pk ? pk.genres.filter(g => g.n >= 10).length : 0;
     p.replaceChildren(
       el("p", { class: "lead" }, "RateYourMusic's charts and genre pages, as the Wayback Machine archived them. Not live."),
       el("button", { class: "btn solid big", type: "button", title: "A random genre from the list, playing its top album (N)", onclick: shuffle }, ic("dig"), "Play a random genre"),
@@ -1585,7 +1633,7 @@
     searchTimer = setTimeout(() => { state.q = q || ""; renderList(); if (state.mount) state.mount.list.scrollTop = 0; }, 90);
   }
   function dig() {
-    const pool = (state.list.length ? state.list : results()).filter(g => g.albums.length && g.slug !== state.genre);
+    const pool = (state.list.length ? state.list : results()).filter(g => g.n && g.slug !== state.genre);
     if (!pool.length) return;
     const g = pool[Math.floor(Math.random() * pool.length)];
     select(g.slug);
@@ -1633,7 +1681,8 @@
     });
   }
   // a favorite opened from the Favorites page: its genre, and the album if it was one (shown, and played if it plays here)
-  function want(slug, key) { state.want = { slug, key: key || null }; if (state.pack && state.open) doWant(); }
+  function want(slug, key, look) { state.want = { slug, key: key || null, look }; // look: shown, not played
+    if (state.pack && state.open) doWant(); }
   // the phone's Shuffle from "All RYM genres": a random genre of the whole archive (not just the filtered list), its top
   // album playing on its page, once RYM mode is open
   function shuffleAll() { state.want = { shuffle: true }; if (state.pack && state.open) doWant(); }
@@ -1657,18 +1706,20 @@
     if (row) row.scrollIntoView({ block: "nearest" });
     if (w.play && !w.key) { playGenre(g); return; } // a favorite genre from Play from: its top album
     if (!w.key || !w.key.startsWith("a|")) return;
+    if (g._lazy) { full(g).then(() => { if (state.genre === g.slug) { state.want = w; doWant(); } }, fullFail); return; }
     const a = g.albums.find(x => keyA(g, x) === w.key);
     if (!a) return;
     if (!PHONE) { state.tab = "albums"; const t = $("rymTab-albums"); if (t) t.click(); }
     const host = PHONE ? $("page") : $("detail"), r = host && host.querySelector(`.rymAlbum[data-key="${CSS.escape(w.key)}"]`);
     if (r) r.scrollIntoView({ block: "center" });
-    if (canPlay(a)) play(g, a);
+    if (canPlay(a) && !w.look) play(g, a);
   }
   // the phone's Now screen: a genre's top album (or the album kept as a favorite), played in the box set with setHost,
   // whatever tab is showing. Resolves to what plays, or null when nothing of it plays here
   function playOn(slug, albumKey) {
     return loadPack().then(() => {
       const g = state.pack.genres.find(x => x.slug === slug); if (!g) return null;
+      return full(g); }).then(g => { if (!g) return null;
       const list = playableIn(g), a = (albumKey && list.find(x => keyA(g, x) === albumKey)) || list[0];
       if (!a) return null;
       nowNext = true; play(g, a);
@@ -1678,7 +1729,7 @@
   function close() {
     state.open = false;
     closeGenre(true);
-    state.last = null; announce();
+    announce();
     const m = state.mount;
     if (m && m.list) { m.list.hidden = true; }
     state.mount = null;
@@ -1687,7 +1738,7 @@
   window.RYMMode = {
     open, close, search, setTier, setSort, dig, escape,
     select: slug => (slug ? select(slug) : closeGenre()),
-    want, progress, seek, volume, skipSong,
+    want, mountPane, reveal, tab: k => { state.tab = k; }, full: slug => { const g = state.pack.genres.find(x => x.slug === slug); return g ? full(g) : Promise.resolve(); }, drop: () => closeGenre(true), progress, seek, volume, skipSong,
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
     list: () => state.list || [],
     all: () => (state.pack && state.pack.genres) || [], // every genre, whatever the search and filters
