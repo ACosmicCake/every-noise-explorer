@@ -483,6 +483,37 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       expect(m.icons && m.icons.length, "manifest without icons");
       await ctx.close();
     });
+
+    await check("a queued genre that already plays goes on to another of its songs, and Stop after this one still names the queue", async () => {
+      const { p, ctx, errors } = await page(browser);
+      await playSpotifySong(p); await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 8000 });
+      const was = await p.textContent("#dTrack");
+      await p.evaluate(() => [...document.querySelectorAll("#detail button")].find(b => b.textContent === "Add to the queue").click());
+      await p.keyboard.press("r"); expect(/Next: madchester/i.test(await p.textContent("#upTxt")), "the card says " + await p.textContent("#upTxt"));
+      await p.keyboard.press("j"); await p.waitForFunction(t => document.querySelector("#dTrack").textContent !== t, was, { timeout: 5000 });
+      await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 5000 });
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("the sleep timer pauses the song, and M mutes and brings the sound back", async () => {
+      const { p, ctx, errors } = await page(browser);
+      await playSpotifySong(p); await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 8000 });
+      const v = await p.inputValue("#vol"); await p.keyboard.press("m"); expect(await p.inputValue("#vol") === "0", "M didn't mute");
+      await p.keyboard.press("m"); expect(await p.inputValue("#vol") === v, "M didn't bring the sound back");
+      await p.click("#upNext"); await p.selectOption('#nextMenu select[aria-label="Sleep timer"]', "15");
+      expect(/Pausing at/.test(await p.textContent("#nextMenu")), "the menu doesn't say when");
+      await p.evaluate(() => { const real = Date.now; Date.now = () => real() + 16 * 60000; });
+      await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Play", null, { timeout: 4000 });
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("Undo puts back a genre taken out of the Library", async () => {
+      const { p, ctx, errors } = await page(browser, { storage: { "en-favorites": "[]" } });
+      await playSpotifySong(p); await p.click("#detail .face .fav"); await p.click("#detail .face .fav");
+      expect(await p.getAttribute("#detail .face .fav", "aria-pressed") === "false", "still kept"); await p.click("#toast button");
+      expect(await p.getAttribute("#detail .face .fav", "aria-pressed") === "true", "Undo didn't put it back");
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
   } finally {
     await browser.close(); server.kill();
   }

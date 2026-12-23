@@ -69,6 +69,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     private void freshPage() {
         if (isFinishing() || isDestroyed()) return;
         final WebView old = web;
+        if (old != null && PlayerService.me != null) PlayerService.me.endExternal(); // YouTube played in the old page, and stopped with it
         web = new KeepAliveWebView(this);
         web.setBackgroundColor(0xFF0D0D10);
         WebSettings s = web.getSettings();
@@ -238,6 +239,9 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
         @JavascriptInterface
         public boolean isPlaying() { PlayerService p = PlayerService.me; return p != null && p.playing && !p.ext; } // our own songs only, not YouTube
+
+        @JavascriptInterface
+        public String nowTitle() { PlayerService p = PlayerService.me; return p == null ? "" : p.title(); } // for a page made new while a song plays
 
         @JavascriptInterface
         public int position() { return PlayerService.me == null ? 0 : PlayerService.me.position(); }

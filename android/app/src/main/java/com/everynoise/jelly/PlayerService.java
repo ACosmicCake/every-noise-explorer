@@ -166,7 +166,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
     }
 
     private void start() {
-        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return;
+        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { wanted = false; update(); send("state"); return; } // a call has the sound: paused, not loading for ever
         try { mp.start(); } catch (IllegalStateException e) { advance("error"); return; }
         playing = true; lostFocus = false; errors = 0;
         update();
@@ -182,7 +182,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
 
     void pause() {
         if (ext) { send("ext-pause"); return; }
-        wanted = false;
+        wanted = false; lostFocus = false; // paused by hand during a call: it stays paused after
         if (mp != null && prepared && playing) { try { mp.pause(); } catch (IllegalStateException e) { /* released underneath */ } }
         playing = false;
         update();
@@ -204,6 +204,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
         stopSelf();
     }
 
+    String title() { return title; }
     int position() { try { return mp != null && prepared ? mp.getCurrentPosition() : 0; } catch (Exception e) { return 0; } }
     int duration() { try { return mp != null && prepared ? mp.getDuration() : 0; } catch (Exception e) { return 0; } }
 
@@ -211,7 +212,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
     public void onAudioFocusChange(int change) {
         if (mp == null) return;
         if (change == AudioManager.AUDIOFOCUS_LOSS) { pause(); audio.abandonAudioFocusRequest(focus); }
-        else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) { if (playing) { pause(); lostFocus = true; } }
+        else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) { if (playing || wanted) { pause(); lostFocus = true; } } // also a song still loading
         else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) { if (playing) mp.setVolume(.3f, .3f); }
         else if (change == AudioManager.AUDIOFOCUS_GAIN) { mp.setVolume(1f, 1f); if (lostFocus) resume(); }
     }

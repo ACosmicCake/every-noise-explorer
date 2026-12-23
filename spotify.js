@@ -170,10 +170,11 @@ function after() { const go = () => { render(); if (notice) open(); }; document.
 
 // ---------- toast ----------
 let toastTimer = 0;
-function toast(msg, bad) {
+function toast(msg, bad, undo) { // undo: puts back what was just taken out
   const show = () => {
-    const t = $("toast"); t.textContent = msg; t.classList.toggle("bad", !!bad); t.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 7000 : 3500);
+    const t = $("toast"); t.replaceChildren(msg); t.classList.toggle("bad", !!bad); t.hidden = false;
+    if (undo) { const u = document.createElement("button"); u.textContent = "Undo"; u.onclick = () => { t.hidden = true; undo(); }; t.append(u); }
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, bad || undo ? 7000 : 3500);
   };
   document.readyState === "loading" ? addEventListener("DOMContentLoaded", show) : show();
 }
