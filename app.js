@@ -773,7 +773,10 @@ function ytStart(g, keepBridge) { // the whole song on YouTube (found ahead, or 
     return s.catch(e => back(e.message));
   }, e => back(e.message));
 }
+let asNew = false; // set while something from the queue starts: a genre already playing goes on to another song instead of pausing
+const anew = fn => { const was = asNew; asNew = true; try { return fn(); } finally { asNew = was; } };
 function play(g, goingBack) {
+  if (asNew && playing === g && !rymBar() && !soundBar()) return (g.songs || []).filter(canHear).length > 1 ? nextSong(true) : (start(g), syncPlay());
   if (playing === g && !isPaused()) { pauseAll(); return; }
   ytHold = false; wake(); SP.wake(); if (window.EN_REALM) EN_REALM.pause();
   setAir("song"); // also when this resumes a paused song rather than starting one
@@ -1090,7 +1093,7 @@ function addQueue(x) { // { title, sub, run }
   if (!dockG() && !rymBar() && !soundBar()) return runQueue();
   SpotifyLink.toast(queue.length === 1 ? `“${x.title}” plays next` : `“${x.title}” is number ${queue.length} in the queue`); showUpNext();
 }
-function runQueue() { const x = queue.shift(); if (!x) return false; x.run(); showUpNext(); return true; }
+function runQueue() { const x = queue.shift(); if (!x) return false; anew(x.run); showUpNext(); return true; }
 function goNext(byItself) { // Next, or a song that ended
   if (queue.length) return runQueue();
   if (fwd.length) return goForward();
@@ -1133,10 +1136,23 @@ function showUpNext() {
   const b = $("upNext"), on = !soundBar() && (rymBar() ? !!(window.RYMMode && RYMMode.now()) : !!playing); let first = null;
   if (!on) { if (!$("nextMenu").hidden) nextMenu(false); }
   try { first = queue[0] || (fwd.length && !rymBar() ? { title: "the song you stepped back from" } : comingUp(1)[0]); } catch {} // also early on, before everything is ready
-  const say = !keep ? "Nothing" : first ? first.title + (first.sub && first.sub !== "Genre" ? ", " + first.sub : "") : "more " + (stay ? "by them" : "like this"), how = !keep ? "Stopping after this" : queue.length ? `${queue.length} in the queue` : NEXT[nextKind].how(...nowBy());
+  const say = !keep && !queue.length ? "Nothing" : first ? first.title + (first.sub && first.sub !== "Genre" ? ", " + first.sub : "") : "more " + (stay ? "by them" : "like this"), how = queue.length ? `${queue.length} in the queue` : !keep ? "Stopping after this" : NEXT[nextKind].how(...nowBy());
   b.disabled = !on; $("upTxt").textContent = on ? "Next: " + say : "What plays next"; $("upHow").textContent = on ? how : NEXT[nextKind].how("", "");
   b.setAttribute("aria-label", on ? `Next: ${say}. ${how}. Change what plays next` : "What plays next");
   if (!$("nextMenu").hidden) drawNext();
+}
+// ---- the sleep timer: everything pauses at a time you set
+let sleepAt = 0, sleepT = 0;
+const clock = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function setSleep(min) {
+  sleepAt = min ? Date.now() + min * 60000 : 0; clearInterval(sleepT); if (min) sleepT = setInterval(sleepLook, 1000);
+  SpotifyLink.toast(min ? `Pausing at ${clock(sleepAt)}` : "The sleep timer is off"); showUpNext();
+}
+function sleepLook() { // by the clock, so a computer that slept still stops on time
+  if (!sleepAt || Date.now() < sleepAt) return;
+  sleepAt = 0; clearInterval(sleepT);
+  if (!$("dPlay").getAttribute("aria-label").startsWith("Play") || soundBar()) { if (soundBar()) { if (window.EN_REALM) EN_REALM.pause(); } else if (rymBar()) RYMMode.toggle(); else pauseAll(); }
+  SpotifyLink.toast("The sleep timer paused it"); syncPlay(); showUpNext();
 }
 function nextMenu(open) { const m = $("nextMenu"); m.hidden = !open; $("upNext").setAttribute("aria-expanded", open); if (open) { drawNext(); const b = m.querySelector("[aria-checked=true]"); if (b) b.focus({ preventScroll: true }); } }
 function drawNext() {
@@ -1145,7 +1161,7 @@ function drawNext() {
   const kinds = Object.keys(NEXT).filter(k => k !== "place" || nextPlace);
   const after = el("select", { ariaLabel: "Move on after" }, ...[1, 2, 3, 5, 10].map(v => new Option(v === 1 ? "every song" : `${v} songs`, v))); if (![...after.options].some(o => +o.value === autoN)) after.append(new Option(autoN + " songs", autoN)); after.value = autoN;
   after.onchange = () => { autoN = +after.value; try { localStorage.setItem("en-auto-n", autoN); } catch {} showUpNext(); };
-  const line = (x, i, mine) => { const b = el("button", { className: "qrow" }, el("span", {}, el("strong", { textContent: x.title }), x.sub ? el("small", { textContent: x.sub }) : null)); b.title = "Play it now"; b.onclick = () => { if (mine) queue.splice(i, 1); x.run(); showUpNext(); };
+  const line = (x, i, mine) => { const b = el("button", { className: "qrow" }, el("span", {}, el("strong", { textContent: x.title }), x.sub ? el("small", { textContent: x.sub }) : null)); b.title = "Play it now"; b.onclick = () => { if (mine) queue.splice(i, 1); anew(x.run); showUpNext(); };
     const act = (icon, label, fn) => { const y = el("button", { className: "btn icon bare", ariaLabel: `${label}: ${x.title}`, title: label }, ic(icon)); y.onclick = fn; return y; };
     return el("div", { className: "qline" }, b, mine && i ? act("up", "Sooner", () => { queue.splice(i - 1, 0, queue.splice(i, 1)[0]); showUpNext(); }) : null, mine ? act("x", "Take it out of the queue", () => { queue.splice(i, 1); showUpNext(); }) : null); };
   const next = keep ? comingUp(3) : [], empty = el("button", { className: "link", textContent: "Empty it" }); empty.onclick = () => { queue = []; showUpNext(); };
@@ -1154,6 +1170,8 @@ function drawNext() {
     ...(keep && stepsNow() && nextKind !== "any" && !rymBar() ? [el("label", { className: "after" }, "Move on after", after)] : []),
     ...(queue.length ? [el("div", { className: "qhead" }, el("h4", { textContent: "In the queue" }), empty), ...queue.map((x, i) => line(x, i, true))] : []),
     ...(next.length ? [el("div", { className: "qhead" }, el("h4", { textContent: queue.length ? "Then" : "Coming up" })), ...next.map((x, i) => line(x, i))] : []));
+  const nap = el("select", { ariaLabel: "Sleep timer" }, new Option(sleepAt ? `Pausing at ${clock(sleepAt)}` : "Off", "", true, true), ...(sleepAt ? [new Option("Turn it off", "0")] : []), ...[15, 30, 45, 60, 90, 120].map(v => new Option(`In ${v} minutes`, v)));
+  nap.onchange = () => setSleep(+nap.value); m.append(el("label", { className: "after" }, "Sleep timer", nap));
   const lucky = el("button", { className: "wide", title: "N" }, ic("dice"), "Play a random genre now"); lucky.onclick = () => { closeMenus(); surprise(); }; m.append(lucky);
   if (had) { const b = m.querySelector(`[data-k="${had}"]`); if (b) b.focus({ preventScroll: true }); }
 }
@@ -1324,13 +1342,14 @@ function favKeep() {
   try { localStorage.setItem("en-fav-genres", JSON.stringify(favG)); localStorage.setItem("en-fav-songs", JSON.stringify(favS)); } catch {}
   syncFav();
 }
+const redraw = () => { if (S.sel) renderDetail(S.sel); else if (S.pg) drawPage(); if (libIs("saved")) renderFavList(); syncPlay(); }; // after an Undo: the hearts on the page behind it
 function favGenre(g) {
   const on = isFavG(g), as = rymHeart(g); favG = on ? favG.filter(k => k !== g.slug) : [g.slug, ...favG]; if (as) dropKept("en-rym-favs", as); favSave();
-  SpotifyLink.toast(on ? `Took ${g.genre} out of your Library` : `Kept ${g.genre} in your Library`);
+  SpotifyLink.toast(on ? `Took ${g.genre} out of your Library` : `Kept ${g.genre} in your Library`, false, on && (() => { if (!isFavG(g)) { favGenre(g); redraw(); } }));
 }
 function favSong(g, onlyAdd) { // the S key only adds; the buttons add or take out
   const at = favAt(g);
-  if (at >= 0) { if (onlyAdd) return SpotifyLink.toast("Already in your Library."); favS.splice(at, 1); favSave(); return SpotifyLink.toast(`Took “${g.track}” out of your Library`); }
+  if (at >= 0) { if (onlyAdd) return SpotifyLink.toast("Already in your Library."); const [was] = favS.splice(at, 1); favSave(); return SpotifyLink.toast(`Took “${g.track}” out of your Library`, false, () => { if (favS.some(o => o.id === was.id)) return; favS.splice(Math.min(at, favS.length), 0, was); favSave(); redraw(); }); }
   const { track, artist, track_id, url, page, preview, spare, via } = g;
   favS.unshift({ id: songKey(g), track, artist, of: artistOf(g), track_id, url, page, preview, spare, via, g: g.slug, genre: g.genre });
   favSave(); SpotifyLink.toast(`Kept “${track}” by ${artist} in your Library`);
@@ -1341,7 +1360,7 @@ const pageKey = (k, n) => k + "|" + fold(n), isFavP = (k, n) => favP.some(f => f
 function favPage(k, n) {
   const on = isFavP(k, n), key = pageKey(k, n); favP = on ? favP.filter(f => f.k !== key) : [{ k: key, n }, ...favP];
   try { localStorage.setItem("en-fav-pages", JSON.stringify(favP)); } catch {}
-  GistSync.changed(); if (libIs("saved")) renderFavList(); SpotifyLink.toast(on ? `Took ${n} out of your Library` : `Kept ${n} in your Library`);
+  GistSync.changed(); if (libIs("saved")) renderFavList(); SpotifyLink.toast(on ? `Took ${n} out of your Library` : `Kept ${n} in your Library`, false, on && (() => { if (!isFavP(k, n)) { favPage(k, n); redraw(); } }));
 }
 function heartBtn(on, name, fn) { // the one heart, on any page and row
   const b = el("button", { className: "btn icon bare fav" }, ic("heart")), set = v => { b.setAttribute("aria-pressed", v); b.title = v ? "In your Library. Press to take it out" : "Keep it in your Library"; b.setAttribute("aria-label", v ? `Take ${name} out of your Library` : `Keep ${name} in your Library`); };
@@ -1417,7 +1436,8 @@ function savedRows() { // every kept thing as a row, newest first in its kind
     places: favP.filter(f => f.k.startsWith("in|")).map(f => ({ kind: "places", icon: "pin", color: "#5f640c", title: f.n, sub: "Place", open: () => openPage("in", f.n), play: () => playPage("in", f.n), heart: heartBtn(() => isFavP("in", f.n), f.n, () => favPage("in", f.n)) })) };
 }
 function playPage(k, n) { // an artist or a place, without opening its page
-  Promise.all(pageNeeds(k)).then(() => { const d = { who: whoPage, in: placePage }[k]({ k, id: n, songs: [] }); d.play ? d.play() : SpotifyLink.toast(`Nothing of ${n} plays here yet.`, true); }, () => SpotifyLink.toast("Couldn't load that. Try again in a moment.", true));
+  const fresh = asNew; // from the queue: still so once its page is ready
+  Promise.all(pageNeeds(k)).then(() => { const d = { who: whoPage, in: placePage }[k]({ k, id: n, songs: [] }); d.play ? (fresh ? anew(d.play) : d.play()) : SpotifyLink.toast(`Nothing of ${n} plays here yet.`, true); }, () => SpotifyLink.toast("Couldn't load that. Try again in a moment.", true));
 }
 function mixed(lists) { const out = []; for (let i = 0; lists.some(l => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]); return out; } // a bit of each kind in turn
 const libRow = x => { const row = hitRow(x); if (x.s) row.append(ytDownload(x.s, el("a", { className: "btn icon bare hget", href: ytFind(x.s), target: "_blank", rel: "noopener", ariaLabel: `Find and download “${x.title}” on YouTube`, title: "Find and download on YouTube with Audio Grabber" }, ic("down")))); if (x.heart) row.append(x.heart); return row; };
@@ -1487,11 +1507,14 @@ function syncBox() {
     el("div", { className: "row" }, inp, go), msg, cancel);
   return box;
 }
+let favGo = 0;
 function playFav(s) { // a saved song, from favorites or the history: find it in its genre's list, or put it there
   const g = G.find(o => o.slug === s.g); if (!g) return;
   if (inRealm()) toRealm("music");
-  if (isOn(g) && g.track_id === s.track_id) return play(g);
+  if (isOn(g) && g.track_id === s.track_id && !asNew) return play(g);
+  const go = ++favGo, t = turn;
   loadSongs(g).then(list => {
+    if (go !== favGo || t !== turn) return; // something else was chosen while its list loaded
     let n = list.findIndex(o => o.track_id && o.track_id === s.track_id || o.page && o.page === s.page);
     if (n < 0) { const { id, g: _, genre, t, k, ...song } = s; n = Math.min(g.at + 1, list.length); list.splice(n, 0, song); }
     playSong(g, n); if (S.sel === g) showSongs(g);
@@ -1519,17 +1542,21 @@ $("libSaved").onclick = () => openLib("saved");
 // ---------- listening history: each song heard for 5 seconds, newest first, kept in this browser only
 const HIST_MAX = 1000;
 let hist = favLoad("en-history"), histAll = false;
+let heardT = null;
 function heardLater(g) { // called as a song starts: log it if it is still playing 5 seconds later
-  const t = turn, id = g.track_id;
-  setTimeout(() => {
-    if (t !== turn || playing !== g || g.track_id !== id || failed === g || isPaused()) return;
+  const id = g.track_id, mine = heardT = {}; let n = 0;
+  const look = () => {
+    if (mine !== heardT || playing !== g || g.track_id !== id || failed === g) return;
+    if (!isPaused()) n++; // slow to start, or paused for a moment: those seconds don't count
+    if (n < 5) return void setTimeout(look, 1000);
     const { track, artist, track_id, url, page, preview, spare, via } = g;
     if (hist[0] && hist[0].track_id === track_id && hist[0].g === g.slug) return; // the same song again, straight after
     hist.unshift({ t: Date.now(), track, artist, of: artistOf(g), track_id, url, page, preview, spare, via, g: g.slug, genre: g.genre });
     if (hist.length > HIST_MAX) hist.length = HIST_MAX;
     try { localStorage.setItem("en-history", JSON.stringify(hist)); } catch {}
     if (libIs("history")) renderHist();
-  }, 5000);
+  };
+  setTimeout(look, 1000);
 }
 // an RYM album or a sound (a recording, a station), 5 seconds after it starts: into the same history as the songs
 let logT = 0, logKey = "";
@@ -1684,7 +1711,7 @@ function spread(list) { // several by one genre: a spiral out from it
   }
 }
 function pickExtras(groups) { // which of them the search and filters leave: they have a name and no scores, family or artists here
-  extras = isExplore() && !S.artist && !S.fam.size && !S.reg.size && !Object.keys(S.range).length ? extraAll.filter(o => !groups.length || groups.some(gr => gr.every(x => x.test(o.t ||= o.r.name.toLowerCase()) !== x.not))) : [];
+  extras = isExplore() && !S.artist && !S.fam.size && !S.reg.size && !S.famX.size && !S.regX.size && !Object.keys(S.range).length ? extraAll.filter(o => !groups.length || groups.some(gr => gr.every(x => x.test(o.t ||= o.r.name.toLowerCase()) !== x.not))) : [];
   if (!isRym()) rymDots = extras;
 }
 // a genre of RYM's, from anywhere in the app: its page, at an album of it if one is named, which also plays when asked to
@@ -2242,7 +2269,7 @@ function soundBar() { return air === "sound" || !air && inRealm(); } // the bar 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const RYM_V = "20261223g";
+const RYM_V = "20261223h";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2279,7 +2306,7 @@ function leaveRym() {
 function rymSongBtns() { // an album with song marks: a song back and on, beside the play button
   const pr = rymBar() && window.RYMMode && RYMMode.progress && RYMMode.progress(), on = !!(pr && pr.songs.length > 1), s = pr && pr.song;
   $("sPrev").hidden = $("sNext").hidden = !on;
-  if (on) { $("sNext").disabled = !!s && s.n >= s.of; }
+  if (on) { const last = !!s && s.n >= s.of, t = last ? "Next album" : "Next song in this album"; if ($("sNext").title !== t + " (.)") { $("sNext").title = t + " (.)"; $("sNext").setAttribute("aria-label", t); } } // past the last song: the next album
 }
 setInterval(() => { if (rymBar()) rymSongBtns(); else if (!$("sPrev").hidden) $("sPrev").hidden = $("sNext").hidden = true; }, 1000);
 $("sPrev").onclick = () => window.RYMMode && RYMMode.skipSong(-1);
@@ -2771,7 +2798,7 @@ function whoPage(pg) {
       only ? part("Where they rank", rg, 12, y => pillFor(y.g.name, "#" + y.rank, () => openRym(y.g.slug)), "pills") : part("Genres", gs, 16, g => pillFor(g.genre, "", () => goGenre(g)), "pills")] };
 }
 function albumPage(pg) {
-  const f = fold(pg.id), fa = fold(pg.by), x = IX && (IX.albums.find(a => a.f === f && a.fa === fa) || IX.albums.find(a => a.f === f && !fa));
+  const f = fold(pg.id), fa = fold(pg.by), x = IX && (IX.albums.find(a => a.f === f && a.fa === fa) || IX.albums.find(a => a.f === f && (!fa || a.fa.includes(fa))));
   const who = pg.by ? nameLink(pg.by, () => openPage("who", pg.by)) : "";
   if (!x) return { what: "Album", title: pg.id, say: "it", sub: [who], body: [el("p", { className: "quiet", textContent: IX ? "This album isn't in RYM's archive." : "Loading the album…" })] };
   const top = x.at[0].g, key = albumKey(top.slug, x), ready = window.RYMMode && RYMMode.loaded() && rymAt.size, info = ready && RYMMode.about(top.slug, key);
@@ -2890,12 +2917,17 @@ window.EN_MUSIC = { // for rym.js and realms.js
   country: (realm, id) => loadIndex().then(x => (x.sounds.find(s => s.realm === realm && s.id === id) || {}).country || "", () => ""), // by the name its page has
   artist: n => openPage("who", n), album: (t, by) => openPage("album", t, by), place: n => openPage("in", n),
 };
+let volWas = 0;
+function mute() { // M: the sound off, and back to where it was
+  const v = $("vol"), on = +v.value > 0; if (on) volWas = +v.value; v.value = on ? 0 : volWas || 80; v.dispatchEvent(new Event("input"));
+  SpotifyLink.toast(on ? "Muted. Press M for the sound again" : "Sound on");
+}
 // the bar's keys, wherever you are: they act on what is on air
 function barKey(k) {
   if (soundBar()) { if (window.EN_REALM) EN_REALM.key(k); return; }
   const rym = rymBar() && window.RYMMode;
   ({ " ": toggle, j: () => rym ? RYMMode.next() : goNext(), p: () => rym ? RYMMode.prev() : goBack(), s: () => SpotifyLink.onkey(), a: () => { if (!rym) nextBy(); }, r: () => { setKeep(!keep); SpotifyLink.toast(keep ? NEXT[nextKind].how(...nowBy()) : "Stops after this one."); },
-    ",": () => !$("sPrev").hidden && $("sPrev").click(), ".": () => !$("sNext").hidden && !$("sNext").disabled && $("sNext").click() }[k] || (() => {}))();
+    ",": () => !$("sPrev").hidden && $("sPrev").click(), ".": () => !$("sNext").hidden && $("sNext").click() }[k] || (() => {}))();
 }
 function toRealm(k, p) {
   if (k !== "music") closeLib(true);
@@ -2925,7 +2957,7 @@ document.addEventListener("keydown", e => {
     if (e.key === "/") { e.preventDefault(); $("q").focus(); return; }
     if (e.key === " ") { e.preventDefault(); barKey(" "); return; }
     if ("jpra,.".includes(e.key.toLowerCase())) return barKey(e.key.toLowerCase());
-    ({ n: () => surprise(), f: () => setFilters(!filtersOpen()), w: () => pickFlt(rymFlt === "weird" ? "all" : "weird"), u: () => pickFlt(rymFlt === "underground" ? "all" : "underground"), g: () => pickFlt(rymFlt === "world" ? "all" : "world"), y: () => $("mRym").click() }[e.key.toLowerCase()] || (() => {}))();
+    ({ n: () => surprise(), m: () => mute(), f: () => setFilters(!filtersOpen()), w: () => pickFlt(rymFlt === "weird" ? "all" : "weird"), u: () => pickFlt(rymFlt === "underground" ? "all" : "underground"), g: () => pickFlt(rymFlt === "world" ? "all" : "world"), y: () => $("mRym").click() }[e.key.toLowerCase()] || (() => {}))();
     return;
   }
   const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
@@ -2937,7 +2969,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "/") { e.preventDefault(); $("q").focus(); }
   else if (e.key === " ") { if (!press) { e.preventDefault(); barKey(" "); } }
   else if ("jpra,.".includes(e.key.toLowerCase())) { if (!e.repeat) barKey(e.key.toLowerCase()); }
-  else if (!e.repeat) ({ n: () => surprise(), q: () => { setFilters(true); e.preventDefault(); $("qf").focus(); }, f: () => setFilters(!filtersOpen()), w: () => pickFlt(curFlt() === "weird" ? "all" : "weird"), u: () => pickFlt(curFlt() === "underground" ? "all" : "underground"), g: () => pickFlt(curFlt() === "world" ? "all" : "world"), y: () => { if (!$("mRym").hidden) toMode("rym"); } }[e.key.toLowerCase()] || (() => {}))();
+  else if (!e.repeat) ({ n: () => surprise(), m: () => mute(), q: () => { setFilters(true); e.preventDefault(); $("qf").focus(); }, f: () => setFilters(!filtersOpen()), w: () => pickFlt(curFlt() === "weird" ? "all" : "weird"), u: () => pickFlt(curFlt() === "underground" ? "all" : "underground"), g: () => pickFlt(curFlt() === "world" ? "all" : "world"), y: () => { if (!$("mRym").hidden) toMode("rym"); } }[e.key.toLowerCase()] || (() => {}))();
 });
 
 // ---------- history: family trees, the timeline, where genres began, a genre's history in songs (data/history.js, data/worldmap.js)

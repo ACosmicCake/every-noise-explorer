@@ -214,7 +214,17 @@ function warm() {
   access(Date.now() > token.expires - 10 * 60000).catch(() => {});
   if (!device) lookDevice().catch(() => {}); // never opens Spotify by itself; that waits for a press of play
 }
+// The app's page was made new (Android stops it now and then to free memory) while Spotify played on: take the song up
+// again where it is. mine(id): whether it is one the page knows. Resolves to its id, or "" when Spotify plays something else
+async function join(mine) {
+  if (!on() || cur) return "";
+  const g0 = gen, d = await api("GET", "/me/player"), id = d && d.is_playing && d.item && d.item.id;
+  if (!id || cur || g0 !== gen || !mine(id)) return "";
+  cur = id; after = ""; begun = true; gen++; device = (d.device && d.device.id) || device; st = { paused: false, pos: d.progress_ms || 0, dur: d.item.duration_ms || 0, at: Date.now() };
+  poll(1000); return id;
+}
 const player = {
+  join,
   on, start, setNext, warm,
   paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000, current: () => cur,
   pause() { if (!cur) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; api("PUT", "/me/player/pause" + onDev()).catch(() => {}); tell("onstate"); poll(3000); },

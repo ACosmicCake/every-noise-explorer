@@ -1076,7 +1076,7 @@
   function announce() { // tells the player bar (app.js) and the genre's panel what is playing
     const p = state.player, l = p || state.last, g = l && l.g, list = playableIn(g), i = l ? list.indexOf(l.a) : -1;
     const now = l && l.g ? { slug: g.slug, genre: g.name, album: l.a.album || "", artist: l.a.artist || "", type: l.type, playing: !!(p && p.playing), msg: (p && p.msg) || state.flash || "",
-      color: (enGenre(g) || {}).color || "", prev: i > 0, next: i >= 0 && (i < list.length - 1 || !!state.onNext || othersTo(g).length > 0), song: p ? songNow(p) : null, heart: heart() } : null;
+      color: (enGenre(g) || {}).color || "", prev: i > 0, next: i < list.length - 1 || !!state.onNext || othersTo(g).length > 0, song: p ? songNow(p) : null, heart: heart() } : null;
     state.now = now;
     dispatchEvent(new CustomEvent("rym-now", { detail: now }));
     if (PHONE) markList();
@@ -1146,6 +1146,7 @@
     if (type === "spotify" && IN_APP) { // the phone: straight into the Spotify app, from the first song when Spotify is linked
       const url = "https://open.spotify.com/album/" + a.spotify.id, out = () => dispatchEvent(new CustomEvent("rym-external", { detail: { url } }));
       if (!(window.Sp && window.Sp.playAlbum)) { say(title, "Opened in Spotify", links); return out(); }
+      if (joining) return say(title, "Playing in the Spotify app", links); // it plays there already: only the screen was made new
       say(title, "Starting in Spotify…", links);
       window.Sp.playAlbum(a.spotify.id).then(
         () => { if (state.player === p) say(title, "Playing in the Spotify app", links); },
@@ -1695,13 +1696,14 @@
   }
   // the phone's Now screen: a genre's top album (or the album kept as a favorite), played in the box set with setHost,
   // whatever tab is showing. Resolves to what plays, or null when nothing of it plays here
-  function playOn(slug, albumKey) {
+  let joining = false;
+  function playOn(slug, albumKey, join) { // join: the album plays in the Spotify app already, so it isn't started again
     return loadPack().then(() => {
       const g = state.pack.genres.find(x => x.slug === slug); if (!g) return null;
       return full(g); }).then(g => { if (!g) return null;
       const list = playableIn(g), a = (albumKey && list.find(x => keyA(g, x) === albumKey)) || list[0];
       if (!a) return null;
-      nowNext = true; play(g, a);
+      nowNext = true; joining = !!join; try { play(g, a); } finally { joining = false; }
       return { g, a };
     });
   }
