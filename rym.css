@@ -3,7 +3,7 @@
    variables, so RYM wears the same light and dark themes as everything else. */
 
 /* ---------- website: the list of genres, where the map or list would be, with the list view's own rows (.row) */
-body[data-mode=rym] :is(#listWrap, #timeWrap, #placeWrap, #empty, #legend, #chips, #vTime, #vPlace, #boxBtn, #axBtn, #axes, .search .tick, #hits) { display: none !important; }
+body[data-mode=rym] :is(#listWrap, #timeWrap, #placeWrap, #empty, #legend, #chips, #vTime, #vPlace, #boxBtn, #axes) { display: none !important; }
 /* the map (RYM's genres by Every Noise's, app.js) or RYM's own list */
 body[data-mode=rym][data-view=list] :is(#mapWrap, #rail) { display: none !important; }
 body[data-mode=rym]:not([data-view=list]) #rymWrap.vpanel { display: none !important; } /* website only: the phone has no map */
@@ -37,12 +37,10 @@ body[data-bar=rym]:not([data-yt]) #dock :is(.wave, .vol) { display: none !import
 .rymSongs li.on button { background: var(--panel0); font-weight: 600; } .rymSongs li.on .n { color: var(--accent); }
 body[data-bar=rym] #dock #ytCard .yt { display: none; }
 #ytCard .rymYtv, #ytCard .rymYtv iframe { display: block; width: 100%; height: 100%; border: 0; }
-/* the song line (2/9 Title · artist · genre) stays beside Spotify's card: the album's card shows only its own song */
-body[data-bar=rym][data-card] #dock #dTrack { display: block; }
 #rymCard { display: none; height: 80px; min-width: 280px; }
 body[data-bar=rym][data-card] #rymCard.on { display: block; }
 #rymCard iframe { display: block; width: 100%; height: 80px; border: 0; border-radius: 12px; color-scheme: light; }
-@media (max-width: 760px) { #rymCard { grid-area: 1 / 1 / 2 / -1; margin-left: 4px; min-width: 0; } }
+#rymCard { grid-area: card; } @media (max-width: 760px) { #rymCard { min-width: 0; } }
 
 /* ---------- website: the Filters panel */
 .rymFacet { margin-bottom: 4px; }
@@ -54,7 +52,7 @@ body[data-bar=rym][data-card] #rymCard.on { display: block; }
 .rymLinks .link { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 /* favorites: the star on a genre and on each album */
 .rymFav[aria-pressed=true] { color: var(--accent); } .rymFav[aria-pressed=true] .ic { fill: currentColor; }
-.pTop .rymFav[aria-pressed=true], #detail .face .rymFav[aria-pressed=true] { color: inherit; }
+.pTop .rymFav[aria-pressed=true], .face .rymFav[aria-pressed=true] { color: inherit; }
 .rymActions .rymFav { margin-left: auto; }
 .rymPlayer { position: sticky; top: 0; z-index: 3; margin: 0 -20px 10px; padding: 10px 20px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .rymPlayer[hidden] { display: none; }

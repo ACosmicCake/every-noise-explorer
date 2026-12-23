@@ -249,7 +249,7 @@ async function playItem(it, from, goingBack) {
   }
   sync();
   const group = (off(it.node) || REALMS[it.node.realm].lists) && it.node.up; // an IPA sound, an Earth recording: its panel may be the list of its group
-  if (sel && sel !== it.node && sel !== group && !$("rPanel").hidden) { select(group || it.node); if (!group) centre(it.node); } // Keep playing moved on to another node: the panel and the map follow it
+  if (sel && it.node.realm === realm && sel !== it.node && sel !== group && !$("rPanel").hidden) { select(group || it.node); if (!group) centre(it.node); } // Keep playing moved on to another node: the panel and the map follow it
   else showNode(sel === group && group ? group : it.node, true);
 }
 let misses = 0;
@@ -310,8 +310,9 @@ const mmss = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart
 let seeking = false;
 function time() {
   const live = cur && how(cur) && how(cur).live, d = audio.duration;
-  $("rTime").textContent = !cur || !how(cur).audio ? "" : live ? "Live" : d && isFinite(d) ? `${mmss(audio.currentTime)} / ${mmss(d)}` : "";
+  $("rTime").textContent = !cur || !how(cur).audio ? "" : live ? "Live" : d && isFinite(d) ? mmss(d) : ""; $("rPos").textContent = cur && how(cur).audio && !live && d && isFinite(d) ? mmss(audio.currentTime) : "";
   if (!seeking) $("rSeek").value = d && isFinite(d) ? audio.currentTime / d * 1000 : 0;
+  $("rSeek").style.setProperty("--at", $("rSeek").value / 10 + "%");
   $("rSeek").disabled = !cur || !how(cur).audio || live || !isFinite(d);
 }
 
@@ -327,10 +328,10 @@ function sync() {
     const lic = licUrl(it.license), licEl = lic ? el("a", { href: lic, target: "_blank", rel: "noopener", textContent: licName(it.license) }) : el("span", { textContent: licName(it.license) });
     const status = failed === "blocked" ? "Press play to start" : failed ? "This one can't be played here" : "";
     card.replaceChildren(
-      el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }),
+      (b => { b.onclick = () => openNode(cur.node); return b; })(el("button", { className: "tile", ariaLabel: "Show " + it.node.name }, ic(it.node.realm))),
       el("span", { className: "txt" },
         (b => { b.onclick = () => openNode(cur.node); return b; })(el("button", { className: "ttl", textContent: it.title, title: "Show it: " + it.title })),
-        el("span", { className: "by" }, status ? el("b", { textContent: status + " · " }) : null, ...[where(it) && el("span", { className: "where", textContent: where(it) }), creditLine(it), (q => q && el("span", { textContent: q.text, title: q.tip }))(quality(it)), licName(it.license) && licEl, el("a", { href: h.src, target: "_blank", rel: "noopener", textContent: (h.ref ? h.ref + " at " : "") + h.site + " ↗" })].filter(x => x && (typeof x !== "object" || x.textContent || x.childNodes.length)).flatMap((x, i) => i ? [" · ", x] : [x])),
+        el("span", { className: "by" }, status ? el("b", { textContent: status + " · " }) : null, ...[el("span", { textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }), where(it) && el("span", { className: "where", textContent: where(it) }), creditLine(it), (q => q && el("span", { textContent: q.text, title: q.tip }))(quality(it)), licName(it.license) && licEl, el("a", { href: h.src, target: "_blank", rel: "noopener", textContent: (h.ref ? h.ref + " at " : "") + h.site + " ↗" })].filter(x => x && (typeof x !== "object" || x.textContent || x.childNodes.length)).flatMap((x, i) => i ? [" · ", x] : [x])),
         (m => m.length ? el("span", { className: "by morel" }, "More like this at ", ...moreEl(m)) : null)(moreLinks(it))));
   }
   $("rFav").disabled = !it; $("rFav").setAttribute("aria-pressed", !!it && isFav(it));
@@ -396,11 +397,11 @@ function fit() {
   cam.x = (x0 + x1) / 2 - ((a.l + a.r) / 2 - W / 2) / cam.k; cam.y = (y0 + y1) / 2 - ((a.t + a.b) / 2 - H / 2) / cam.k;
   draw();
 }
-// the part of the window that nothing covers: the rail (left, or the bar along the bottom on a phone), the top bar and the player
+// the part of the window that nothing covers: between the top bar, the player and the page at the right
 function room() {
-  const nav = document.getElementById("nav"), n = nav ? nav.getBoundingClientRect() : { right: 0, top: H, width: 0 }, side = n.width && n.width < 200 && n.top < 10;
-  const top = document.getElementById("topbar"), t = top ? top.getBoundingClientRect().bottom : 60, dock = document.getElementById(document.body.dataset.bar === "sound" ? "rDock" : "dock"), b = dock && dock.offsetHeight ? dock.getBoundingClientRect().top : H - (side ? 0 : n.height || 0) - 90;
-  return { l: side ? n.right + 8 : 8, r: W - 8, t: t + 30, b: b - 30 };
+  const dock = document.getElementById(document.body.dataset.bar === "sound" ? "rDock" : "dock"), b = dock && dock.offsetHeight ? dock.getBoundingClientRect().top : H - 96;
+  const chips = $("rOff"), t = chips && !chips.hidden ? chips.getBoundingClientRect().bottom : document.getElementById("top").getBoundingClientRect().bottom, side = id => { const p = $(id); return p && !p.hidden && !narrow() ? p.offsetWidth : 0; };
+  return { l: side("rFilters") + 8, r: W - side("rPanel") - 8, t: (narrow() ? 60 : t) + 24, b: b - 24 };
 }
 function centre(n) {
   const d = R[n.realm];
@@ -439,7 +440,7 @@ function drawNow() {
     cx.globalAlpha = n.total ? 1 : .45; cx.fillStyle = n.color || "#888"; cx.beginPath(); cx.arc(a, b, r, 0, 7); cx.fill(); cx.globalAlpha = 1;
     if (n === sel || n === hover || n === playingNode) { cx.lineWidth = 3; cx.strokeStyle = c.ink; cx.beginPath(); cx.arc(a, b, r + 4, 0, 7); cx.stroke(); cx.lineWidth = 1; cx.strokeStyle = c.line; }
   }
-  cx.font = "600 13px system-ui, sans-serif"; cx.textAlign = "center"; cx.textBaseline = "top"; cx.fillStyle = c.ink;
+  cx.font = "600 13px 'Inter Variable', system-ui, sans-serif"; cx.textAlign = "center"; cx.textBaseline = "top"; cx.fillStyle = c.ink;
   for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n); if (r < 9 && d.nodes.length > 60 && n !== sel && n !== hover) continue; cx.fillText(n.name, a, b + r + 5, 220); }
 }
 // nested circles: groups are tinted circles, species are dots; labels go where they fit, the bigger groups first
@@ -468,7 +469,7 @@ function drawPack(d, c) {
   const boxes = []; cx.textAlign = "center"; cx.textBaseline = "middle";
   for (const [n, a, b] of labels.slice(0, 600)) {
     const size = n.items ? 12 : n.depth === 1 ? 18 : n.depth === 2 ? 15 : 13;
-    cx.font = `${n.items ? 500 : 650} ${size}px system-ui, sans-serif`;
+    cx.font = `${n.items ? 500 : 650} ${size}px 'Inter Variable', system-ui, sans-serif`;
     const w = Math.min(220, cx.measureText(n.name).width), y = n.items ? b + size / 2 : b, box = [a - w / 2 - 3, y - size / 2 - 2, a + w / 2 + 3, y + size / 2 + 2];
     if (boxes.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
     boxes.push(box);
@@ -529,7 +530,7 @@ function showFilters() {
   const close = el("button", { className: "btn icon bare close", ariaLabel: "Close the filters" }, ic("x")); close.onclick = hideFilters;
   const go = el("button", { className: "btn", textContent: "Play from these" }); go.onclick = () => { misses = 0; surprise(); };
   const clear = el("button", { className: "btn", textContent: "Clear all", disabled: !fOn() }); clear.onclick = fClear;
-  const face = el("div", { className: "face" }, el("h2", { textContent: "Filters" }),
+  const face = el("div", { className: "fhead" }, el("h2", { textContent: "Filters" }),
     el("p", { textContent: fOn() ? `${onMap.length.toLocaleString("en")} ${realm === "instruments" ? (onMap.length === 1 ? "instrument matches" : "instruments match") : onMap.length === 1 ? "place on the map matches" : "places on the map match"}` + (places.length > onMap.length ? `, and ${places.length - onMap.length} lists without a place` : "") : "Pick what to hear: the map, the lists and the dice keep to it." }), close);
   const body = el("div", { className: "in filters" }, el("div", { className: "fbtns" }, go, clear));
   for (const [g, name] of groups) {
@@ -565,7 +566,7 @@ function drawGeo(d, c) {
     const r = geoDot(n); if (!onScreen(a, b, r + 2)) continue;
     const no = !nodeOk(n); cx.globalAlpha = no ? .07 : fam && n.up !== fam ? .22 : 1; cx.fillStyle = n.color;
     cx.beginPath(); cx.arc(a, b, r, 0, 7); cx.fill(); cx.globalAlpha = 1;
-    if (n.r === .5) { cx.fillStyle = c.base; cx.font = `600 ${Math.round(r * 1.15)}px system-ui, sans-serif`; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(n.name, a, b + 1); } // an IPA symbol in its dot
+    if (n.r === .5) { cx.fillStyle = c.base; cx.font = `600 ${Math.round(r * 1.15)}px 'Inter Variable', system-ui, sans-serif`; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(n.name, a, b + 1); } // an IPA symbol in its dot
     else if (!no) labels.push([n, a, b + r + 8, (fam && n.up === fam ? 1e5 : 0) + (n.r === .7 ? 1e6 : n.r)]);
     if (n === sel || n === hover || n === playingNode) { cx.lineWidth = 2.5; cx.strokeStyle = c.ink; cx.beginPath(); cx.arc(a, b, r + 3, 0, 7); cx.stroke(); }
   }
@@ -575,7 +576,7 @@ function drawGeo(d, c) {
   const boxes = []; cx.textAlign = "center"; cx.textBaseline = "middle";
   for (const [n, a, b] of labels.slice(0, 700)) {
     const head = !n.items, size = head ? (n.depth === 1 ? 17 : 14) : 12;
-    cx.font = `${head ? 650 : 500} ${size}px system-ui, sans-serif`;
+    cx.font = `${head ? 650 : 500} ${size}px 'Inter Variable', system-ui, sans-serif`;
     const w = Math.min(220, cx.measureText(n.name).width), box = [a - w / 2 - 3, b - size / 2 - 2, a + w / 2 + 3, b + size / 2 + 2];
     if (boxes.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
     boxes.push(box);
@@ -612,10 +613,11 @@ async function showNode(n, quiet) {
   if (quiet && (panelFor !== n || sel !== n)) return markRows();
   panelFor = n; const p = $("rPanel"), d = R[n.realm]; p.hidden = false; document.body.setAttribute("data-rpanel", "");
   const trail = []; for (let q = d.byId.get(n.parent); q; q = d.byId.get(q.parent)) trail.unshift(q);
-  const close = el("button", { className: "btn icon bare close", ariaLabel: "Close" }, ic("x")); close.onclick = () => select(null);
-  const star = el("button", { className: "btn icon bare fav", ariaLabel: "Keep in your Library", title: "Keep in your Library" }, ic("star")); star.setAttribute("aria-pressed", isFavN(n)); star.onclick = () => toggleFavN(n);
+  const star = el("button", { className: "btn icon bare fav", ariaLabel: "Keep in your Library", title: "Keep in your Library" }, ic("heart")); star.setAttribute("aria-pressed", isFavN(n)); star.onclick = () => toggleFavN(n);
   const crumbs = el("p", { className: "trail" }, ...trail.flatMap((q, i) => { const b = el("button", { className: "link", textContent: q.name }); b.onclick = () => { select(q); centre(q); }; return i ? [" › ", b] : [b]; }));
-  const face = el("div", { className: "face" }, crumbs, el("h2", { textContent: n.name }), n.alt && !/^(family|isolates)$/.test(n.alt) ? el("p", { className: "alt", textContent: n.alt }) : null, el("p", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` + (n.items && n.items !== n.total ? `, ${n.items.toLocaleString("en")} here` : "") : "" }), star, close);
+  const go = el("button", { className: "playPill" }, ic("play"), "Play " + n.name); go.onclick = () => playNode(n.realm, n.id);
+  const face = el("div", { className: "face" }, EN_MUSIC.faceNav(() => select(null)), trail.length ? crumbs : el("p", { className: "what", textContent: "World of sound" }), el("h2", { textContent: n.name }), n.alt && !/^(family|isolates)$/.test(n.alt) ? el("p", { className: "alt", textContent: n.alt }) : null,
+    el("p", { className: "born", textContent: n.total ? `${n.total.toLocaleString("en")} to play` + (n.items && n.items !== n.total ? `, ${n.items.toLocaleString("en")} here` : "") : "" }), el("div", { className: "acts" }, n.total ? go : null, star));
   const body = el("div", { className: "in" });
   const kids = (d.kids.get(n.id) || []).slice().sort((a, b) => b.total - a.total), flat = kids.length && kids.every(k => k.items && (off(k) || REALMS[n.realm].lists));
   if (kids.length && !flat) body.append(el("h3", { textContent: "In it" }), el("div", { className: "kids" }, ...kids.map(k => { const b = el("button", { className: "chip" }, el("i", { style: "background:" + k.color }), k.name, el("b", { textContent: k.total ? k.total.toLocaleString("en") : "–" })); b.onclick = () => { select(k); centre(k); }; return b; })));
@@ -644,7 +646,7 @@ function row(it, l) {
       el("span", { className: "t" }, el("strong", { textContent: it.title }), el("small", { textContent: [it.x.fetched ? "Just fetched" : "", quality(it) && quality(it).text, ...(REALMS[it.node.realm].lists ? [where(it), it.by] : [it.by, where(it)]), licName(it.license), how(it) && how(it).site].filter(Boolean).join(" · ") }), it.x.note ? el("small", { className: "note", textContent: it.x.note }) : null),
       el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }));
     b._it = it; b.onclick = () => { if (cur === it) toggle(); else playItem(it, l); };
-    const s = el("button", { className: "btn icon bare star", ariaLabel: "Keep in your Library" }, ic("star")); s.setAttribute("aria-pressed", isFav(it)); s.onclick = () => { toggleFav(it); s.setAttribute("aria-pressed", isFav(it)); };
+    const s = el("button", { className: "btn icon bare star", ariaLabel: "Keep in your Library" }, ic("heart")); s.setAttribute("aria-pressed", isFav(it)); s.onclick = () => { toggleFav(it); s.setAttribute("aria-pressed", isFav(it)); };
     return el("div", { className: "rrow" }, b, s);
 }
 
@@ -716,15 +718,6 @@ function instAbout(n) {
   return box;
 }
 
-// ---------- search: the nodes of this realm, with a realm badge on each
-function search(q) {
-  const box = $("rHits"), t = fold(q.trim()), d = R[realm];
-  if (!t || !d) { box.hidden = true; return; }
-  const hits = d.nodes.filter(n => n.text.includes(t)).sort((a, b) => (b.text.startsWith(t) - a.text.startsWith(t)) || b.total - a.total).slice(0, 12);
-  box.replaceChildren(...(hits.length ? hits.map(n => { const b = el("button", {}, el("span", { className: "badge", textContent: REALMS[realm].name }), el("span", {}, n.name, n.alt ? el("em", { textContent: " " + n.alt }) : null), el("b", { textContent: n.total ? n.total.toLocaleString("en") : "" })); b.onclick = () => { box.hidden = true; select(n); centre(n); }; return b; }) : [el("p", { className: "quiet", textContent: "Nothing by that name in " + REALMS[realm].name + "." })]));
-  box.hidden = false;
-}
-
 // ---------- the page around it
 let built = false;
 function build() {
@@ -732,9 +725,9 @@ function build() {
   cv = el("canvas", { id: "rMap", tabIndex: 0, ariaLabel: "Map of the realm" }); cx = cv.getContext("2d");
   document.body.append(
     el("main", { id: "rStage" }, cv, el("div", { id: "rTip", hidden: true }), el("div", { id: "rEmpty", hidden: true }), el("nav", { id: "rOff", hidden: true, ariaLabel: "Not on the map" })),
-    el("aside", { id: "rPanel", className: "panel", hidden: true, ariaLabel: "Selected node" }),
-    el("aside", { id: "rFilters", className: "panel", hidden: true, ariaLabel: "Filters" }),
-    el("section", { id: "rDock", ariaLabel: "Player" },
+    el("aside", { id: "rPanel", hidden: true, ariaLabel: "Selected node" }),
+    el("aside", { id: "rFilters", hidden: true, ariaLabel: "Filters" }),
+    el("section", { id: "rDock", className: "bar", ariaLabel: "Player" },
       el("div", { id: "rEmbed", hidden: true }),
       el("div", { id: "rNow", className: "now" }),
       el("div", { className: "ctl" },
@@ -742,18 +735,12 @@ function build() {
         el("button", { id: "rPlay", className: "go", ariaLabel: "Play", title: "Play or pause (Space)" }, (() => { const s = ic("play"); s.firstChild.id = "rPlayIc"; return s; })()),
         el("button", { id: "rNext", className: "btn icon bare", ariaLabel: "Next", title: "Next (J)" }, ic("skip")),
         el("button", { id: "rAny", className: "btn icon bare", ariaLabel: "Something from anywhere in the realm", title: "Something from anywhere in the realm (X)" }, ic("dice"))),
-      el("div", { className: "wave" }, el("input", { type: "range", id: "rSeek", min: 0, max: 1000, value: 0, ariaLabel: "Position" }), el("span", { id: "rTime" })),
+      el("div", { className: "wave" }, el("span", { id: "rPos" }), el("input", { type: "range", id: "rSeek", min: 0, max: 1000, value: 0, ariaLabel: "Position" }), el("span", { id: "rTime" })),
       el("div", { className: "side" },
         el("button", { id: "rKeep", className: "btn icon bare", ariaLabel: "Keep playing" }, ic("loop")),
-        el("button", { id: "rFav", className: "btn icon bare", ariaLabel: "Keep in your Library", title: "Keep in your Library (S)" }, ic("star")),
+        el("button", { id: "rFav", className: "btn icon bare", ariaLabel: "Keep in your Library", title: "Keep in your Library (S)" }, ic("heart")),
         el("a", { id: "rDl", className: "btn icon bare", hidden: true, download: "", target: "_blank", rel: "noopener" }, ic("down")),
         el("label", { className: "vol", title: "Volume" }, ic("vol"), el("input", { type: "range", id: "rVol", min: 0, max: 100, value: Math.round(audio.volume * 100), ariaLabel: "Volume" })))));
-  const search_ = el("div", { className: "search", id: "rSearch" }, ic("search"), el("input", { id: "rQ", type: "search", autocomplete: "off", spellcheck: false, ariaLabel: "Search this realm", placeholder: "Search this realm" }), el("div", { id: "rHits", className: "panel", hidden: true }));
-  const favB = el("button", { id: "rFavs", className: "btn icon", ariaLabel: "Your Library, from every realm", title: "Your Library, from every realm" }, ic("star"));
-  $("topbar").prepend(search_, favB); // the realm's own search, where the music map's is
-  favB.onclick = () => window.EN_FAVS ? window.EN_FAVS.show("sounds") : panelFor === "favs" ? select(null) : showFavs(); // the site's one Favorites page
-  $("rQ").addEventListener("input", e => search(e.target.value));
-  $("rQ").addEventListener("keydown", e => { if (e.key === "Enter") { const b = $("rHits").querySelector("button"); if (b) b.click(); } if (e.key === "Escape") { $("rHits").hidden = true; e.target.blur(); } });
   $("rPlay").onclick = toggle; $("rNext").onclick = () => next(); $("rAny").onclick = () => key("x");
   $("rPrev").onclick = () => { const it = back.pop(); if (it) playItem(it, it.node.list, true); };
   $("rKeep").onclick = () => { EN_MUSIC.setKeep(!keep); toast(keep ? "Keeps playing: the rest of the node, then another." : "Stops after each one."); };
@@ -764,15 +751,25 @@ function build() {
   showKeep(); bindMap();
   document.addEventListener("keydown", e => { // the realm's own keys; app.js leaves them alone while a realm is open
     if (!realm || document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (document.getElementById("hits").contains(e.target) || e.defaultPrevented) return;
     const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
-    if (e.key === "Escape") { if (!$("rHits").hidden) $("rHits").hidden = true; else if (field) t.blur(); else if (sel || panelFor) select(null); else if (fOpen) hideFilters(); return; }
+    if (e.key === "Escape") { if (field) t.blur(); else if (sel || panelFor) select(null); else if (fOpen) hideFilters(); return; }
     if (field) return;
-    if (e.key === "/") { e.preventDefault(); $("rQ").focus(); }
+    if (e.key === "/") { e.preventDefault(); document.getElementById("q").focus(); }
     else if (e.key === " ") { if (!press) { e.preventDefault(); EN_MUSIC.key(" "); } } // the bar's keys go to what is on air: this realm's sound, or the music playing on
     else if (e.repeat) return;
     else if (e.key.toLowerCase() === "x" || e.key.toLowerCase() === "n") key("x");
     else if ("jpra,.".includes(e.key.toLowerCase())) EN_MUSIC.key(e.key.toLowerCase());
   });
+}
+// plays something of a node, and of what is under it, without opening its page: from the search and the node's own button
+async function playNode(k, id) {
+  build(); const d = await realmData(k), n = d.byId.get(id); if (!n) return toast("Couldn't load that sound. Try again in a moment.", true);
+  if (cur && canPlay(cur) && isPaused() && !failed && (cur.node === n || cur.node.up === n)) return toggle();
+  const under = q => [q, ...(d.kids.get(q.id) || []).flatMap(under)], all = under(n).filter(q => q.items);
+  misses = 0; const rest = all.filter(q => q !== n).sort(() => Math.random() - .5), order = n.items ? [n, ...rest] : rest; // its own sounds first, then any of those under it
+  for (const q of order.slice(0, 12)) { const l = await itemsOf(q), ok = l.filter(canPlay), it = ok.find(x => !heard.has(x.key)) || ok[0]; if (it) return playItem(it, l); }
+  toast(`Nothing of ${n.name} plays here yet.`, true);
 }
 // the bar's keys and buttons, also pressed from the music map while a sound plays on there
 function key(k) {
@@ -800,7 +797,7 @@ async function open(k, p) {
   const r = REALMS[k]; realm = k; document.body.dataset.realm = k; document.body.style.setProperty("--realm", r.color);
   $("realmLbl").textContent = r.name;
   document.querySelectorAll("#realmMenu button").forEach(b => b.setAttribute("aria-pressed", b.dataset.realm === k));
-  $("rQ").value = ""; $("rHits").hidden = true; $("rEmpty").hidden = true; sel = null; select(null); hideFilters();
+  $("rEmpty").hidden = true; sel = null; select(null); hideFilters();
   resize(); sync();
   const d = await realmData(k); if (realm !== k) return;
   if (!d.nodes.length) { emptyCard(k); draw(); saveHash(); return; }
@@ -819,7 +816,7 @@ function close() { // back to music: what plays here goes on until music starts
   realm = ""; sel = null; delete document.body.dataset.realm; document.body.style.removeProperty("--realm");
   $("rPanel") && ($("rPanel").hidden = true); document.body.removeAttribute("data-rpanel"); hideFilters();
 }
-window.EN_REALM = { open, close, pause, REALMS, openFav, key, showKeep, now: () => nowIs(), playing: () => !!cur && !isPaused(),
+window.EN_REALM = { open, close, pause, REALMS, openFav, playNode, key, showKeep, now: () => nowIs(), playing: () => !!cur && !isPaused(),
   seek: s => { if (cur && how(cur).audio && isFinite(audio.duration)) audio.currentTime = s; },
   go: id => { const n = id && R[realm] && R[realm].byId.get(id); select(n || null); if (n) centre(n); } };
 })();

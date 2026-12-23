@@ -21,7 +21,7 @@ const AUDIO = wav();
 
 let failures = 0, nth = 0;
 async function check(name, fn) {
-  if (process.env.ONLY ? !new RegExp(process.env.ONLY).test(name) : nth++ % PARTS !== PART) return; // ONLY="Back": just the checks whose name matches
+  if (!new RegExp(process.env.ONLY || "").test(name) || nth++ % PARTS !== PART) return; // ONLY="Back": just the checks whose name matches
   try { await fn(); console.log("ok   " + name); }
   catch (e) { failures++; console.log("FAIL " + name + "\n     " + String(e && e.message || e).split("\n")[0] + " " + (/playback\.test\.js:\d+/g.exec(String(e && e.stack).split("\n").filter(l => /playback\.test/.test(l)).join()) || [""])[0]); }
 }
@@ -150,7 +150,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.waitForFunction(() => window.RYMMode && RYMMode.loaded(), null, { timeout: 30000 });
       await p.evaluate(() => RYMMode.select(RYMMode.list().find(g => g.albums.some(a => a.spotify && a.spotify.id && a.spotify_playable !== false)).slug));
       await p.click(".rymAlbum .btn.primary");
-      await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause" && !/Starting|Press play/.test(document.querySelector("#dTrack").textContent), null, { timeout: 10000 });
+      await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause" && !/Starting|Press play/.test(document.querySelector("#dWhy").textContent), null, { timeout: 10000 });
       expect(await p.isVisible("#dSave"), "no heart in the RYM bar");
       await p.click("#dSave");
       await p.waitForFunction(() => document.querySelector("#dSave").getAttribute("aria-pressed") === "true", null, { timeout: 5000 });
@@ -173,7 +173,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
 
     await check("RYM: a Spotify album whose time stops moving stops saying it plays, and play makes a new card", async () => {
       const { p, ctx } = await rymAlbum(true); // the fake card says it plays once, then its time never moves
-      await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Play" && /Spotify stopped/.test(document.querySelector("#dTrack").textContent), null, { timeout: 16000 });
+      await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Play" && /Spotify stopped/.test(document.querySelector("#dWhy").textContent), null, { timeout: 16000 });
       const old = await p.evaluate(() => (window.__oldL = __L, true));
       expect(old, "no player");
       await p.keyboard.press("Space");
@@ -206,7 +206,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.keyboard.press("Space"); await p.waitForTimeout(200);
       expect(await label() === "Pause", "Space didn't play again: " + await label());
       const first = await p.evaluate(() => RYMMode.now().album), more = await p.evaluate(() => RYMMode.now().next);
-      await p.evaluate(() => document.querySelector("#mEN").click()); await p.waitForTimeout(500);
+      await p.evaluate(() => document.querySelector("#mRym").click()); await p.waitForTimeout(500);
       if (more) {
         await p.keyboard.press("j");
         await p.waitForFunction(f => RYMMode.now() && RYMMode.now().album !== f && RYMMode.onAir(), first, { timeout: 5000 });
@@ -259,13 +259,27 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
-    await check("a genre's panel and the bar name the same song", async () => {
+    await check("a genre's list marks the artist whose song the bar names", async () => {
       const { p, ctx } = await page(browser);
       await p.goto(BASE + "#genre=shoegaze", { waitUntil: "load" });
-      await p.waitForFunction(() => document.querySelector("#sTrack"), null, { timeout: 5000 });
-      await p.waitForTimeout(1500); // its song list arrives and may put a key artist first
-      const [panel, bar] = await p.evaluate(() => [document.querySelector("#sTrack").textContent, document.querySelector("#dTrack").textContent]);
-      expect(bar.startsWith(panel), `panel: ${panel}, bar: ${bar}`);
+      await p.click("#playBtn");
+      await p.waitForFunction(() => { const on = document.querySelector("#songs .arow.on strong"); return on && on.textContent === document.querySelector("#dArtist").textContent; }, null, { timeout: 5000 });
+      await ctx.close();
+    });
+
+    await check("the search finds albums and sounds too, and its play buttons play without leaving the page", async () => {
+      const { p, ctx, errors } = await page(browser);
+      await ctx.route(/^https:/, r => r.request().resourceType() === "media" ? r.fulfill({ status: 200, contentType: "audio/wav", headers: { "access-control-allow-origin": "*" }, body: AUDIO }) : r.fallback());
+      await p.goto(BASE + "#genre=shoegaze", { waitUntil: "load" });
+      await p.click("#q"); await p.keyboard.type("whale");
+      const row = t => p.locator("#hits .hrow", { hasText: t }).first();
+      await row("Songs of the Humpback Whale").waitFor({ timeout: 8000 });
+      await p.click('#hits [aria-label="Play Blue Whale"]');
+      await p.waitForFunction(() => document.body.dataset.bar === "sound" && /Blue Whale/.test(document.querySelector("#rNow").textContent), null, { timeout: 8000 });
+      expect(await p.evaluate(() => /genre=shoegaze/.test(location.hash) && !document.body.dataset.realm), "playing a sound left the genre: " + await p.evaluate(() => location.hash));
+      await row("Songs of the Humpback Whale").locator(".hit").click();
+      await p.waitForFunction(() => /rym=/.test(location.hash) && [...document.querySelectorAll("#detail .rymATitle")].some(x => /Humpback Whale/.test(x.textContent)), null, { timeout: 15000 });
+      expect(!errors.length, errors.join("; "));
       await ctx.close();
     });
 
@@ -279,10 +293,10 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
-    await check("the rail opens the Library and Settings, and the lenses are in the top bar", async () => {
+    await check("the top bar opens the Library and Settings, and Show holds the lenses", async () => {
       const { p, ctx, errors } = await page(browser);
       await p.setViewportSize({ width: 1440, height: 900 });
-      expect(await p.isVisible("#mode"), "Weird isn't in sight");
+      await p.click("#showBtn");
       expect(!(await p.evaluate(() => document.body.dataset.filters)), "Filters is open before it was asked for");
       await p.click("#mode");
       await p.waitForFunction(() => document.body.dataset.mode === "weird" && document.body.dataset.filters === "open", null, { timeout: 5000 });
@@ -296,12 +310,12 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
-    await check("the Sounds menu lists the realms one under another, and a realm fills the room beside the rail", async () => {
+    await check("the worlds are in the top bar, and fold into one menu in a narrow window", async () => {
       const { p, ctx, errors } = await page(browser);
+      await p.setViewportSize({ width: 390, height: 800 });
+      await p.click("#realmBtn"); expect(await p.isVisible("[data-realm=earth]"), "the menu didn't open");
+      await p.keyboard.press("Escape"); expect(!(await p.isVisible("[data-realm=earth]")), "Escape didn't close the menu");
       await p.setViewportSize({ width: 1440, height: 900 });
-      await p.click("#realmBtn");
-      const xs = await p.$$eval("#realmMenu button", bs => bs.map(b => Math.round(b.getBoundingClientRect().left)));
-      expect(xs.length >= 5 && new Set(xs).size === 1, "the realms aren't stacked: " + xs.join(","));
       await p.click("[data-realm=instruments]");
       await p.waitForFunction(() => document.body.dataset.realm === "instruments", null, { timeout: 8000 });
       expect(await p.isVisible("#rDock"), "the realm's player isn't showing");
@@ -330,10 +344,10 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.goto(BASE + "#genre=shoegaze", { waitUntil: "load" });
       await p.click("#playBtn");
       await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 5000 });
-      await p.waitForSelector("#mRym:not([hidden])"); await p.click("#mRym");
+      await p.click("#showBtn"); await p.click("#mRym");
       await p.waitForFunction(() => /rym=shoegaze/.test(location.hash) && !document.querySelector("#detail").hidden, null, { timeout: 15000 });
       expect(await bar() === "song Pause ", "opening RYM stopped the song or took its bar: " + await bar());
-      await p.click("#realmBtn"); await p.click("[data-realm=earth]");
+      await p.click("[data-realm=earth]");
       await p.waitForFunction(() => /realm=earth/.test(location.hash), null, { timeout: 8000 });
       expect(await p.isVisible("#dock") && await bar() === "song Pause Play", "Sounds hides the bar of the song playing: " + await bar());
       await p.keyboard.press("x");
@@ -353,7 +367,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       for (const q of ["shoegaze", "dream pop"]) { await p.fill("#q", q); await p.waitForTimeout(200); await p.press("#q", "Enter"); await p.waitForFunction(q => document.querySelector("#detail h2") && document.querySelector("#detail h2").textContent === q, q, { timeout: 5000 }); }
       const here = await p.evaluate(() => location.hash);
       await p.click("#playBtn");
-      await p.click("#realmBtn"); await p.click("[data-realm=instruments]");
+      await p.click("[data-realm=instruments]");
       await p.waitForFunction(() => /realm=instruments/.test(location.hash), null, { timeout: 8000 });
       await p.goBack(); await at(here);
       expect(!(await p.evaluate(() => document.body.dataset.realm)), "Back didn't leave Sounds");
