@@ -285,7 +285,7 @@ if (E) Object.assign(E, {
   onlength(ms) {
     short = ms > 0 && ms < 31000; if (!short) return;
     if (P.onshort && window.YouTubePlayer && window.YouTubePlayer.ready()) return P.onshort(); // whole songs from YouTube instead
-    if (!hinted) { hinted = true; toast("Spotify is playing a preview. For whole songs, log in to Spotify, or add YouTube: use Spotify in the menu at the top right."); }
+    if (!hinted) { hinted = true; toast("Spotify is playing a preview. For whole songs, log in to Spotify, or add YouTube: use Spotify in Settings, at the top right."); }
   },
 });
 function setCard(v) { E.set(v); hinted = short = false; if (P.onswitch) P.onswitch(); render(); }

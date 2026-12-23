@@ -82,7 +82,7 @@
   const favG = g => toggleFav(keyG(g), () => ({ k: keyG(g), slug: g.slug, name: g.name }));
   const favA = (g, a) => toggleFav(keyA(g, a), () => ({ k: keyA(g, a), slug: g.slug, name: g.name, album: a.album || "", artist: a.artist || "", year: a.year || "", art: a.art || "" }));
   function starBtn(k, label, cls, fn) { // the star: pressed when kept
-    const b = el("button", { class: cls, type: "button" }, ic("star"));
+    const b = el("button", { class: cls, type: "button" }, ic(PHONE ? "star" : "heart"));
     const sync = () => { const on = isFav(k); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? label + ": in your Library" : "Add " + label + " to your Library"); b.title = on ? "In your favorites. Press to take it out" : "Add to your Library"; };
     b.addEventListener("click", e => { e.stopPropagation(); fn(); sync(); });
     b._sync = sync; sync();
@@ -1326,7 +1326,7 @@
     const p = spot(), title = (a.artist ? a.artist + " — " : "") + (a.album || "");
     stopPlayer(true); const me = state.last = { g, a, type: null };
     if (!p) return tellFind(title, "Spotify search isn't in this build.");
-    if (!spotLinked(p)) return tellFind(title, PHONE ? "Link Spotify in Settings, then try again." : "Link Spotify in the menu at the top right, then try again.");
+    if (!spotLinked(p)) return tellFind(title, PHONE ? "Link Spotify in Settings, then try again." : "Link Spotify in Settings, at the top right, then try again.");
     tellFind(title, "Looking on Spotify for this exact album…");
     const still = () => state.last === me && !state.player; // nothing else was started while Spotify answered
     try {
@@ -1374,10 +1374,9 @@
       return;
     }
     // website: the face (what it is, its name, a big play button with the album it plays), then Albums and About tabs
-    const go = el("button", { class: "go", type: "button", "aria-label": "Play", onclick: () => faceGo(g) }, ic("play"));
-    const what = el("strong", {}), who = el("span", {});
-    const song = el("div", { class: "song" }, go, el("div", {}, what, who));
-    m.face = { g, go, what, who, song };
+    const go = el("button", { class: "playPill", type: "button", "aria-label": "Play", onclick: () => faceGo(g) }, ic("play"));
+    const song = el("p", { class: "born" });
+    m.face = { g, go, song };
     const panes = { albums: el("div", { class: "pane", id: "rymPane-albums", role: "tabpanel" }, ...(g.albums.length ? [list, foot] : [empty])),
       about: el("div", { class: "pane", id: "rymPane-about", role: "tabpanel" },
         g.desc ? el("p", { class: "rymDesc" }, ...descLinks(g)) : descFetch, updRow, upd.box, ...story(g), links,
@@ -1395,7 +1394,7 @@
     const d = $("detail");
     const star = starBtn(keyG(g), g.name, "btn icon bare fav rymFav", () => favG(g));
     const twin = en && window.EN_GENRES.show ? el("button", { class: "twin", type: "button", title: "Open it on Every Noise's map", onclick: () => window.EN_GENRES.show(en) }, "On Every Noise: " + en.genre, ic("up")) : null; // the same genre on the other side
-    d.replaceChildren(el("div", { class: "face" }, el("p", {}, sub), star, close, el("h2", {}, g.name), song, twin), tabs, el("div", { class: "in rymIn" }, panes.albums, panes.about));
+    d.replaceChildren(el("div", { class: "face" }, window.EN_MUSIC.faceNav(closeGenre), el("p", { class: "what" }, "Genre on RYM"), el("h2", {}, g.name), el("p", { class: "born" }, sub), el("div", { class: "acts" }, go, star), song, twin), tabs, el("div", { class: "in rymIn" }, panes.albums, panes.about));
     d.hidden = false; d.scrollTop = 0; d.dataset.rym = g.slug;
     document.body.dataset.detail = "";
     showTab(); syncFace();
@@ -1411,10 +1410,10 @@
     const f = state.mount && state.mount.face; if (!f || !f.go.isConnected) return;
     const p = state.player, l = p || state.last, mine = l && l.g === f.g ? l.a : null, a = mine || playableIn(f.g)[0];
     const on = !!(p && p.g === f.g && p.playing);
-    f.song.hidden = !a;
+    f.song.hidden = f.go.hidden = !a;
     if (!a) return;
-    f.go.replaceChildren(ic(on ? "pause" : "play")); f.go.setAttribute("aria-label", on ? "Pause" : "Play " + a.album);
-    f.what.textContent = a.album || "Untitled"; f.who.textContent = a.artist || "";
+    f.go.replaceChildren(ic(on ? "pause" : "play"), on ? "Pause" : "Play " + f.g.name); f.go.setAttribute("aria-label", on ? "Pause" : "Play " + f.g.name);
+    f.song.textContent = `${mine ? on ? "Playing" : "Next" : "Starts with"} ${a.album || "Untitled"}${a.artist ? ` by ${a.artist}` : ""}`;
   }
   function onColor(hex) { // black or white text on a colour, as the app does
     const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex || ""); if (!m) return "#111";

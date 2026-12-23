@@ -7,9 +7,9 @@
 <meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://accounts.spotify.com https://api.spotify.com https://api.gbif.org https://api.inaturalist.org https://archive.org https://commons.wikimedia.org https://itunes.apple.com https://labs.api.listenbrainz.org https://www.googleapis.com; media-src https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#16161B"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#faf8f7"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://p.scdn.co" crossorigin><link rel="preconnect" href="https://open.spotify.com"><link rel="dns-prefetch" href="https://api.spotify.com"><link rel="dns-prefetch" href="https://www.youtube.com"><link rel="dns-prefetch" href="https://www.googleapis.com"><!-- songs start sooner: the connections are ready before the first click -->
-<link rel="stylesheet" href="style.css?v=20261223a">
+<link rel="stylesheet" href="style.css?v=20261223c">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -52,27 +52,41 @@
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/><circle cx="12" cy="12" r="6.6"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5.500" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="18.500" cy="12" r="1.800"/></g></symbol>
+  <symbol id="i-lib" viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M15 4.500l4 15"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.500 6l-6 6 6 6"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M9.500 6l6 6-6 6"/></symbol>
+  <symbol id="i-disc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="2.500"/></symbol>
+  <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.800 19.500c.700-3.900 3.500-6 7.200-6s6.500 2.100 7.200 6"/></symbol>
+  <symbol id="i-animals" viewBox="0 0 24 24"><path d="M3.500 12c2.800-4 6.300-5.700 10-5 2.600.500 4.500 2.400 5.500 5-1 2.600-2.900 4.500-5.500 5-3.700.700-7.200-1-10-5zM19 12l2.500-3.500M19 12l2.500 3.500"/><circle cx="8" cy="11.200" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-languages" viewBox="0 0 24 24"><path d="M4 5.500h16v10.500H11l-4.500 4V16H4z"/><path d="M8 9.500h8M8 12.500h5"/></symbol>
+  <symbol id="i-earth" viewBox="0 0 24 24"><path d="M2.500 18.500l6-10 4 6 2.500-3.500 6.500 7.500z"/><circle cx="17" cy="6.500" r="1.800"/></symbol>
+  <symbol id="i-places" viewBox="0 0 24 24"><rect x="3.500" y="9" width="17" height="11" rx="2"/><circle cx="8.500" cy="14.500" r="2.300"/><path d="M14 13h3.500M14 16.500h3.500M6.500 9l10-5"/></symbol>
+  <symbol id="i-instruments" viewBox="0 0 24 24"><circle cx="7.500" cy="17" r="3"/><circle cx="17" cy="15" r="3"/><path d="M10.500 17V6.500l9.500-2V15"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
 </svg>
 
-<nav id="nav" aria-label="Main">
-  <span class="navLogo" title="Every Noise Explorer"><svg id="logo" viewBox="-50 -50 100 100" aria-hidden="true"><g fill="none" stroke="var(--ink2)" stroke-opacity=".7" stroke-width="3" stroke-linecap="round"><path d="M-26 -18Q-13 -28 0 -26"/><path d="M0 -26Q15 -26 26 -16"/><path d="M-26 -18Q-25 -4 -16 4"/><path d="M0 -26Q2 -10 12 0"/><path d="M26 -16Q22 -6 12 0"/><path d="M-16 4Q-2 -2 12 0"/><path d="M-16 4Q-26 12 -28 24"/><path d="M-16 4Q-12 18 -2 26"/><path d="M12 0Q2 12 -2 26"/><path d="M12 0Q24 6 28 20"/><path d="M-28 24Q-16 32 -2 26"/><path d="M-2 26Q14 30 28 20"/><path d="M26 -16Q36 2 28 20"/></g><circle cx="-26" cy="-18" r="6.2" fill="#f0532d"/><circle cx="0" cy="-26" r="5.2" fill="#e8a20c"/><circle cx="26" cy="-16" r="6.7" fill="#e8a20c"/><circle cx="-16" cy="4" r="7.2" fill="#f0532d"/><circle cx="12" cy="0" r="7.2" fill="#3f9b1f"/><circle cx="-28" cy="24" r="5.2" fill="#a24fd0"/><circle cx="-2" cy="26" r="6.7" fill="#2f7de0"/><circle cx="28" cy="20" r="5.7" fill="#3f9b1f"/></svg></span>
-  <button id="nExplore" class="nv" aria-current="page" title="The genre map"><svg class="ic"><use href="#i-map"/></svg><span>Explore</span></button>
-  <div class="menu" id="realmWrap">
-    <button id="realmBtn" class="nv" aria-expanded="false" aria-controls="realmMenu" title="Other kinds of sound: animals, languages, the Earth, radio, instruments"><svg class="ic"><use href="#i-globe"/></svg><span>Sounds</span><span id="realmLbl" hidden>Music</span></button>
-    <div id="realmMenu" class="panel pop railPop" role="group" aria-label="Realm" hidden>
-      <button data-realm="music" aria-pressed="true"><strong>Music</strong><span>Every genre, back to the map</span></button>
-      <button data-realm="animals" aria-pressed="false"><strong>Animals</strong><span>Birds, insects, frogs, mammals, sea life</span></button>
-      <button data-realm="languages" aria-pressed="false"><strong>Languages and voices</strong><span>Speech, the IPA chart, the voice</span></button>
-      <button data-realm="earth" aria-pressed="false"><strong>Earth</strong><span>Rain, storms, rivers, ice and fire, where each was recorded</span></button>
-      <button data-realm="places" aria-pressed="false"><strong>Radio</strong><span>Live stations from every country</span></button>
-      <button data-realm="instruments" aria-pressed="false"><strong>Instruments</strong><span>Sounds, photos and histories</span></button>
-    </div>
+<!-- the top bar: the worlds of sound, one search over all of them, the Library and Settings -->
+<header id="top">
+  <button id="nHome" class="logo" title="Every Noise: the genre map">Every Noise</button>
+  <div class="menu worlds" id="realmWrap">
+    <button id="realmBtn" class="btn" aria-expanded="false" aria-controls="realmMenu"><span id="realmLbl">Music</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+    <nav id="realmMenu" class="pop" aria-label="Worlds" hidden>
+      <button data-realm="music" id="nExplore" aria-pressed="true" title="Every genre">Music</button>
+      <button data-realm="animals" aria-pressed="false" title="Birds, insects, frogs, mammals, sea life">Animals</button>
+      <button data-realm="languages" aria-pressed="false" title="Speech, the IPA chart, the voice">Languages</button>
+      <button data-realm="earth" aria-pressed="false" title="Rain, storms, rivers, ice and fire, where each was recorded">Earth</button>
+      <button data-realm="places" aria-pressed="false" title="Live stations from every country">Radio</button>
+      <button data-realm="instruments" aria-pressed="false" title="Sounds, photos and histories">Instruments</button>
+    </nav>
   </div>
-  <button id="favBtn" class="nv" title="What you saved, what you heard, and picks for you"><svg class="ic"><use href="#i-star"/></svg><span>Library</span></button>
-  <span class="grow"></span>
-  <button id="spBtn" class="nv" title="Settings: Spotify, YouTube, sync, look and help"><svg class="ic"><use href="#i-gear"/></svg><span>Settings</span><span id="spLabel" hidden>Settings</span></button>
-</nav>
+  <div class="search">
+    <svg class="ic"><use href="#i-search"/></svg>
+    <input id="q" type="search" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits" aria-label="Search genres, artists, albums and sounds" placeholder="Search genres, artists, albums and sounds" title="Search everything (/)">
+    <div id="hits" hidden></div>
+  </div>
+  <button id="favBtn" class="btn" title="What you saved, what you heard, and picks for you"><svg class="ic"><use href="#i-lib"/></svg><span class="lbl">Library</span></button>
+  <button id="spBtn" class="btn icon bare" title="Settings: Spotify, YouTube, sync, look and help"><svg class="ic"><use href="#i-gear"/></svg><span id="spLabel" hidden>Settings</span></button>
+</header>
 <!-- ground: the map, or the list -->
 <main id="stage">
   <div id="mapWrap">
@@ -89,29 +103,30 @@
   <div id="empty" hidden><p>Nothing here. Loosen a filter and it fills back up.</p><button class="btn solid" id="clear2">Clear all filters</button></div>
 </main>
 
-<header id="topbar">
-
-  <div id="modeWrap" class="pick">
-    <div class="seg mmSrc" role="group" aria-label="Which genres"><button id="mEN" aria-pressed="true" title="Every Noise's 6,291 genres, songs from Spotify">Every Noise</button><button id="mRym" aria-pressed="false" hidden title="RateYourMusic's charts and genre pages, archived (Y)">RYM</button></div>
-    <div class="seg lens" role="group" aria-label="Lens"><button id="mExplore" aria-pressed="true" title="Every genre, with filters">All</button><button id="mode" aria-pressed="false" title="The genres that fit in least (W)">Weird</button><button id="mUnder" aria-pressed="false" title="Leaves out music made to sell (U)">Underground</button><button id="mWorld" aria-pressed="false" title="Music that belongs to a place (G)">World</button></div>
-  </div>
-  <button id="toggleFilters" class="btn" aria-expanded="true" aria-controls="filters" title="Show or hide filters (F)"><svg class="ic"><use href="#i-filter"/></svg><span class="lbl">Filters</span><b id="fCount" hidden></b></button>
-  <div class="search">
-    <svg class="ic"><use href="#i-search"/></svg>
-    <input id="q" type="search" autocomplete="off" spellcheck="false" aria-label="Search genres and artists" placeholder="Search genres and artists" title="space = and, | = or, -word excludes, &quot;word&quot; = whole word (/)">
-    <label class="tick" title="Also match the example artist and track"><input type="checkbox" id="qArtist"><span>Songs too</span></label>
-    <div id="hits" class="panel" hidden></div>
-  </div>
+<!-- over the map: how it is shown, which genres, and the dials -->
+<div id="tools">
   <div class="seg icons" role="group" aria-label="View">
     <button id="vMap" aria-pressed="true" aria-label="Map" title="Map"><svg class="ic"><use href="#i-map"/></svg></button><button id="vList" aria-pressed="false" aria-label="List" title="List"><svg class="ic"><use href="#i-list"/></svg></button><button id="vTime" aria-pressed="false" aria-label="Timeline" title="Timeline: when genres began"><svg class="ic"><use href="#i-time"/></svg></button><button id="vPlace" aria-pressed="false" aria-label="Where they began" title="Where genres began"><svg class="ic"><use href="#i-pin"/></svg></button>
   </div>
-</header>
+  <div class="menu" id="showWrap">
+    <button id="showBtn" class="btn" aria-expanded="false" aria-controls="showMenu" title="Which genres to show"><span class="quietly">Show</span><b id="showLbl">All genres</b><svg class="ic chev"><use href="#i-chev"/></svg></button>
+    <div id="showMenu" class="pop" role="group" aria-label="Which genres to show" hidden>
+      <button id="mExplore" aria-pressed="true"><strong>All genres</strong><span>The whole map</span></button>
+      <button id="mode" aria-pressed="false"><strong>Weird</strong><span>The genres that fit in least (W)</span></button>
+      <button id="mUnder" aria-pressed="false"><strong>Underground</strong><span>Leaves out music made to sell (U)</span></button>
+      <button id="mWorld" aria-pressed="false"><strong>World</strong><span>Music that belongs to a place (G)</span></button>
+      <button id="mRym" class="only" role="switch" aria-checked="false" hidden><strong>Only RYM</strong><span>Only RateYourMusic's genres and albums, until you turn it off (Y)</span></button>
+    </div>
+  </div>
+  <button id="toggleFilters" class="btn" aria-expanded="true" aria-controls="filters" title="Dials and filters for what the map shows (F)"><svg class="ic"><use href="#i-filter"/></svg><span class="lbl">Tune</span><b id="fCount" hidden></b></button>
+  <div id="strip"><p id="count" role="status"></p><div id="chips"></div></div>
+</div>
 
-<div id="strip"><p id="count" role="status"></p><div id="chips"></div></div>
-
-<aside id="filters" class="panel" aria-label="Filters">
-  <div class="phead"><h2 id="fTitle">Filters</h2><button class="link" id="clear" hidden>Clear all</button><button class="btn icon bare" id="fClose" aria-label="Hide filters"><svg class="ic"><use href="#i-x"/></svg></button></div>
+<aside id="filters" aria-label="Tune what the map shows">
+  <div class="phead"><h2 id="fTitle">Tune</h2><button class="link" id="clear" hidden>Clear all</button><button class="btn icon bare" id="fClose" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
   <div id="fScroll">
+    <label class="field" id="qfBox">Only names with<input id="qf" type="search" autocomplete="off" spellcheck="false" placeholder="surf | -pop | &quot;dub&quot;" title="space = and, | = or, -word leaves out, &quot;word&quot; = whole word (Q)"></label>
+    <div class="switches" id="qfSongs"><label><span>Look in the example songs too</span><input type="checkbox" role="switch" id="qArtist"></label></div>
     <div id="weirdPanel" hidden>
       <p class="lead">Ignores what a genre is. Ranks how badly it fits in.</p>
       <button id="dig" class="btn solid big" title="A random pick from the results, unplayed first (N)"><svg class="ic"><use href="#i-dig"/></svg>Dig something up</button>
@@ -180,6 +195,12 @@
       <details id="regBox"><summary>Region<b id="regSum"></b></summary><div><input id="regionSearch" type="search" placeholder="Find a region" aria-label="Find a region"><div id="regions" class="facet"></div></div></details>
       <p class="note">The five sound scores come from the map's layout and colours. Family and region are guessed from words in each genre's name, so many genres have none.</p>
     </div>
+    <details id="axes"><summary>How the map is laid out</summary><div>
+      <label>Across<select id="ax"></select></label>
+      <label>Up<select id="ay"></select></label>
+      <label>Colour<select id="ac"></select></label>
+      <div class="switches"><label><span>Keep the rest, faded</span><input type="checkbox" role="switch" id="fade" checked></label></div>
+    </div></details>
   </div>
 </aside>
 
@@ -189,31 +210,28 @@
     <button id="zOut" aria-label="Zoom out" title="Zoom out"><svg class="ic"><use href="#i-minus"/></svg></button>
     <button id="zFit" aria-label="Fit to results" title="Fit to the current results"><svg class="ic"><use href="#i-fit"/></svg></button>
     <button id="boxBtn" aria-pressed="false" aria-label="Filter by rectangle" title="Drag a rectangle to filter (or hold Shift)"><svg class="ic"><use href="#i-box"/></svg></button>
-    <button id="axBtn" aria-expanded="false" aria-controls="axes" aria-label="Axes and colour" title="Axes and colour"><svg class="ic"><use href="#i-axes"/></svg></button>
-  </div>
-  <div id="axes" class="panel" hidden>
-    <label>Across<select id="ax"></select></label>
-    <label>Up<select id="ay"></select></label>
-    <label>Colour<select id="ac"></select></label>
-    <div class="switches"><label><span>Keep the rest, faded</span><input type="checkbox" role="switch" id="fade" checked></label></div>
   </div>
 </div>
 
-<aside id="detail" class="panel" hidden aria-label="Selected genre"></aside>
+<aside id="detail" hidden aria-label="Selected genre"></aside>
 
-<section id="dock" aria-label="Player">
+<section id="dock" class="bar" aria-label="Player">
   <div id="ytCard" hidden aria-label="YouTube player"><div class="yt"></div></div>
-  <button id="dName" class="now" aria-label="Show this genre"><svg class="petal" id="dPetal" viewBox="-50 -50 100 100" aria-hidden="true"></svg><span class="txt"><strong id="dGenre"></strong><span id="dTrack"></span><span id="dWhy" hidden></span></span></button>
+  <div id="dName" class="now">
+    <button id="dTile" class="tile" aria-label="Show this genre"><svg class="petal" id="dPetal" viewBox="-50 -50 100 100" aria-hidden="true"></svg></button>
+    <span class="txt"><strong id="dTrack"></strong><span class="by"><button id="dArtist"></button><button id="dGenre"></button></span><span id="dWhy" hidden></span></span>
+    <button id="dSave" class="btn icon bare" aria-label="Save to Spotify" title="Save to Spotify (S)" aria-pressed="false"><svg class="ic"><use href="#i-heart"/></svg></button>
+  </div>
   <div class="ctl">
+    <button id="random" class="btn icon bare" aria-label="Shuffle" title="Shuffle: a random genre from the current results (N)"><svg class="ic"><use id="nextIc" href="#i-next"/></svg></button>
     <button id="prev" class="btn icon bare" aria-label="Previous" title="Previous (P)" disabled><svg class="ic"><use href="#i-prev"/></svg></button>
     <button id="sPrev" class="btn icon bare" aria-label="Previous song in this album" title="Previous song in this album (,)" hidden><svg class="ic"><use href="#i-sback"/></svg></button>
     <button id="dPlay" class="go" aria-label="Play" title="Play or pause (Space)"><svg class="ic"><use id="dPlayIc" href="#i-play"/></svg></button>
     <button id="sNext" class="btn icon bare" aria-label="Next song in this album" title="Next song in this album (.)" hidden><svg class="ic"><use href="#i-sfwd"/></svg></button>
     <button id="skip" class="btn icon bare" aria-label="Next song in this genre" title="Next song in this genre (J)" disabled><svg class="ic"><use href="#i-skip"/></svg></button>
     <button id="dBy" class="btn icon bare" aria-label="Another song by this artist" title="Another song by this artist (A)" disabled><svg class="ic"><use href="#i-byartist"/></svg></button>
-    <button id="random" class="btn icon bare" aria-label="Shuffle" title="Shuffle: a random genre from the current results (N)"><svg class="ic"><use id="nextIc" href="#i-next"/></svg></button>
   </div>
-  <div class="wave"><canvas id="wave" aria-hidden="true"></canvas><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><span id="time"></span></div>
+  <div class="wave"><span id="tPos"></span><span class="line"><canvas id="wave" aria-hidden="true"></canvas><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"></span><span id="time"></span></div>
   <p id="ytNote">Playing from YouTube. <button id="ytToPreview" class="link">Play the preview instead</button></p>
   <div id="spCard"></div>
   <div id="rymCard"></div>
@@ -221,7 +239,6 @@
     <button id="upNext" class="upNext" hidden title="Play it now (J)"><small>Up next</small><span id="upTxt"></span></button>
     <button id="keep" class="btn icon bare" aria-pressed="true" aria-label="Keep playing" title="More songs will follow (R)"><svg class="ic"><use href="#i-loop"/></svg></button>
     <button id="ytFold" class="btn icon bare" aria-label="Fold the video away" title="Fold the video away" hidden><svg class="ic"><use href="#i-chev"/></svg></button>
-    <button id="dSave" class="btn icon bare" aria-label="Save to Spotify" title="Save to Spotify (S)" aria-pressed="false"><svg class="ic"><use href="#i-heart"/></svg></button>
     <label class="vol" title="Volume"><svg class="ic"><use href="#i-vol"/></svg><input type="range" id="vol" min="0" max="100" aria-label="Volume"></label>
   </div>
 </section>
@@ -253,23 +270,23 @@
   <p>Every dot is a genre. Click one to hear it. Its place, its colour and its five-petal shape all come from how it sounds.</p>
   <dl class="keys">
     <dt><kbd>Space</kbd></dt><dd>Play or pause</dd><dt><kbd>N</kbd></dt><dd>Random genre from the results</dd><dt><kbd>J</kbd></dt><dd>Next song in this genre</dd><dt><kbd>A</kbd></dt><dd>Another song by this artist</dd><dt><kbd>R</kbd></dt><dd>Keep playing, on or off</dd><dt><kbd>P</kbd></dt><dd>Back to the last one</dd><dt><kbd>S</kbd></dt><dd>Save the song (to Spotify, or to your Library here if it isn't on Spotify)</dd>
-    <dt><kbd>/</kbd></dt><dd>Search</dd><dt><kbd>F</kbd></dt><dd>Filters</dd><dt><kbd>W</kbd></dt><dd>Weird</dd><dt><kbd>U</kbd></dt><dd>Underground</dd><dt><kbd>G</kbd></dt><dd>World music</dd><dt><kbd>Esc</kbd></dt><dd>Close</dd>
+    <dt><kbd>/</kbd></dt><dd>Search</dd><dt><kbd>F</kbd></dt><dd>Tune</dd><dt><kbd>Y</kbd></dt><dd>Only RYM</dd><dt><kbd>Q</kbd></dt><dd>Only names with</dd><dt><kbd>W</kbd></dt><dd>Weird</dd><dt><kbd>U</kbd></dt><dd>Underground</dd><dt><kbd>G</kbd></dt><dd>World music</dd><dt><kbd>Esc</kbd></dt><dd>Close</dd>
   </dl>
-  <p>Type an artist in the search box to see every genre they are in. In Weird, Underground and World, playing moves on by itself after a few songs: stranger, less known, or to another place. Switch that off below the Dig button.</p>
-  <p>A genre's panel has three tabs: Listen (its artists and songs), Story (where it came from and its family tree) and Similar (what sounds like it). Its artist list can play the genre's history in songs, one key artist after another in the order they started out. The last two view buttons show every genre on a timeline of when it began, and on a world map of where, which you can zoom to pick small countries.</p>
-  <p>The rail on the left has the four places: Explore (the genre map), Sounds (animals, languages, the Earth, radio, instruments), Library and Settings. The star next to a genre's name keeps the genre in your Library; the heart keeps the song playing there, and also in Spotify's Liked Songs once Spotify is linked. A song that isn't on Spotify gets links to look for it on YouTube and Spotify. With the Audio Grabber extension, the YouTube link finds and downloads the song to Music Library.</p>
+  <p>The search box at the top finds everything: genres, albums, artists, and the sounds of animals, languages, the Earth, radio stations and instruments. Its play buttons play without leaving the page you are on. Pick an artist to see every genre they are in. In Weird, Underground and World, playing moves on by itself after a few songs: stranger, less known, or to another place. Switch that off below the Dig button.</p>
+  <p>A genre's panel has three tabs: Songs (its artists and songs), Story (where it came from and its family tree) and Similar (what sounds like it). Its artist list can play the genre's history in songs, one key artist after another in the order they started out. The last two view buttons show every genre on a timeline of when it began, and on a world map of where, which you can zoom to pick small countries.</p>
+  <p>The top bar has the worlds (Music, Animals, Languages, Earth, Radio and Instruments), the search, your Library and Settings. Over the map, Show picks which genres you see, and Only RYM keeps everything to RateYourMusic's; Tune has the finer dials. The heart on a genre's page keeps the genre in your Library; the heart in the player keeps the song playing there, and also in Spotify's Liked Songs once Spotify is linked. A song that isn't on Spotify gets links to look for it on YouTube and Spotify. With the Audio Grabber extension, the YouTube link finds and downloads the song to Music Library.</p>
   <p>The Library has three tabs: Saved, History (every song you heard for at least 5 seconds, newest first, and the genres you hear most) and For you. It stays in this browser, and goes to the phone app too once sync is on in Settings.</p>
   <p>The artist playing opens up in the artist list to show their other songs. Switch on Stay with this artist to keep hearing only them. The player's buttons also play another song by this artist and switch Keep playing on and off (the loop, lit while on).</p>
-  <p>In search, a space means and, <code>|</code> means or, <code>-word</code> excludes and <code>"word"</code> matches whole words. Hold Shift and drag on the map to filter by a rectangle. The address bar always holds your current view, so you can bookmark or share it.</p>
-  <p>Whole songs: Spotify plays them if you link a Premium account or are logged in to Spotify in this browser. Otherwise, with a free YouTube key of your own, they play from YouTube in a small video window, and the preview is the last resort. Set both up under Settings in the menu at the top right.</p>
+  <p>In Tune, under Only names with, a space means and, <code>|</code> means or, <code>-word</code> excludes and <code>"word"</code> matches whole words. Hold Shift and drag on the map to filter by a rectangle. The address bar always holds your current view, so you can bookmark or share it.</p>
+  <p>Whole songs: Spotify plays them if you link a Premium account or are logged in to Spotify in this browser. Otherwise, with a free YouTube key of your own, they play from YouTube in a small video window, and the preview is the last resort. Set both up under Settings, at the top right.</p>
   <p>Spotify, in Settings, connects your account. Anyone can play through Spotify's own player with the login already in their browser, and save with its +. Linking your account instead gives this page its own player and save button. <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
-  <p>RYM mode, when the personal archive pack is installed, browses archived RateYourMusic charts and genre pages from the Wayback Machine. It shows capture dates and only data the archive actually contains; it is not live RYM. Rows filled from verified outside catalogs are labeled Curated; if you link Spotify, rows without a stored link can search for an exact album.</p>
-  <p class="note">Data: <a href="https://everynoise.com/" target="_blank" rel="noopener">Every Noise at Once</a> by glenn mcdonald, final map of 6,291 genres (2023-11-19), via the <a href="https://github.com/quint-t/Every-Noise-at-Once" target="_blank" rel="noopener">quint-t archive</a>. The other songs in each genre are from its Every Noise page, via <a href="https://github.com/HoangTran0410/everynoise" target="_blank" rel="noopener">HoangTran0410/everynoise</a>. Free releases: <a href="https://archive.org/details/netlabels" target="_blank" rel="noopener">Internet Archive netlabels</a>. Key artists: ranked here from <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>, Wikipedia, MusicBrainz and hand-picks, with Apple previews where Every Noise has no song. Songs by the same artist: Apple's search, matched to Spotify by <a href="https://listenbrainz.org/" target="_blank" rel="noopener">ListenBrainz</a>. Facts: <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>. Family trees and where each genre began: the fact boxes of <a href="https://en.wikipedia.org/" target="_blank" rel="noopener">Wikipedia</a>'s articles (CC BY-SA) and Wikidata. World map: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a>, via <a href="https://github.com/topojson/world-atlas" target="_blank" rel="noopener">world-atlas</a> (ISC). Related and opposite genres: Every Noise in 2020, via <a href="https://github.com/sofielange98/every-noise-network-analysis" target="_blank" rel="noopener">sofielange98</a>.</p>
+  <p>Only RYM, in Show, browses archived RateYourMusic charts and genre pages from the Wayback Machine. It shows capture dates and only data the archive actually contains; it is not live RYM. Rows filled from verified outside catalogs are labeled Curated; if you link Spotify, rows without a stored link can search for an exact album.</p>
+  <p class="note">Data: <a href="https://everynoise.com/" target="_blank" rel="noopener">Every Noise at Once</a> by glenn mcdonald, final map of 6,291 genres (2023-11-19), via the <a href="https://github.com/quint-t/Every-Noise-at-Once" target="_blank" rel="noopener">quint-t archive</a>. The other songs in each genre are from its Every Noise page, via <a href="https://github.com/HoangTran0410/everynoise" target="_blank" rel="noopener">HoangTran0410/everynoise</a>. Free releases: <a href="https://archive.org/details/netlabels" target="_blank" rel="noopener">Internet Archive netlabels</a>. Key artists: ranked here from <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>, Wikipedia, MusicBrainz and hand-picks, with Apple previews where Every Noise has no song. Songs by the same artist: Apple's search, matched to Spotify by <a href="https://listenbrainz.org/" target="_blank" rel="noopener">ListenBrainz</a>. Facts: <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>. Family trees and where each genre began: the fact boxes of <a href="https://en.wikipedia.org/" target="_blank" rel="noopener">Wikipedia</a>'s articles (CC BY-SA) and Wikidata. World map: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a>, via <a href="https://github.com/topojson/world-atlas" target="_blank" rel="noopener">world-atlas</a> (ISC). Related and opposite genres: Every Noise in 2020, via <a href="https://github.com/sofielange98/every-noise-network-analysis" target="_blank" rel="noopener">sofielange98</a>. Typeface: <a href="https://rsms.me/inter/" target="_blank" rel="noopener">Inter</a> (SIL Open Font License).</p>
 </dialog>
 <div id="toast" role="status" hidden></div>
 
 <script src="embed.js?v=20261213b"></script>
-<script src="spotify.js?v=20261216c"></script>
+<script src="spotify.js?v=20261223c"></script>
 <script src="yt.js?v=20261214m"></script>
 <script src="data/genres.js?v=20261205a"></script>
 <script src="data/extra.js?v=20261205a"></script>
@@ -281,7 +298,7 @@
 <script src="audio-grabber.js?v=20261205a"></script>
 <script src="sync.js?v=20261217a"></script>
 <script src="genre-links.js?v=20261211a"></script>
-<script src="app.js?v=20261223b"></script>
+<script src="app.js?v=20261223c"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {})); // sw.js: opens fast, works offline, installable</script>
 </body>
 </html>
