@@ -5,3 +5,4 @@ local.properties
 *.apk
 app/src/main/assets/data/
 app/src/main/assets/lib/
+app/src/main/assets/fonts/

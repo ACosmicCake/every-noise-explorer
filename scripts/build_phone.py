@@ -1,8 +1,10 @@
-"""Copies the website's data and helpers into the Jelly Star app, so the app has everything the site has (but the maps).
+"""Copies the website's data and helpers into the Jelly Star app, so the app has everything the site has.
 
 Writes android/app/src/main/assets/:
-  data/genres.js, extra.js, history.js, artists.js   the site's own files, as they are
+  data/genres.js, extra.js, history.js, artists.js, search.js, worldmap.js   the site's own files, as they are
+  data/rym-index.js, data/rym/, data/rym-yt/          RYM's genres, and each one's albums in a file it reads when needed
   data/songs/<k>.js                                   the site's song files
+  fonts/                                              the site's typeface
   lib/*.js                                            the site's helpers: the modes, Apple and Internet Archive
                                                       searches, and YouTube
 The app's own page (index.html, app.css, app.js, sp.js) lives in assets/ and is not touched.
@@ -13,8 +15,8 @@ import shutil
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "android", "app", "src", "main", "assets")
-DATA = ["genres.js", "extra.js", "history.js", "artists.js"]
-LIBS = ["weird-metrics.js", "underground.js", "world.js", "apple.js", "archive.js", "yt.js", "sync.js", "rym.js", "genre-links.js"]
+DATA = ["genres.js", "extra.js", "history.js", "artists.js", "search.js", "worldmap.js"]
+LIBS = ["weird-metrics.js", "underground.js", "world.js", "apple.js", "archive.js", "yt.js", "sync.js", "rym.js", "genre-links.js", "places.js"]
 
 
 def fresh(path):
@@ -40,20 +42,16 @@ def main():
     for name in LIBS:
         shutil.copyfile(os.path.join(ROOT, name), os.path.join(lib, name))
     shutil.copyfile(os.path.join(ROOT, "rym.css"), os.path.join(ASSETS, "rym.css"))
-    pack = os.path.join(ROOT, "data", "rym.js")
-    if os.path.exists(pack):
-        shutil.copyfile(pack, os.path.join(data, "rym.js"))
-        size += os.path.getsize(os.path.join(data, "rym.js"))
-        flag = os.path.join(ROOT, "data", "rym-flag.js")
-        if os.path.exists(flag):
-            shutil.copyfile(flag, os.path.join(data, "rym-flag.js"))
-        marks = os.path.join(ROOT, "data", "rym-yt")  # where each song starts in RYM's YouTube albums
-        if os.path.isdir(marks):
-            shutil.rmtree(os.path.join(data, "rym-yt"), ignore_errors=True)
-            shutil.copytree(marks, os.path.join(data, "rym-yt"))
-        print("RYM archive pack copied into the app (personal use only).")
+    shutil.rmtree(os.path.join(ASSETS, "fonts"), ignore_errors=True)
+    shutil.copytree(os.path.join(ROOT, "fonts"), os.path.join(ASSETS, "fonts"))
+    rym = [n for n in ("rym-index.js", "rym-flag.js", "rym", "rym-yt") if os.path.exists(os.path.join(ROOT, "data", n))]
+    for name in rym:  # rym-yt: where each song starts in RYM's YouTube albums
+        put, to = os.path.join(ROOT, "data", name), os.path.join(data, name)
+        shutil.copytree(put, to) if os.path.isdir(put) else shutil.copyfile(put, to)
+    if "rym-index.js" in rym and "rym" in rym:
+        print("RYM archive copied into the app (personal use only).")
     else:
-        print("No local data/rym.js; RYM mode will show its install message on the phone.")
+        print("No local data/rym-index.js and data/rym/; the phone will do without RYM's genres.")
     print(f"{len(DATA)} data files, {len(names)} song files ({size / 1e6:.1f} MB) and {len(LIBS)} helpers copied into {ASSETS}")
 
 

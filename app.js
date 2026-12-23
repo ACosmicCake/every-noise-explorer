@@ -1100,8 +1100,9 @@ function goNext(byItself) { // Next, or a song that ended
   if (stay) return nextBy(true);
   if (!autoStep()) nextSong(true);
 }
-function rymNext(g, a) { // rym.js asks: an album ended, or Next was pressed. true: this is what follows; false: the genre's next album
+function rymNext(g, a, on) { // rym.js asks: an album ended, or Next was pressed. true: this is what follows; false: the genre's next album
   if (queue.length) return runQueue();
+  if (on === false) return false; // Stop after this one
   if (nextKind === "genre") return false;
   if (nextKind === "artist") {
     const f = fold(a.artist || ""), all = byThem(f).filter(x => x.play), n = all[(all.findIndex(x => x.f === fold(a.album || "")) + 1) % (all.length || 1)];
@@ -1723,7 +1724,6 @@ function faceNav(close) {
   const b = (icon, label, fn, off) => { const x = el("button", { className: "btn icon bare", ariaLabel: label, title: label, disabled: !!off }, ic(icon)); x.onclick = fn; return x; };
   return el("div", { className: "fnav" }, b("back", "Back", () => history.back(), !stepNo()), b("fwd", "Forward", () => history.forward(), stepNo() >= stepTop), el("span"), Object.assign(b("x", "Close", close), { id: "pClose" }));
 }
-const BORN = { "Czech Republic": "Czechia", "Democratic Republic of the Congo": "DR Congo", "Republic of the Congo": "Congo", "People's Republic of China": "China", "The Gambia": "Gambia", Korea: "South Korea", England: "United Kingdom", Wales: "United Kingdom" }; // Wikidata's names
 const openPlace = c => openPage("in", BORN[c] || c);
 function bornLine(g) { // when and where it began, else how well known it is
   const x = extra(g), rank = `Number ${num(g.rank)} of ${num(N)} by popularity`;
@@ -2242,7 +2242,7 @@ function soundBar() { return air === "sound" || !air && inRealm(); } // the bar 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const RYM_V = "20261223f";
+const RYM_V = "20261223g";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2786,7 +2786,7 @@ function albumPage(pg) {
       el("p", { className: "note", textContent: "Ranks and ratings from RateYourMusic, as the Wayback Machine archived its charts." })] };
 }
 // ---- places. One name a country everywhere: the archives' own names are evened out by scripts/build_search.py
-const PLACE_NAMES = { "840": "United States", "180": "DR Congo", "214": "Dominican Republic", "732": "Western Sahara", "238": "Falkland Islands", "140": "Central African Republic", "226": "Equatorial Guinea", "090": "Solomon Islands", "070": "Bosnia and Herzegovina", "807": "North Macedonia", "728": "South Sudan", "384": "Ivory Coast", "260": "French Southern Territories" };
+const { iso: ISO_NAMES, names: PLACE_NAMES, born: BORN } = window.EN_PLACES;
 const placeName = c => PLACE_NAMES[c] || (WMAP && WMAP.c[c] ? WMAP.c[c][0] : ISO_NAMES[c]) || "";
 const placeCode = n => Object.keys(ISO_NAMES).concat(WMAP ? Object.keys(WMAP.c) : []).find(c => placeName(c) === n) || "";
 function placesOf(at, sounds) { // every place with radio, sounds or instruments: { name, f, n, x, y }
@@ -3147,8 +3147,6 @@ function mapZoom(svg, lay) {
   };
   return zoom;
 }
-// codes Wikidata gives for places the map leaves out
-const ISO_NAMES = { "184": "Cook Islands", "020": "Andorra", "028": "Antigua and Barbuda", "044": "Bahamas", "048": "Bahrain", "052": "Barbados", "084": "Belize", "132": "Cape Verde", "174": "Comoros", "212": "Dominica", "308": "Grenada", "312": "Guadeloupe", "336": "Vatican City", "344": "Hong Kong", "438": "Liechtenstein", "446": "Macau", "462": "Maldives", "470": "Malta", "474": "Martinique", "480": "Mauritius", "492": "Monaco", "500": "Montserrat", "531": "Curaçao", "533": "Aruba", "584": "Marshall Islands", "638": "Réunion", "659": "Saint Kitts and Nevis", "662": "Saint Lucia", "670": "Saint Vincent and the Grenadines", "674": "San Marino", "678": "São Tomé and Príncipe", "690": "Seychelles", "702": "Singapore", "776": "Tonga", "780": "Trinidad and Tobago", "798": "Tuvalu", "882": "Samoa", "583": "Micronesia", "296": "Kiribati", "520": "Nauru", "585": "Palau", "548": "Vanuatu", "234": "Faroe Islands", "254": "French Guiana", "258": "French Polynesia", "316": "Guam", "850": "US Virgin Islands", "092": "British Virgin Islands", "136": "Cayman Islands", "060": "Bermuda", "796": "Turks and Caicos Islands", "660": "Anguilla", "830": "Channel Islands", "833": "Isle of Man", "292": "Gibraltar", "175": "Mayotte", "891": "Serbia and Montenegro", "200": "Czechoslovakia", "810": "Soviet Union", "890": "Yugoslavia", "278": "East Germany", "280": "West Germany", "886": "Yemen Arab Republic", "720": "South Yemen", "230": "Ethiopia (1993)" };
 $("vTime").onclick = () => setView("time"); $("vPlace").onclick = () => { if (S.pg && S.pg.k === "in") placeGo = S.pg.id; setView("place"); };
 
 // ---------- shareable URL ----------
