@@ -622,6 +622,10 @@ async function showNode(n, quiet) {
   const kids = (d.kids.get(n.id) || []).slice().sort((a, b) => b.total - a.total), flat = kids.length && kids.every(k => k.items && (off(k) || REALMS[n.realm].lists));
   if (kids.length && !flat) body.append(el("h3", { textContent: "In it" }), el("div", { className: "kids" }, ...kids.map(k => { const b = el("button", { className: "chip" }, el("i", { style: "background:" + k.color }), k.name, el("b", { textContent: k.total ? k.total.toLocaleString("en") : "–" })); b.onclick = () => { select(k); centre(k); }; return b; })));
   p.replaceChildren(face, body);
+  if (n.items && /^(places|earth|instruments)$/.test(n.realm)) EN_MUSIC.country(n.realm, n.id).then(c => { // what else is from there: the country's own page
+    if (!c || panelFor !== n || !face.isConnected) return;
+    const b = el("button", { className: "link", textContent: c, title: "What else is from there" }); b.onclick = () => EN_MUSIC.place(c); face.querySelector(".born").append(" · From ", b);
+  });
   if (n.realm === "animals" && n.id[0] === "s") body.append(about(n));
   if (n.realm === "instruments" && n.items) body.append(instAbout(n));
   if (flat) { const ls = await Promise.all((d.kids.get(n.id) || []).map(itemsOf)); /* in the build's order: one country after another */ if (panelFor !== n) return; const all = ls.flat(), l = all.filter(itemOk); if (l.length < all.length) body.append(el("p", { className: "quiet", textContent: `${l.length} of ${all.length} match your filters.` })); if (n.note) body.append(el("p", { className: "quiet", textContent: n.note })); body.append(el("h3", { textContent: "Listen" }), ...l.map(it => row(it, l))); return markRows(); }

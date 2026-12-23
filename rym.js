@@ -888,8 +888,8 @@
     if (a.filled) meta.push(a.filled);
     const info = el("div", { class: "rymAInfo" },
       el("div", { class: "rymAKind" }, kindOf(g, a)),
-      el("h4", { class: "rymATitle" }, a.album || "Untitled"),
-      el("p", { class: "rymAArtist" }, a.artist || "Unknown artist"),
+      el("h4", { class: "rymATitle" }, PHONE || !a.album ? a.album || "Untitled" : el("button", { class: "nameLink", type: "button", onclick: () => window.EN_MUSIC.album(a.album, a.artist || "") }, a.album)),
+      el("p", { class: "rymAArtist" }, PHONE || !a.artist ? a.artist || "Unknown artist" : el("button", { class: "nameLink", type: "button", onclick: () => window.EN_MUSIC.artist(a.artist) }, a.artist)),
       meta.length ? el("p", { class: "rymAMeta" }, meta.join(" · ")) : null);
     if (a.rating != null) info.append(el("p", { class: "rymRating" }, el("span", { class: "rymStar" }, "★"), " " + Number(a.rating).toFixed(2), a.ratings != null ? el("span", { class: "rymRatings" }, " · " + plural(a.ratings, "rating")) : null));
     const via = a.via ? Object.entries(a.via).map(([k, v]) => ({ artist: "full credit", year: "year", spotify: "Spotify link", youtube: "YouTube link", deezer: "Deezer link", bandcamp: "Bandcamp link" }[k] || k) + " from " + v) : [];
@@ -910,6 +910,13 @@
     const row = el("article", { class: "rymAlbum" + (state.player && state.player.a === a ? " on" : "") }, artNode(a), info, acts);
     row.dataset.key = keyA(g, a);
     return row;
+  }
+  function aboutAlbum(slug, key) { // for the album's own page (app.js): its cover, rating and where it plays, and its heart; null until its genre's albums are here
+    const g = state.pack && state.pack.genres.find(x => x.slug === slug), a = g && !g._lazy && g.albums.find(x => keyA(g, x) === key); if (!a) return null;
+    const box = albumRow(g, a), star = box.querySelector(".rymFav");
+    star.className = "btn icon bare fav rymFav"; box.className = "rymAlbum rymAbout"; box._a = a; delete box.dataset.key;
+    box.querySelectorAll(".rymATitle, .rymAArtist").forEach(x => x.remove());
+    return { box, star };
   }
 
 
@@ -1738,7 +1745,7 @@
   window.RYMMode = {
     open, close, search, setTier, setSort, dig, escape,
     select: slug => (slug ? select(slug) : closeGenre()),
-    want, mountPane, reveal, tab: k => { state.tab = k; }, full: slug => { const g = state.pack.genres.find(x => x.slug === slug); return g ? full(g) : Promise.resolve(); }, drop: () => closeGenre(true), progress, seek, volume, skipSong,
+    want, mountPane, reveal, about: aboutAlbum, tab: k => { state.tab = k; }, full: slug => { const g = state.pack.genres.find(x => x.slug === slug); return g ? full(g) : Promise.resolve(); }, drop: () => closeGenre(true), progress, seek, volume, skipSong,
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
     list: () => state.list || [],
     all: () => (state.pack && state.pack.genres) || [], // every genre, whatever the search and filters
