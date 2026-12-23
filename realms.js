@@ -229,10 +229,10 @@ async function fetchMore(n, btn) {
 // ---------- the player
 const audio = new Audio(); audio.preload = "none";
 let cur = null, list = [], at = -1, frame = null, ytp = null, failed = false, back = [], held = false; // held: paused while a YouTube player was still loading
-let keep = store.get("en-rkeep", true);
+let keep = window.EN_MUSIC ? EN_MUSIC.keep() : true; // one setting with the music's
 const heard = new Set();
 try { const v = localStorage.getItem("en-vol"); audio.volume = v === null ? .8 : Math.min(1, Math.max(0, +v || 0)); } catch {}
-const pauseMusic = () => { if (window.EN_MUSIC) EN_MUSIC.pause(); if (window.RYMMode && RYMMode.onAir && RYMMode.onAir()) RYMMode.stop(); }; // also an album from RYM mode, which plays on out of sight behind a realm
+const pauseMusic = () => { if (window.EN_MUSIC) EN_MUSIC.pause(); }; // songs and RYM's albums
 function stopAll() { audio.pause(); audio.removeAttribute("src"); audio.load(); if (ytp) { try { ytp.destroy(); } catch {} ytp = null; } if (frame) { frame.remove(); frame = null; } $("rEmbed").hidden = true; $("rEmbed").replaceChildren(); document.body.removeAttribute("data-rembed"); }
 async function playItem(it, from, goingBack) {
   if (!canPlay(it)) { window.open(it.credit, "_blank", "noopener"); return; }
@@ -296,7 +296,7 @@ async function otherNode() {
   return null;
 }
 async function surprise() {
-  const d = R[realm]; if (!d) return;
+  const k = realm, d = await realmData(k); if (realm !== k) return; // pressed while the realm was still loading: as soon as it is there
   const cand = d.nodes.filter(n => n.items && nodeOk(n) && (!off(n) || fOn())).sort(() => Math.random() - .5);
   for (const n of cand.slice(0, 12)) { const all = await itemsOf(n), l = all.filter(x => canPlay(x) && itemOk(x)); if (l.length) { if (!(fOpen && narrow())) select(n); return playItem(l[Math.floor(Math.random() * l.length)], all); } }
   toast(fOn() ? "Nothing matches these filters." : "Nothing in this realm plays yet.");
@@ -317,7 +317,7 @@ function time() {
 
 // ---------- the bar: what is playing, who made it, its license, where it is from, what kind of sound it is
 function sync() {
-  requestAnimationFrame(() => { const d = $("rDock"); if (d) document.body.style.setProperty("--rdock", d.offsetHeight + "px"); });
+  requestAnimationFrame(() => { const d = $("rDock"), h = d ? d.offsetHeight : 0; if (h) document.body.style.setProperty("--rdock", h + "px"); else document.body.style.removeProperty("--rdock"); }); // 0 while the music's bar is the one shown
   const it = cur, on = !isPaused(), h = it && how(it);
   $("rPlayIc").setAttribute("href", on ? "#i-pause" : "#i-play"); $("rPlay").setAttribute("aria-label", on ? "Pause" : "Play");
   $("rPrev").disabled = !back.length; $("rNext").disabled = !it;
@@ -329,19 +329,26 @@ function sync() {
     card.replaceChildren(
       el("span", { className: "kind k-" + it.kind, textContent: KINDS[it.kind], title: KIND_TIP[it.kind] }),
       el("span", { className: "txt" },
-        el("strong", { textContent: it.title, title: it.title }),
+        (b => { b.onclick = () => openNode(cur.node); return b; })(el("button", { className: "ttl", textContent: it.title, title: "Show it: " + it.title })),
         el("span", { className: "by" }, status ? el("b", { textContent: status + " · " }) : null, ...[where(it) && el("span", { className: "where", textContent: where(it) }), creditLine(it), (q => q && el("span", { textContent: q.text, title: q.tip }))(quality(it)), licName(it.license) && licEl, el("a", { href: h.src, target: "_blank", rel: "noopener", textContent: (h.ref ? h.ref + " at " : "") + h.site + " ↗" })].filter(x => x && (typeof x !== "object" || x.textContent || x.childNodes.length)).flatMap((x, i) => i ? [" · ", x] : [x])),
         (m => m.length ? el("span", { className: "by morel" }, "More like this at ", ...moreEl(m)) : null)(moreLinks(it))));
   }
   $("rFav").disabled = !it; $("rFav").setAttribute("aria-pressed", !!it && isFav(it));
   const dl = it ? dlUrl(it) : "", a = $("rDl"); a.hidden = !dl;
   if (dl) { a.href = dl; const t = `Download from ${h.site}: ${creditLine(it)}, ${licName(it.license)}. Keep the credit and license with it.`; a.title = t; a.setAttribute("aria-label", t); }
-  const rb = $("realmBtn"); // from the music map, the realm button shows that a realm's sound is still playing
-  if (it && on) { rb.dataset.playing = ""; rb.title = `Playing: ${it.title} (${REALMS[it.node.realm].name})`; } else { delete rb.dataset.playing; rb.title = "Which kind of sound"; }
   time(); markRows();
+  if (!it) card.dataset.idle = ""; else delete card.dataset.idle;
+  $("rDock").style.setProperty("--accent", REALMS[it ? it.node.realm : realm] ? REALMS[it ? it.node.realm : realm].color : "");
+  dispatchEvent(new CustomEvent("sound-now", { detail: nowIs() })); // the bar at the bottom is this one while it plays (app.js)
+}
+// what is on air here, for the app: its bar, the media keys and the listening history
+function nowIs() {
+  if (!cur) return null;
+  const n = cur.node;
+  return { key: cur.key, title: cur.title, by: creditLine(cur), where: `${n.name}, ${REALMS[n.realm].name}`, realm: n.realm, node: n.id, play: cur.play, playing: !isPaused() && failed !== true && failed !== "blocked" };
 }
 function markRows() { pinNow(); document.querySelectorAll("#rPanel .ritem").forEach(b => { const o = b._it === cur && !isPaused(); b.classList.toggle("on", b._it === cur); const u = b.querySelector(".pl use"); if (u) u.setAttribute("href", o ? "#i-pause" : canPlay(b._it) ? "#i-play" : "#i-out"); }); }
-function setKeep(v) { keep = v; store.set("en-rkeep", v); $("rKeep").setAttribute("aria-pressed", v); $("rKeep").title = v ? "Keep playing is on: more will follow (R)" : "Keep playing is off: stops after this one (R)"; }
+function showKeep() { if (!built) return; const v = keep = EN_MUSIC.keep(); $("rKeep").setAttribute("aria-pressed", v); $("rKeep").title = v ? "Keep playing is on: more will follow (R)" : "Keep playing is off: stops after this one (R)"; }
 
 // ---------- favorites: nodes and items from any realm, kept in this browser only
 let favs = store.get("en-realm-favs", []);
@@ -392,7 +399,7 @@ function fit() {
 // the part of the window that nothing covers: the rail (left, or the bar along the bottom on a phone), the top bar and the player
 function room() {
   const nav = document.getElementById("nav"), n = nav ? nav.getBoundingClientRect() : { right: 0, top: H, width: 0 }, side = n.width && n.width < 200 && n.top < 10;
-  const top = document.getElementById("topbar"), t = top ? top.getBoundingClientRect().bottom : 60, dock = document.getElementById("rDock"), b = dock && dock.offsetHeight ? dock.getBoundingClientRect().top : H - (side ? 0 : n.height || 0) - 90;
+  const top = document.getElementById("topbar"), t = top ? top.getBoundingClientRect().bottom : 60, dock = document.getElementById(document.body.dataset.bar === "sound" ? "rDock" : "dock"), b = dock && dock.offsetHeight ? dock.getBoundingClientRect().top : H - (side ? 0 : n.height || 0) - 90;
   return { l: side ? n.right + 8 : 8, r: W - 8, t: t + 30, b: b - 30 };
 }
 function centre(n) {
@@ -747,23 +754,34 @@ function build() {
   favB.onclick = () => window.EN_FAVS ? window.EN_FAVS.show("sounds") : panelFor === "favs" ? select(null) : showFavs(); // the site's one Favorites page
   $("rQ").addEventListener("input", e => search(e.target.value));
   $("rQ").addEventListener("keydown", e => { if (e.key === "Enter") { const b = $("rHits").querySelector("button"); if (b) b.click(); } if (e.key === "Escape") { $("rHits").hidden = true; e.target.blur(); } });
-  $("rPlay").onclick = toggle; $("rNext").onclick = () => next(); $("rAny").onclick = () => { misses = 0; surprise(); };
+  $("rPlay").onclick = toggle; $("rNext").onclick = () => next(); $("rAny").onclick = () => key("x");
   $("rPrev").onclick = () => { const it = back.pop(); if (it) playItem(it, it.node.list, true); };
-  $("rKeep").onclick = () => { setKeep(!keep); toast(keep ? "Keeps playing: the rest of the node, then another." : "Stops after each one."); };
+  $("rKeep").onclick = () => { EN_MUSIC.setKeep(!keep); toast(keep ? "Keeps playing: the rest of the node, then another." : "Stops after each one."); };
   $("rFav").onclick = () => cur && toggleFav(cur);
   $("rVol").oninput = e => { audio.volume = e.target.value / 100; if (ytp && ytp.setVolume) ytp.setVolume(+e.target.value); try { localStorage.setItem("en-vol", audio.volume); } catch {} };
   $("rSeek").oninput = e => { seeking = true; if (audio.duration && isFinite(audio.duration)) audio.currentTime = e.target.value / 1000 * audio.duration; };
   $("rSeek").onchange = () => { seeking = false; };
-  setKeep(keep); bindMap();
+  showKeep(); bindMap();
   document.addEventListener("keydown", e => { // the realm's own keys; app.js leaves them alone while a realm is open
     if (!realm || document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
     if (e.key === "Escape") { if (!$("rHits").hidden) $("rHits").hidden = true; else if (field) t.blur(); else if (sel || panelFor) select(null); else if (fOpen) hideFilters(); return; }
     if (field) return;
     if (e.key === "/") { e.preventDefault(); $("rQ").focus(); }
-    else if (e.key === " " && !press) { e.preventDefault(); toggle(); }
-    else if (!e.repeat) ({ j: () => next(), x: () => surprise(), r: () => $("rKeep").click(), p: () => $("rPrev").click(), s: () => $("rFav").click() }[e.key.toLowerCase()] || (() => {}))();
+    else if (e.key === " ") { if (!press) { e.preventDefault(); EN_MUSIC.key(" "); } } // the bar's keys go to what is on air: this realm's sound, or the music playing on
+    else if (e.repeat) return;
+    else if (e.key.toLowerCase() === "x" || e.key.toLowerCase() === "n") key("x");
+    else if ("jpra,.".includes(e.key.toLowerCase())) EN_MUSIC.key(e.key.toLowerCase());
   });
+}
+// the bar's keys and buttons, also pressed from the music map while a sound plays on there
+function key(k) {
+  ({ " ": toggle, j: () => next(), p: () => $("rPrev").click(), r: () => $("rKeep").click(), s: () => cur && !isFav(cur) && toggleFav(cur),
+    x: () => { if (!realm) return next(); misses = 0; surprise(); } }[k] || (() => {}))();
+}
+async function openNode(n) { // the place on its map of what is playing, from anywhere in the app
+  if (n.realm !== realm || !document.body.dataset.realm) await open(n.realm);
+  select(n); centre(n);
 }
 function emptyCard(k) { // a realm whose map isn't built yet says what it will hold and where it will come from
   const r = REALMS[k], box = $("rEmpty");
@@ -774,7 +792,7 @@ function saveHash() {
   if (!realm) return;
   const p = new URLSearchParams(); p.set("realm", realm); if (sel) p.set("node", sel.id);
   const f = Object.entries(flt).flatMap(([g, v]) => [...v].map(x => g + ":" + x)); if (f.length) p.set("f", f.join("|"));
-  const s = p.toString(); if (location.hash.slice(1) !== s) history.replaceState(null, "", "#" + s);
+  EN_MUSIC.putHash(p.toString()); // a step for the browser's Back
 }
 async function open(k, p) {
   if (!REALMS[k]) return;
@@ -801,5 +819,7 @@ function close() { // back to music: what plays here goes on until music starts
   realm = ""; sel = null; delete document.body.dataset.realm; document.body.style.removeProperty("--realm");
   $("rPanel") && ($("rPanel").hidden = true); document.body.removeAttribute("data-rpanel"); hideFilters();
 }
-window.EN_REALM = { open, close, pause, REALMS, openFav, playing: () => !!cur && !isPaused() };
+window.EN_REALM = { open, close, pause, REALMS, openFav, key, showKeep, now: () => nowIs(), playing: () => !!cur && !isPaused(),
+  seek: s => { if (cur && how(cur).audio && isFinite(audio.duration)) audio.currentTime = s; },
+  go: id => { const n = id && R[realm] && R[realm].byId.get(id); select(n || null); if (n) centre(n); } };
 })();

@@ -1,8 +1,11 @@
 /* Realms (realms.js): loaded with it, the first time a realm is opened. While one is open, body[data-realm] hides the
    music map, its filters, panel and player, and shows the realm's own, built from the same parts. */
 body[data-realm] { --accent: var(--realm); }
-body[data-realm] :is(#stage, #strip, #filters, #rail, #detail, #dock, #modeWrap, #toggleFilters, #topbar > .search:not(#rSearch), #topbar > .seg) { display: none !important; }
-body:not([data-realm]) :is(#rStage, #rPanel, #rFilters, #rDock, #rSearch, #rFavs) { display: none !important; }
+body[data-realm] :is(#stage, #strip, #filters, #rail, #detail, #modeWrap, #toggleFilters, #topbar > .search:not(#rSearch), #topbar > .seg) { display: none !important; }
+body:not([data-realm]) :is(#rStage, #rPanel, #rFilters, #rSearch, #rFavs) { display: none !important; }
+/* one bar at a time, in the same place: this one while a sound is on air, the music's while a song or an album is (app.js) */
+body[data-bar=sound] #dock, body:not([data-bar=sound]) #rDock { display: none !important; }
+body[data-realm] #dock { --accent: var(--maccent); --on: var(--mon); }
 
 #rStage { position: fixed; inset: 0; }
 #rMap { display: block; touch-action: none; }
@@ -68,6 +71,8 @@ body[data-rembed=yt] #rEmbed iframe { aspect-ratio: 16 / 9; height: auto; max-he
 #rNow { grid-area: now; min-width: 0; height: auto; padding: 0; gap: 10px; }
 #rNow .txt { min-width: 0; }
 #rNow strong { font-size: 18px; }
+#rNow .ttl { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: 600 18px/1.25 var(--sans); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+#rNow .ttl:hover { text-decoration: underline; }
 #rNow .by { font-size: 13px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #rNow .by a { color: inherit; }
 #rDock .ctl { grid-area: ctl; }
@@ -81,8 +86,6 @@ body[data-rembed=yt] #rEmbed iframe { aspect-ratio: 16 / 9; height: auto; max-he
 #rFav[aria-pressed=true] { color: var(--accent); }
 #rDl[hidden] { display: none; }
 
-body:not([data-realm]) #realmBtn[data-playing]::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: rPulse 1.6s ease-in-out infinite; }
-@keyframes rPulse { 50% { opacity: .35; } }
 #realmMenu button i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
 
 @media (max-width: 900px) {
@@ -90,7 +93,7 @@ body:not([data-realm]) #realmBtn[data-playing]::after { content: ""; width: 9px;
   :is(#rPanel, #rFilters) { left: var(--gl); right: var(--gap); top: auto; width: auto; max-height: 46dvh; bottom: calc(var(--dock) + var(--navb) + var(--gap) * 2); }
   #rDock { grid-template: "embed embed embed" auto "now ctl side" var(--dock) / minmax(0, 1fr) auto auto; column-gap: 6px; padding: 0 10px; }
   #rDock .wave, #rDock .vol, #rAny { display: none; }
-  #rNow strong { font-size: 16px; }
+  #rNow :is(strong, .ttl) { font-size: 16px; }
 }
 @media (max-width: 560px) { #rPrev, #rFav { display: none; } #rNow .kind { display: none; } }
 :is(#rPanel, #rFilters) .morelinks { margin: 4px 0 10px; font-size: 13px; }

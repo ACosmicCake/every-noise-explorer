@@ -1239,15 +1239,21 @@
   // when a genre runs out, another RYM genre from the list shown (never Every Noise's), one not yet played this time if there is one
   const movedFrom = new Set();
   const othersTo = g => (state.list.length ? state.list : results()).filter(x => x._play > 0 && x !== g);
+  const HEARD = ["electric", "bouncy", "energy", "dynamics", "instrumental"];
+  function nearest(g, pool) { // the dozen that sound most like it, by the scores of Every Noise's genre of the same name; all of them when it has none
+    const a = enGenre(g); if (!a || a.energy == null) return pool;
+    const far = pool.map(x => [x, enGenre(x)]).filter(([, b]) => b && b !== a).map(([x, b]) => [x, HEARD.reduce((s, k) => s + (a[k] - b[k]) ** 2, 0)]).sort((x, y) => x[1] - y[1]).slice(0, 12).map(x => x[0]);
+    return far.length ? far : pool;
+  }
   function moveOn(g) {
     if (state.genreEnd) return state.genreEnd(g) !== false; // the phone picks it, by its Shuffle-picks-from choice
     const pool = othersTo(g); if (!pool.length) return false;
     movedFrom.add(g.slug);
-    const fresh = pool.filter(x => !movedFrom.has(x.slug)), from = fresh.length ? fresh : pool, n = from[Math.floor(Math.random() * from.length)];
+    const fresh = pool.filter(x => !movedFrom.has(x.slug)), from = nearest(g, fresh.length ? fresh : pool), n = from[Math.floor(Math.random() * from.length)];
     if (!fresh.length) movedFrom.clear();
-    if (SL() && SL().toast) SL().toast("Moving on: " + n.name);
+    if (SL() && SL().toast) SL().toast(`That was ${g.name}'s last album. On to ${n.name}.`);
     nowNext = !!state.onNow;
-    playGenre(n);
+    if (state.genre === g.slug) playGenre(n); else play(n, playableIn(n)[0]); // the panel follows only when it was showing the genre that ran out
     const row = rowAt(n.slug); if (row) row.scrollIntoView({ block: "nearest" });
     return true;
   }
@@ -1603,7 +1609,6 @@
     if (!m.list) return;
     state.open = true;
     if (opts.q != null) state.q = opts.q;
-    if (window.EN_MUSIC && !PHONE) window.EN_MUSIC.pause(); // the phone's music goes on while you look around
     if (!state.built) {
       state.built = true;
       m.list.addEventListener("scroll", onListScroll, { passive: true });
