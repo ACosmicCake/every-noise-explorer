@@ -11,15 +11,15 @@
 @property --accent { syntax: "<color>"; inherits: true; initial-value: #1b1420; }
 :root {
   color-scheme: light;
-  --base: #faf8f7; --panel0: #ffffff; --ink: #1b1420; --ink2: #625a69; --rest: #d9d4dd; --grid: #e6e1ea; --line: #ddd7de; --wash: rgba(40,20,50,.06);
+  --base: #faf8f7; --panel0: #ffffff; --ink: #1b1420; --ink2: #625a69; --rest: #d9d4dd; --grid: #e6e1ea; --line: #ddd7de; --wash: rgba(40,20,50,.06); --sea: #e6edef; --shore: #cddadd; --dot: #82929a;
   --accent: #1b1420; --on: #fff;
   transition: --accent .45s;
   --sans: "Inter Variable", "Segoe UI", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme=light]) { color-scheme: dark; --base: #131016; --panel0: #1c1821; --ink: #f4f0f7; --ink2: #b0a7b9; --rest: #3d3547; --grid: #2d2635; --line: #37303f; --wash: rgba(255,240,255,.07); }
+  :root:not([data-theme=light]) { color-scheme: dark; --base: #131016; --panel0: #1c1821; --ink: #f4f0f7; --ink2: #b0a7b9; --rest: #3d3547; --grid: #2d2635; --line: #37303f; --wash: rgba(255,240,255,.07); --sea: #0e1418; --shore: #33424a; --dot: #8b9ba4; }
 }
-:root[data-theme=dark] { color-scheme: dark; --base: #131016; --panel0: #1c1821; --ink: #f4f0f7; --ink2: #b0a7b9; --rest: #3d3547; --grid: #2d2635; --line: #37303f; --wash: rgba(255,240,255,.07); }
+:root[data-theme=dark] { color-scheme: dark; --base: #131016; --panel0: #1c1821; --ink: #f4f0f7; --ink2: #b0a7b9; --rest: #3d3547; --grid: #2d2635; --line: #37303f; --wash: rgba(255,240,255,.07); --sea: #0e1418; --shore: #33424a; --dot: #8b9ba4; }
 
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
@@ -409,27 +409,21 @@ body:is([data-view=time], [data-view=place]) #rail, body:is([data-view=time], [d
 #timeWrap .links path { fill: none; stroke-width: 1.5; opacity: .85; } #timeWrap .links .from { stroke: var(--ink2); stroke-dasharray: 3 3; } #timeWrap .links .to { stroke: var(--accent); }
 .vtip { position: absolute; pointer-events: none; max-width: 270px; background: var(--ink); color: var(--base); border-radius: 12px; padding: 9px 13px; font-size: 13px; line-height: 1.35; z-index: 3; }
 .vtip strong { display: block; font-size: 15px; font-weight: 600; } .vtip div { opacity: .85; overflow-wrap: anywhere; }
-#placeWrap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
-#placeWrap[hidden] { display: none; }
-#placeWrap.stack { grid-template-columns: 1fr; } #placeWrap.stack .mapcol { position: static; } #placeWrap.stack .olist { padding: 0 18px 20px; }
-#placeWrap .mapcol { padding: 16px 8px 12px 16px; position: sticky; top: 0; }
-#placeWrap .mframe { position: relative; border-radius: 14px; overflow: hidden; }
-#placeWrap .mframe > svg { display: block; width: 100%; height: auto; touch-action: pan-y; user-select: none; }
-#placeWrap .mframe > svg.zoomed { touch-action: none; cursor: grab; } #placeWrap .mframe > svg.zoomed:active { cursor: grabbing; }
-#placeWrap .mzoom { position: absolute; right: 8px; bottom: 8px; } #placeWrap .mzoom button { width: 36px; height: 36px; }
-#placeWrap path { stroke: var(--panel0); stroke-width: .6; vector-effect: non-scaling-stroke; cursor: pointer; }
-#placeWrap path:hover { stroke: var(--ink); stroke-width: 1.4; }
-#placeWrap path.mine { stroke: var(--ink); stroke-width: 1.8; } #placeWrap path.pick { stroke: var(--ink); stroke-width: 2.5; }
-#placeWrap .l0 { fill: var(--grid); }
-#placeWrap .l1, .mkey .l1 { fill: color-mix(in oklab, var(--accent) 16%, var(--rest)); background: color-mix(in oklab, var(--accent) 16%, var(--rest)); }
-#placeWrap .l2, .mkey .l2 { fill: color-mix(in oklab, var(--accent) 32%, var(--rest)); background: color-mix(in oklab, var(--accent) 32%, var(--rest)); }
-#placeWrap .l3, .mkey .l3 { fill: color-mix(in oklab, var(--accent) 48%, var(--rest)); background: color-mix(in oklab, var(--accent) 48%, var(--rest)); }
-#placeWrap .l4, .mkey .l4 { fill: color-mix(in oklab, var(--accent) 64%, var(--rest)); background: color-mix(in oklab, var(--accent) 64%, var(--rest)); }
-#placeWrap .l5, .mkey .l5 { fill: color-mix(in oklab, var(--accent) 82%, var(--rest)); background: color-mix(in oklab, var(--accent) 82%, var(--rest)); }
-#placeWrap .l6, .mkey .l6 { fill: var(--accent); background: var(--accent); }
-.mkey { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 12px; color: var(--ink2); }
-.mkey span { display: inline-flex; align-items: center; gap: 5px; } .mkey i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; }
-#placeWrap .olist { padding: 16px 18px 20px 8px; } #placeWrap .olist h3 { margin: 0 0 4px; } #placeWrap .olist h3 ~ h3 { margin-top: 20px; } #placeWrap .olist .pills { margin-top: 10px; }
+#placeWrap { top: var(--top); overflow: hidden; border: 0; background: var(--sea); }
+#placeWrap .mframe, #placeWrap .mframe > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#placeWrap .mframe > svg { touch-action: none; user-select: none; } #placeWrap svg.zoomed { cursor: grab; } #placeWrap svg.zoomed:active { cursor: grabbing; }
+#placeWrap .mzoom { position: absolute; right: 20px; top: 16px; }
+#placeWrap path { fill: var(--base); stroke: var(--shore); stroke-width: 1; vector-effect: non-scaling-stroke; cursor: pointer; }
+#placeWrap path:hover, #placeWrap path.mine { fill: color-mix(in oklab, var(--base), var(--accent) 14%); }
+.spot .dots { fill: var(--dot); pointer-events: none; } .spot:is(.on, .mine) .dots { fill: var(--accent); } .spot .sel { stroke: var(--ink); stroke-width: 1.5; }
+.spot .ring { fill: transparent; cursor: pointer; } .spot.on .ring { fill: color-mix(in srgb, var(--accent) 16%, transparent); stroke: var(--accent); stroke-width: 3; }
+.spot text { font: 500 13px var(--sans); fill: var(--ink); paint-order: stroke; stroke: var(--base); stroke-width: 3px; stroke-linejoin: round; cursor: pointer; }
+.spot.on text { font-size: 16px; font-weight: 700; stroke-width: 5px; }
+#placeWrap .olist { position: absolute; left: 20px; bottom: 16px; width: min(420px, calc(100% - 40px)); padding: 14px 16px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); font-size: 14px; }
+#placeWrap .olist p { margin: 0 0 10px; } #placeWrap .olist .note { margin: 10px 0 0; } body[data-detail] #placeWrap .olist { display: none; }
+.pills small { margin-left: 7px; color: var(--ink2); font-size: 12.5px; }
+.pgHead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 22px 0 8px; } .pgIn > :first-child .pgHead, .rymAbout + section .pgHead { margin-top: 0; } .pgHead h3 { margin: 0; } .pgHead .link { font-size: 13px; }
+.pgIn .hrow { margin: 0 -12px; } .pgIn .hit i { width: 38px; height: 38px; } .pgIn .hrow.on strong { color: var(--accent); }
 /* history in the panel */
 #tree h3 { margin-top: 22px; }
 dl.tree { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px 10px; margin: 6px 0 0; align-items: baseline; }
@@ -504,7 +498,7 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
   #detail { max-height: 52dvh; animation-name: riseUp; }
   .face { padding: 6px 8px 16px 18px; } .face h2 { font-size: 28px; } .fnav { margin-bottom: 0; } .acts { margin-top: 12px; }
   .tabs { padding: 0 18px; } #detail .in { padding: 14px 18px 22px; }
-  #placeWrap { grid-template-columns: 1fr; } #placeWrap .mapcol { position: static; } #placeWrap .olist { padding: 0 16px 20px; }
+  #placeWrap .olist { left: 10px; right: 10px; bottom: 10px; width: auto; } #placeWrap .olist .note { display: none; } #placeWrap .mzoom { right: 10px; top: 72px; }
   .bar { grid-template: "now ctl side" 1fr / minmax(0, 1fr) auto auto; gap: 6px; padding: 0 10px; align-content: stretch; }
   #dock .wave { position: absolute; left: 0; right: 0; top: -2px; height: 4px; } #dock .wave canvas { height: 4px; border-radius: 0; } #tPos, #time { display: none; } #seek { inset: -8px 0 auto; height: 20px; }
   .tile { width: 48px; height: 48px; border-radius: 10px; } .tile .petal { width: 36px; height: 36px; } .now { gap: 10px; } .now strong { font-size: 15px; } .by { font-size: 13px; }

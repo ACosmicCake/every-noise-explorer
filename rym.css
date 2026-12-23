@@ -119,3 +119,5 @@ body[data-bar=rym][data-card] #rymCard.on { display: block; }
 .rymYtBar:has(.rymSkip:not([hidden])) .rymTime { flex: 1; order: 1; text-align: center; } .rymYtBar .rymSkip + input + .rymSkip { order: 2; }
 .rymUpdRow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 6px 0 2px; font-size: 13px; } .rymUpdRow .rymSrc { color: var(--ink2); font-size: 12px; }
 .rymUpdRow .rymUpdBtn { white-space: nowrap; }
+.nameLink { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; } .nameLink:hover { text-decoration: underline; text-underline-offset: 3px; }
+#detail .rymAbout { grid-template-columns: 88px minmax(0, 1fr); padding-top: 0; border: 0; } #detail .rymAbout .rymArt { width: 88px; height: 88px; border-radius: 12px; font-size: 30px; }

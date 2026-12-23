@@ -47,7 +47,7 @@ G.forEach((g, i) => {
 const S = {
   q: "", qArtist: false, fam: new Set(), reg: new Set(), famX: new Set(), regX: new Set(), range: {},
   ax: "bouncy", ay: "electric", ac: "original", fade: true, view: "map", sel: null,
-  sort: "popularity", dir: -1, mode: "explore", artist: null, rymGenre: null, rg: null, // rg: the open genre, when it is one only RYM has (its slug)
+  sort: "popularity", dir: -1, mode: "explore", artist: null, rymGenre: null, rg: null, pg: null, // rg: the open genre, when it is one only RYM has (its slug); pg: the open page that is no genre: { k: "who" | "album" | "in", id, by, color }
 };
 let match = new Uint8Array(N).fill(1), results = G.slice();
 
@@ -201,7 +201,7 @@ let colors = [], labelCol = [], accentNow = "rgb(255,122,92)", accentKey = "";
 const IDLE = ["#1b1420", "#f4f0f7"]; // nothing in hand: ink
 // The page is neutral; the panel wears the colour of the thing opened, the player that of the thing playing.
 function setAccent() {
-  const css = getCSS(), idle = { color: IDLE[+css.dark] }, open = (isRym() || S.rg ? rymTint : S.sel) || null; // RYM: the colour of Every Noise's genre of the same name
+  const css = getCSS(), idle = { color: IDLE[+css.dark] }, open = (S.pg ? S.pg.color && S.pg : isRym() || S.rg ? rymTint : S.sel) || null; // RYM: the colour of Every Noise's genre of the same name
   const rym = rymBar() && window.RYMMode && RYMMode.now(), on = rym ? rym.color && { color: rym.color } : playing;
   const [c, m] = [open || on || idle, on || open || idle].map(g => g === idle ? rgb(g.color) : readable(g.color, 4.5)), key = css3(c), bar = css3(m);
   if (key + bar === accentKey) return;
@@ -605,7 +605,7 @@ function up(e) {
     const touch = e.pointerType === "touch", h = under(p, touch ? 22 : 12, touch ? 26 : 16);
     if (!wide() && filtersOpen()) setFilters(false);
     if (h && h.fam) { setHover(null); select(h, true); centre(h); } else if (h) { rymTip(null); openRym(h.r.slug); }
-    else if (window.RYMMode && RYMMode.genre()) RYMMode.select(null); else if (S.sel) select(null);
+    else if (window.RYMMode && RYMMode.genre()) RYMMode.select(null); else if (S.sel || S.pg) select(null);
     return;
   }
   if (d.box) {
@@ -1183,11 +1183,12 @@ window.EN_DOCK = { card: on => showCard(on) }; // RYM mode's album players use t
 const dockG = () => playing || S.sel;
 const isOn = g => !!g && playing === g && !isPaused();
 function nowText(title, by, genre, kind) { // the bar's words: the song or album, who it is by, and the genre it belongs to
-  $("dTrack").textContent = $("dTrack").title = title; $("dArtist").textContent = by; $("dArtist").disabled = !genre; $("dArtist").title = genre && by ? "Search for " + by : "";
+  $("dTrack").textContent = $("dTrack").title = title; $("dArtist").textContent = by; $("dArtist").disabled = !genre; $("dArtist").title = genre && by ? "More by " + by : "";
   $("dGenre").textContent = genre; $("dGenre").hidden = !genre; $("dGenre").title = genre ? "Show " + genre : "";
 }
-$("dArtist").onclick = () => { $("q").value = $("dArtist").textContent; $("q").focus(); showHits(); };
+$("dArtist").onclick = () => { const by = $("dArtist").textContent, one = by.split(/, | & | feat\.? /)[0]; openPage("who", findArtist(by) || !findArtist(one) ? by : one); };
 function syncPlay() {
+  document.querySelectorAll("#detail .hrow").forEach(r => { if (!r._on) return; const on = r._on(); r.classList.toggle("on", on); r._ic.setAttribute("href", on ? "#i-pause" : "#i-play"); });
   document.body.dataset.bar = soundBar() ? "sound" : rymBar() ? "rym" : "song";
   keepTitle();
   if (soundBar()) { setAccent(); showCard(false); $("ytCard").hidden = true; return mediaSync(); } // realms.js draws the bar
@@ -1571,7 +1572,7 @@ function similar(g, n) {
     .sort((a, b) => a[1] - b[1]).slice(0, n).map(x => x[0]);
 }
 function select(g, autoplay) {
-  const was = !!S.sel || !!S.rg;
+  const was = !!S.sel || !!S.rg || !!S.pg; S.pg = null;
   if (S.rg) { S.rg = null; rymTint = null; accentKey = ""; RYMMode.drop(); } // the page open was one only RYM has
   S.sel = g; kin = g ? similar(g, 10) : []; kinSet = new Set(kin); chromeDirty = true; prep(g);
   $("detail").hidden = !g; g ? document.body.dataset.detail = "" : delete document.body.dataset.detail;
@@ -1661,10 +1662,12 @@ function faceNav(close) {
   const b = (icon, label, fn, off) => { const x = el("button", { className: "btn icon bare", ariaLabel: label, title: label, disabled: !!off }, ic(icon)); x.onclick = fn; return x; };
   return el("div", { className: "fnav" }, b("back", "Back", () => history.back(), !stepNo()), b("fwd", "Forward", () => history.forward(), stepNo() >= stepTop), el("span"), Object.assign(b("x", "Close", close), { id: "pClose" }));
 }
+const BORN = { "Czech Republic": "Czechia", "Democratic Republic of the Congo": "DR Congo", "Republic of the Congo": "Congo", "People's Republic of China": "China", "The Gambia": "Gambia", Korea: "South Korea", England: "United Kingdom", Wales: "United Kingdom" }; // Wikidata's names
+const openPlace = c => openPage("in", BORN[c] || c);
 function bornLine(g) { // when and where it began, else how well known it is
   const x = extra(g), rank = `Number ${num(g.rank)} of ${num(N)} by popularity`;
   if (!x.o && !x.y) return [rank];
-  const places = (x.o || []).slice(0, 2).flatMap((c, i, a) => { const b = el("button", { className: "link", textContent: c, title: "Where genres began" }); b.onclick = () => { setView("place"); }; return i ? [i === a.length - 1 ? " and " : ", ", b] : [b]; });
+  const places = (x.o || []).slice(0, 2).flatMap((c, i, a) => { const b = el("button", { className: "link", textContent: c, title: "What else is from there" }); b.onclick = () => openPlace(c); return i ? [i === a.length - 1 ? " and " : ", ", b] : [b]; });
   return ["Began ", ...(places.length ? ["in ", ...places] : []), ...(x.y ? [places.length ? ", " + x.y : "in " + x.y] : [])];
 }
 function moreMenu(g) { // what else can be done with a genre
@@ -2090,7 +2093,7 @@ function setMode(m, animate) {
   renderAuto(); if (S.sel) renderDetail(S.sel);
   syncPlay();
   if (animate) animateTo(); else { setPositions(); draw(); }
-  if (back) openRym(back);
+  if (S.pg) openPage(S.pg.k, S.pg.id, S.pg.by); else if (back) openRym(back);
 }
 const toMode = m => { if (S.mode === m) return; setMode(m, true); };
 // What the map shows: Every Noise's genres or RYM's, then all of them or the Weird, World or Underground ones. For Every
@@ -2181,7 +2184,7 @@ function soundBar() { return air === "sound" || !air && inRealm(); } // the bar 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const RYM_V = "20261223d";
+const RYM_V = "20261223e";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2202,13 +2205,13 @@ function enterRym() {
   setAccent(); syncPlay();
   rymIndex().then(rymOnly).then(() => { if (isRym() && !document.body.dataset.realm) {
     if (was && twins.has(was.i)) S.rymGenre = twins.get(was.i).slug;
-    RYMMode.open({ genre: S.rymGenre, q: rymQ }); } },
+    RYMMode.open({ genre: S.rymGenre, q: rymQ }); if (S.pg) openPage(S.pg.k, S.pg.id, S.pg.by); } },
     () => { SpotifyLink.toast("Couldn't load RYM mode.", true); setMode("explore", false); });
 }
 function leaveRym() {
   const o = S.rymGenre && rymAt.get(S.rymGenre), same = o && twins.get(o.g.i) === o.r;
-  S.sel = same ? o.g : o ? null : enBack; S.rymGenre = null; enBack = null; kin = S.sel ? similar(S.sel, 10) : []; kinSet = new Set(kin); // back at the same genre, or the one you came from
-  $("detail").hidden = !S.sel; if (S.sel) document.body.dataset.detail = "";
+  S.sel = same ? o.g : o || S.pg ? null : enBack; S.rymGenre = null; enBack = null; kin = S.sel ? similar(S.sel, 10) : []; kinSet = new Set(kin); // back at the same genre, or the one you came from
+  $("detail").hidden = !S.sel && !S.pg; if (S.sel) document.body.dataset.detail = "";
   if (window.RYMMode) RYMMode.close();
   $("prev").setAttribute("aria-label", "Previous"); $("prev").title = "Previous (P)"; renderPF();
   $("rymPanel").hidden = true;
@@ -2249,12 +2252,13 @@ $("dock").addEventListener("click", e => { // RYM mode: the bar's buttons act on
   if (!rymBar() || !window.RYMMode) return;
   const b = e.target.closest("button"), n = RYMMode.now();
   const open = () => { if (n) openRym(n.slug); }; // from anywhere: its genre's page
-  const act = b && { dPlay: () => RYMMode.toggle(), prev: () => RYMMode.prev(), skip: () => RYMMode.next(), random: () => surprise(), dTile: open, dGenre: open }[b.id];
+  const act = b && { dPlay: () => RYMMode.toggle(), prev: () => RYMMode.prev(), skip: () => RYMMode.next(), random: () => surprise(), dTile: () => n && openPage("album", n.album, n.artist), dGenre: open }[b.id];
   if (!act) return;
   e.stopImmediatePropagation(); e.preventDefault(); act();
 }, true);
 addEventListener("rym-select", e => { // rym.js opened or closed a genre's page
   if (!e.detail) return;
+  if (e.detail.slug) S.pg = null; else if (S.pg) return;
   const slug = e.detail.slug, o = slug && rymAt.get(slug), color = e.detail.color || (o && o.g.color);
   if (isRym()) S.rymGenre = slug; else { S.rg = slug; if (slug) { S.sel = null; kin = []; kinSet = new Set(); if (!wide() && filtersOpen()) setFilters(false); } }
   rymTint = color ? { color } : null; accentKey = ""; cssCache = null; setAccent(); syncPlay(); saveHash();
@@ -2513,7 +2517,7 @@ const similarIn = (g, pool) => { let best = null, bd = Infinity; for (const o of
 // ---------- artists: every artist in the data and the genres they are in (data/artists.js, fetched when first needed)
 let artistsAsked = null, AL = [], AM = new Map();
 const fold = s => { s = s.toLowerCase(); return /^[ -~]*$/.test(s) ? s : s.normalize("NFKD").replace(/\p{M}/gu, ""); };
-const DATA_V = "20261207a", SEARCH_V = "20261223a"; // SEARCH_V: change it when scripts/build_search.py has written a new data/search.js
+const DATA_V = "20261207a", SEARCH_V = "20261223b"; // SEARCH_V: change it when scripts/build_search.py has written a new data/search.js
 const loadArtists = () => artistsAsked = artistsAsked || new Promise((ok, no) => {
   const s = el("script", { src: "data/artists.js?v=" + DATA_V });
   s.onload = () => { // 118,000 lines: read a slice at a time, so the page never stops to do it
@@ -2544,8 +2548,8 @@ const loadIndex = () => ixAsked ||= new Promise((ok, no) => {
     const d = window.EN_SEARCH; window.EN_SEARCH = null;
     const rym = d.rym.map(l => { const [slug, name, play, n, near] = l.split("\t"); return { slug, name, f: fold(name), play: +play, n: +n, near }; });
     const albums = d.albums.map(l => { const [album, artist, year, play, ratings, in_] = l.split("\t"); return { album, artist, year, play: !!play, ratings: +ratings || 0, in_, f: fold(album), fa: fold(artist), get at() { return this.in_.split(",").map(x => { const [i, rank] = x.split(":"); return { g: rym[parseInt(i, 36)], rank: +rank }; }); } }; });
-    const sounds = Object.entries(d.sounds).flatMap(([realm, list]) => list.map(l => { const [id, name, alt, top, n, country] = l.split("\t"); return { realm, id, name, alt, top, n: +n, country, f: fold(name), fa: fold(alt) }; }));
-    ok(IX = { rym, albums, sounds });
+    const sounds = Object.entries(d.sounds).flatMap(([realm, list]) => list.map(l => { const [id, name, alt, top, n, country, says] = l.split("\t"); return { realm, id, name, alt, top, n: +n, country, says: says ? says.split(",") : [], f: fold(name), fa: fold(alt) }; }));
+    ok(IX = { rym, albums, sounds, places: placesOf(d.places, sounds) });
   };
   s.onerror = () => { ixAsked = null; s.remove(); no(); };
   document.head.append(s);
@@ -2582,12 +2586,14 @@ function searchAll(raw) { // -> [{ name, rows: [{ fit, title, sub, icon, color, 
   add("Genres", 0, genres.sort((a, b) => a.fit - b.fit).slice(0, 5));
   if (IX && window.RYM_PACK) add("Albums", 0, best(IX.albums, q, ["f", "fa"], (a, b) => b.ratings - a.ratings, 4).map(([fit, a]) => {
     const { g } = a.at[0], key = albumKey(g.slug, a);
-    return { fit: fit + (fits(a.f, q) === fit ? .2 : .4), title: a.album, sub: [a.artist, a.year].filter(Boolean).join(" · "), icon: "disc", color: "#46617a", open: () => openRymGenre(g.slug, key), play: a.play ? () => playRymAlbum(g.slug, key) : null };
+    return { fit: fit + (fits(a.f, q) === fit ? .2 : .4), title: a.album, sub: [a.artist, a.year].filter(Boolean).join(" · "), icon: "disc", color: "#46617a", open: () => openPage("album", a.album, a.artist), play: a.play ? () => playRymAlbum(g.slug, key) : null };
   }));
   if (!only) add("Artists", 0, best(AL, q, ["f"], (a, b) => b.many - a.many || a.n.length - b.n.length, 4).map(([fit, a]) => {
     const of = [...a.set].map(i => G[i].genre);
-    return { fit: fit + .1, title: a.n, sub: of.slice(0, 3).join(", ") + (of.length > 3 ? ` and ${of.length - 3} more` : ""), icon: "person", color: "#7a5283", open: () => pickArtist(a), play: () => playArtist(G[[...a.set][0]], a.n) };
+    return { fit: fit + .1, title: a.n, sub: of.slice(0, 3).join(", ") + (of.length > 3 ? ` and ${of.length - 3} more` : ""), icon: "person", color: "#7a5283", open: () => openPage("who", a.n), play: () => playArtist(G[[...a.set][0]], a.n) };
   }));
+  if (IX && !only) add("Places", 1, best([...IX.places.values()], q, ["f"], (a, b) => b.n - a.n, 3).map(([fit, x]) => (
+    { fit: fit + .3, title: x.name, sub: "Place: its music, radio and sounds", icon: "pin", color: "#5f640c", open: () => openPage("in", x.name) })));
   if (IX && !only) add("Sounds", 1, best(IX.sounds, q, ["f", "fa"], (a, b) => b.n - a.n, 8).map(([fit, x]) => (
     { fit: fit + .6, title: x.name, sub: [REALM_SAY[x.realm], x.top && x.top !== x.name ? x.top : "", x.alt && x.alt !== x.top && x.alt !== x.name ? x.alt : ""].filter(Boolean).join(" · "), icon: x.realm, color: REALM_TINT[x.realm], open: () => openSoundNode(x), play: () => playSoundNode(x) })));
   return out.sort((a, b) => a.fit - b.fit);
@@ -2601,18 +2607,19 @@ function playRymAlbum(slug, key) { // plays it in the bar; what you are looking 
 const soundsFail = () => SpotifyLink.toast("Couldn't load that part of the page. Try again in a moment.", true);
 function openSoundNode(x) { hideHits(); $("q").blur(); loadRealms().then(() => EN_REALM.openFav({ r: x.realm, node: x.id }), soundsFail); }
 function playSoundNode(x) { loadRealms().then(() => EN_REALM.playNode(x.realm, x.id), soundsFail); }
+function hitRow(h, first) { // a row that opens something, with a play button when it plays
+  const tile = el("i", {}, ic(h.icon)); if (h.color) { const c = readable(h.color, 3); tile.style.background = css3(c); tile.style.color = contrast(c, [255, 255, 255]) >= 3 ? "#fff" : "#140c16"; }
+  const b = el("button", { className: "hit" + (first === true ? " first" : "") }, tile, el("span", {}, el("strong", { textContent: h.title }), el("small", { textContent: h.sub }))); b.onclick = h.open || h.play;
+  const p = h.play && h.open ? el("button", { className: "btn icon bare hplay", ariaLabel: "Play " + h.title, title: "Play it, and stay here" }, ic("play")) : null; if (p) p.onclick = h.play;
+  const row = el("div", { className: "hrow" }, b, p); if (h.on) { row._on = h.on; row._ic = (p || tile).querySelector("use"); } return row;
+}
 let hitTurn = 0;
 function showHits() {
   const q = $("q").value, t = ++hitTurn, box = $("hits");
   if (q.trim().length < 2) return hideHits();
   const paint = () => {
     if (t !== hitTurn || document.activeElement !== $("q") && !box.contains(document.activeElement)) return;
-    const parts = searchAll(q), row = (h, first) => {
-      const tile = el("i", {}, ic(h.icon)); if (h.color) { tile.style.background = css3(readable(h.color, 3)); tile.style.color = contrast(readable(h.color, 3), [255, 255, 255]) >= 3 ? "#fff" : "#140c16"; }
-      const b = el("button", { className: "hit" + (first ? " first" : "") }, tile, el("span", {}, el("strong", { textContent: h.title }), el("small", { textContent: h.sub }))); b.onclick = h.open;
-      const p = h.play ? el("button", { className: "btn icon bare hplay", ariaLabel: "Play " + h.title, title: "Play it, and stay here" }, ic("play")) : null; if (p) p.onclick = h.play;
-      return el("div", { className: "hrow" }, b, p);
-    };
+    const parts = searchAll(q), row = hitRow;
     const col = side => el("div", { className: "hcol" }, ...parts.filter(x => x.side === side).flatMap(x => [el("h3", { textContent: x.name }), ...x.rows.map(h => row(h, x === parts[0] && h === x.rows[0]))]));
     const cols = [col(0), col(1)].filter(c => c.childNodes.length), named = isRym() || inRealm() ? 0 : genresNamed(q);
     const foot = named ? el("button", { className: "link", textContent: `Show only the ${num(named)} genre${named === 1 ? "" : "s"} with “${q.trim()}” in the name` }) : null;
@@ -2627,13 +2634,125 @@ function showHits() {
 }
 const genresNamed = q => { const gr = parseQuery(q); let n = 0; for (const g of G) if (gr.some(x => x.every(t => t.test(g.text) !== t.not))) n++; return n; };
 function hideHits() { hitTurn++; $("hits").hidden = true; $("q").setAttribute("aria-expanded", "false"); }
-function pickArtist(a) { // shows only this artist's genres, and plays them
+function pickArtist(a) { // from an artist's page: shows only this artist's genres, and plays them
   hideHits(); $("q").blur();
   if (inRealm()) toRealm("music");
   if (!isExplore()) setMode("explore", false);
   S.q = $("qf").value = ""; for (const s of ["fam", "reg", "famX", "regX"]) S[s].clear(); S.range = {}; S.artist = a;
   applyFilters(); const g = G[[...a.set][0]];
   select(g, false); fit(); playArtist(g, a.n);
+}
+// ---------- the pages that are no genre: an artist, an album, a place. They open in the panel where a genre does, over
+// whatever view is up, and everything named on one opens its own page.
+let allOf = new Set(); // the lists of the open page shown whole
+function openPage(k, id, by) {
+  hideHits(); $("q").blur(); closeMenus(); if ($("libDialog").open) $("libDialog").close();
+  if (inRealm()) toRealm("music");
+  rymGo++; const old = S.pg, was = !$("detail").hidden;
+  if (!(old && old.k === k && old.id === id && old.by === by)) allOf = new Set();
+  S.pg = { k, id, by: by || "", color: "" };
+  if (S.rg || isRym()) { S.rg = S.rymGenre = null; if (window.RYMMode) RYMMode.drop(); }
+  S.sel = null; kin = []; kinSet = new Set();
+  if (!wide() && filtersOpen()) setFilters(false);
+  $("detail").hidden = false; document.body.dataset.detail = "";
+  drawPage(); $("detail").scrollTop = 0;
+  const pg = S.pg; pageNeeds(k).forEach(p => p.then(() => { if (S.pg === pg) drawPage(); }, () => {}));
+  if (S.view === "list") isRym() || renderList(); else if (S.view === "time") renderTimeline(); else if (S.view === "place") { if (k === "in") placeGo = id; renderOrigins(); }
+  if (!was && S.view === "map") layout(true);
+  saveHash(); draw();
+}
+const pageNeeds = k => [loadIndex(), ...(HAS_RYM() ? [rymIndex()] : []), ...(k === "album" ? [] : [loadHistory()]), ...(k === "who" ? [loadArtists()] : k === "in" ? [loadMap()] : [])];
+function drawPage() {
+  const pg = S.pg; if (!pg) return;
+  const d = { who: whoPage, album: albumPage, in: placePage }[pg.k](pg);
+  pg.color = d.color || ""; accentKey = "";
+  const go = el("button", { id: "pgPlay", className: "playPill", disabled: !d.play }, ic("play"), "Play " + (d.say || d.title)); go.onclick = d.play;
+  const menu = d.menu && d.menu.length ? pageMenu(d.menu) : null, top = $("detail").scrollTop;
+  $("detail").replaceChildren(el("div", { className: "face" }, faceNav(() => select(null)), el("p", { className: "what", textContent: d.what }), el("h2", { textContent: d.title }), el("p", { className: "born" }, ...d.sub),
+    el("div", { className: "acts" }, go, ...(d.acts || []), menu)), el("div", { className: "in pgIn" }, ...d.body.filter(Boolean)));
+  $("detail").scrollTop = top; syncPlay();
+}
+function pageMenu(items) {
+  const b = el("button", { className: "btn icon bare", ariaLabel: "More", title: "More" }, ic("more")), m = el("div", { className: "pop", hidden: true }, ...items.map(([t, to]) => {
+    if (typeof to === "string") return el("a", { textContent: t, href: to, target: "_blank", rel: "noopener" });
+    const x = el("button", { textContent: t }); x.onclick = to; return x; }));
+  b.onclick = () => { m.hidden = !m.hidden; }; m.onclick = () => { m.hidden = true; };
+  const box = el("div", { className: "menu" }, b, m); box.addEventListener("focusout", e => { if (!box.contains(e.relatedTarget)) m.hidden = true; }); return box;
+}
+function part(name, list, n, make, wrap) { // a titled list, its first n until asked for all
+  if (!list.length) return null;
+  const all = allOf.has(name), more = el("button", { className: "link", textContent: all ? "Show fewer" : `Show all ${num(list.length)}` }); more.onclick = () => { all ? allOf.delete(name) : allOf.add(name); drawPage(); };
+  return el("section", {}, el("div", { className: "pgHead" }, el("h3", { textContent: name }), list.length > n ? more : null), el("div", { className: wrap || "" }, ...(all ? list.slice(0, 400) : list.slice(0, n)).map(x => make(x))));
+}
+const pillFor = (title, small, fn) => { const b = el("button", {}, title, small ? el("small", { textContent: small }) : null); b.onclick = fn; return b; };
+const nameLink = (t, fn) => { const b = el("button", { className: "link", textContent: t }); b.onclick = fn; return b; };
+const goGenre = g => { if (isRym() && twins.has(g.i)) return openRym(twins.get(g.i).slug); showGenre(g); };
+const albumRow = (a, sub) => ({ icon: "disc", color: albumColor(a), title: a.album, sub: sub || plus(a.artist, a.year), open: () => openPage("album", a.album, a.artist), play: a.play ? () => playRymAlbum(a.at[0].g.slug, albumKey(a.at[0].g.slug, a)) : null });
+const rymColor = slug => { const o = rymAt.get(slug); return o ? o.g.color : "#46617a"; };
+const albumColor = a => rymColor(a.at[0].g.slug);
+const byThem = f => IX && HAS_RYM() ? IX.albums.filter(a => a.fa === f || a.fa.includes(f) && a.fa.split(/ (?:&|and|with|feat\.?|x) | \/ |, /).includes(f)) : []; // the index has the best known first
+function whoPage(pg) {
+  const a = findArtist(pg.id), f = fold(pg.id), name = a ? a.n : pg.id, only = isRym(), gs = a && !only ? [...a.set].map(i => G[i]) : [], albums = byThem(f);
+  const h = HIS && gs.map(g => (hisOf(g).h || []).find(x => fold(x[0]) === f)).find(Boolean), g0 = gs[0];
+  const rg = [...new Map(albums.flatMap(x => x.at.map(y => [y.g.slug, y]))).values()].sort((x, y) => x.rank - y.rank);
+  if (g0 && !pg.songs) { // their songs, from the first genre they are in
+    pg.songs = []; artistSongs(g0, name).then(l => { pg.songs = l.filter(canHear); pg.found = true; if (S.pg === pg) drawPage(); }, () => { pg.found = true; if (S.pg === pg) drawPage(); });
+  }
+  const sub = [h ? "Started in " + h[1] : "", gs.length ? `${num(gs.length)} genre${gs.length === 1 ? "" : "s"}` : "", albums.length ? `${num(albums.length)} album${albums.length === 1 ? "" : "s"} on RYM` : ""].filter(Boolean).join(" · ");
+  const first = albums.find(x => x.play), q = encodeURIComponent(name);
+  return { what: "Artist", title: name, sub: [sub || (IX && AL.length ? "Nothing more is known about them here" : "Looking them up…")], color: g0 ? g0.color : albums[0] ? albumColor(albums[0]) : "",
+    play: g0 ? () => playArtist(g0, name) : first ? albumRow(first).play : null,
+    menu: [...(a && isExplore() ? [["Show only their genres", () => pickArtist(a)]] : []), ["Look for them on Spotify", "https://open.spotify.com/search/" + q + "/artists"], ["Look for them on RYM", "https://rateyourmusic.com/search?searchtype=a&searchterm=" + q]],
+    body: [
+      g0 && !pg.songs.length ? el("section", {}, el("div", { className: "pgHead" }, el("h3", { textContent: "Songs" })), el("p", { className: "quiet", textContent: pg.found ? "No song of theirs could be found to play here." : "Finding their songs…" })) : part("Songs", pg.songs || [], 6, x => hitRow({ icon: "play", color: g0.color, title: x.track, sub: x.album || name, play: () => { back.length = Math.min(back.length, 200); loadSongs(g0).then(() => playBy(g0, { ...x, of: name })); }, on: () => isOn(g0) && g0.track_id === x.track_id })),
+      part("Albums", albums, 6, x => hitRow(albumRow(x, plus(x.fa === f ? "" : x.artist, x.year) || "Album"))),
+      only ? part("Where they rank", rg, 12, y => pillFor(y.g.name, "#" + y.rank, () => openRym(y.g.slug)), "pills") : part("Genres", gs, 16, g => pillFor(g.genre, "", () => goGenre(g)), "pills")] };
+}
+function albumPage(pg) {
+  const f = fold(pg.id), fa = fold(pg.by), x = IX && (IX.albums.find(a => a.f === f && a.fa === fa) || IX.albums.find(a => a.f === f && !fa));
+  const who = pg.by ? nameLink(pg.by, () => openPage("who", pg.by)) : "";
+  if (!x) return { what: "Album", title: pg.id, say: "it", sub: [who], body: [el("p", { className: "quiet", textContent: IX ? "This album isn't in RYM's archive." : "Loading the album…" })] };
+  const top = x.at[0].g, key = albumKey(top.slug, x), ready = window.RYMMode && RYMMode.loaded() && rymAt.size, info = ready && RYMMode.about(top.slug, key);
+  if (ready && !info && !pg.asked) { pg.asked = true; RYMMode.full(top.slug).then(() => { if (S.pg === pg) drawPage(); }, () => {}); }
+  const ranks = x.at.slice().sort((a, b) => a.rank - b.rank), best0 = ranks[0];
+  const more = byThem(x.fa).filter(a => a !== x), near = IX.albums.map(a => a !== x && a.fa !== x.fa && [a, a.at.find(y => y.g === best0.g)]).filter(y => y && y[1]).sort((a, b) => a[1].rank - b[1].rank);
+  return { what: "Album", title: x.album, say: "it", sub: ["By ", who, ...(x.year ? [" · " + x.year] : [])], color: albumColor(x), play: x.play ? () => playRymAlbum(top.slug, key) : null, acts: info ? [info.star] : [],
+    body: [info ? info.box : null,
+      part("Where it ranks on RYM", ranks, 12, y => pillFor(y.g.name, "#" + y.rank, () => openRym(y.g.slug, albumKey(y.g.slug, x))), "pills"),
+      part("More by " + x.artist, more, 4, a => hitRow(albumRow(a, a.year || "Album"))),
+      part("Also at the top of " + best0.g.name, near.slice(0, 40), 5, ([a, y]) => hitRow(albumRow(a, plus(a.artist, "#" + y.rank)))),
+      el("p", { className: "note", textContent: "Ranks and ratings from RateYourMusic, as the Wayback Machine archived its charts." })] };
+}
+// ---- places. One name a country everywhere: the archives' own names are evened out by scripts/build_search.py
+const PLACE_NAMES = { "840": "United States", "180": "DR Congo", "214": "Dominican Republic", "732": "Western Sahara", "238": "Falkland Islands", "140": "Central African Republic", "226": "Equatorial Guinea", "090": "Solomon Islands", "070": "Bosnia and Herzegovina", "807": "North Macedonia", "728": "South Sudan", "384": "Ivory Coast", "260": "French Southern Territories" };
+const placeName = c => PLACE_NAMES[c] || (WMAP && WMAP.c[c] ? WMAP.c[c][0] : ISO_NAMES[c]) || "";
+const placeCode = n => Object.keys(ISO_NAMES).concat(WMAP ? Object.keys(WMAP.c) : []).find(c => placeName(c) === n) || "";
+function placesOf(at, sounds) { // every place with radio, sounds or instruments: { name, f, n, x, y }
+  const m = new Map(), get = name => m.get(name) || m.set(name, { name, f: fold(name), n: 0 }).get(name);
+  for (const [name, x, y] of at) Object.assign(get(name), { x, y });
+  for (const s of sounds) if (s.country) get(s.country).n++;
+  return m;
+}
+const bornIn = n => { const c = HIS && placeCode(n); return c ? G.filter(g => (hisOf(g).o || []).includes(c)) : []; };
+function placePage(pg) {
+  const n = pg.id, only = isRym(), born = bornIn(n).filter(g => !only || twins.has(g.i)), known = born.slice().sort((a, b) => a.rank - b.rank);
+  const inOrder = born.map(g => [g, hisOf(g).y || 0]).sort((a, b) => (a[1] || 9999) - (b[1] || 9999) || a[0].rank - b[0].rank);
+  const here = IX && !only ? IX.sounds.filter(s => s.country === n) : [], of = r => here.filter(s => s.realm === r), radio = of("places");
+  const slugs = new Set(born.map(g => twins.get(g.i)).filter(Boolean).map(x => x.slug)), seen = new Set();
+  const albums = IX && HAS_RYM() ? IX.albums.filter(a => a.at.filter(y => slugs.has(y.g.slug)).length * 2 >= a.at.length && !seen.has(a.fa) && seen.add(a.fa)).slice(0, 60) : [];
+  const says = new Map(); for (const s of radio) for (const l of s.says) says.set(l, (says.get(l) || 0) + 1);
+  const langs = IX ? [...says].sort((a, b) => b[1] - a[1]).map(([l]) => IX.sounds.find(s => s.realm === "languages" && s.name === l)).filter(Boolean) : [];
+  const sound = s => hitRow({ icon: s.realm, color: REALM_TINT[s.realm], title: s.name, sub: s.realm === "places" ? plus("Radio", s.alt) : plus(s.top, s.realm === "instruments" ? s.alt : ""), open: () => openSoundNode(s), play: () => playSoundNode(s) });
+  const count = (l, one, many) => l.length ? `${num(l.length)} ${l.length === 1 ? one : many}` : "", sub = [count(born, "genre", "genres"), count(radio, "station", "stations"), count(of("instruments"), "instrument", "instruments"), count(of("earth"), "recording", "recordings")].filter(Boolean).join(" · ");
+  const g0 = known[0];
+  return { what: "Place", title: n, sub: [sub || (HIS && WMAP && IX ? "Nothing from here yet" : "Looking around…")], color: g0 ? g0.color : REALM_TINT.places,
+    play: only ? (albums.find(a => a.play) ? albumRow(albums.find(a => a.play)).play : null) : g0 ? () => play(g0) : radio[0] ? () => playSoundNode(radio[0]) : null,
+    menu: S.view === "place" || only ? [] : [["Show it on the world map", () => { placeGo = n; setView("place"); }]],
+    body: [part("Genres that began here", inOrder, 12, ([g, y]) => pillFor(g.genre, y || "", () => goGenre(g)), "pills"),
+      part("Albums from those genres", albums, 4, a => hitRow(albumRow(a, plus(plus(a.artist, a.year), a.at.find(y => slugs.has(y.g.slug)).g.name)))),
+      part("On the radio", radio, 4, sound), part("Languages on its radio", langs, 12, s => pillFor(s.name, "", () => openSoundNode(s)), "pills"),
+      part("Instruments from here", of("instruments"), 4, sound), part("Recorded here", of("earth"), 4, sound),
+      el("p", { className: "note", textContent: "Where genres began is from Wikidata, for the genres it knows a country for." })] };
 }
 const autofilled = el => { try { return el.matches(":autofill"); } catch { try { return el.matches(":-webkit-autofill"); } catch { return false; } } };
 let hitWait = 0;
@@ -2662,14 +2781,14 @@ $("qf").addEventListener("input", e => { if (isRym()) { if (window.RYMMode) RYMM
 $("qArtist").onchange = e => { S.qArtist = e.target.checked; queueFilters(); };
 function retheme() {
   cssCache = null; accentKey = ""; setIc("themeIc", getCSS().dark ? "sun" : "moon"); recolor(); setAccent(); syncPlay(); draw();
-  if (S.sel) renderDetail(S.sel), syncPlay(); if (S.view === "list") renderList();
+  if (S.sel) renderDetail(S.sel), syncPlay(); else if (S.pg) drawPage(); if (S.view === "list") renderList();
 }
 $("theme").onclick = () => { const t = getCSS().dark ? "light" : "dark"; document.documentElement.dataset.theme = t; try { localStorage.setItem("en-theme", t); } catch {} retheme(); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme);
 function setFilters(open) {
   open ? document.body.dataset.filters = "open" : delete document.body.dataset.filters;
   $("toggleFilters").setAttribute("aria-expanded", open);
-  if (open && !wide() && S.sel) select(null);
+  if (open && !wide() && (S.sel || S.pg)) select(null);
   layout(true); setTimeout(() => { chromeDirty = true; draw(); if (S.view === "list") renderList(); }, 340);
 }
 $("toggleFilters").onclick = () => setFilters(!filtersOpen());
@@ -2698,14 +2817,16 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 // ---- realms: animals, languages, places and the other kinds of sound (realms.js and realms.css, fetched the first time one opens)
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
-  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261223d" }));
-  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261223d", async: false }); // in this order
+  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261223e" }));
+  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261223e", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
 });
 window.EN_MUSIC = { // for rym.js and realms.js
   pause: () => { if (playing) pauseAll(); if (window.RYMMode && RYMMode.onAir()) RYMMode.stop(); syncPlay(); }, // also a song still starting, which would otherwise begin over the other sound
   bar: () => soundBar() ? "sound" : rymBar() ? "rym" : "song", key: k => barKey(k), setKeep: v => setKeep(v), keep: () => keep, putHash: s => putHash(s), faceNav: close => faceNav(close),
+  country: (realm, id) => loadIndex().then(x => (x.sounds.find(s => s.realm === realm && s.id === id) || {}).country || "", () => ""), // by the name its page has
+  artist: n => openPage("who", n), album: (t, by) => openPage("album", t, by), place: n => openPage("in", n),
 };
 // the bar's keys, wherever you are: they act on what is on air
 function barKey(k) {
@@ -2734,7 +2855,7 @@ document.addEventListener("keydown", e => {
   if (isRym()) { // RYM: the same keys as the other modes, where they mean something here
     const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox|radio)$/.test(t.type);
     if (e.key === "Escape") {
-      if (menuOpen()) closeMenus(true); else if (field && t.value) return; else if (field) t.blur(); else if (window.RYMMode && RYMMode.escape()) return; else if (!wide() && filtersOpen()) setFilters(false);
+      if (menuOpen()) closeMenus(true); else if (field && t.value) return; else if (field) t.blur(); else if (S.pg) select(null); else if (window.RYMMode && RYMMode.escape()) return; else if (!wide() && filtersOpen()) setFilters(false);
       return;
     }
     if (field || e.repeat) return;
@@ -2746,7 +2867,7 @@ document.addEventListener("keydown", e => {
   }
   const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
   if (e.key === "Escape") {
-    if (menuOpen()) closeMenus(true); else if (!$("hits").hidden) { if ($("hits").contains(t)) $("q").focus(); hideHits(); } else if (boxMode) setBox(false); else if (field && t.value) return; else if (field) t.blur(); else if (!wide() && filtersOpen()) setFilters(false); else if (S.sel) select(null); else if (S.rg) RYMMode.select(null);
+    if (menuOpen()) closeMenus(true); else if (!$("hits").hidden) { if ($("hits").contains(t)) $("q").focus(); hideHits(); } else if (boxMode) setBox(false); else if (field && t.value) return; else if (field) t.blur(); else if (!wide() && filtersOpen()) setFilters(false); else if (S.sel || S.pg) select(null); else if (S.rg) RYMMode.select(null);
     return;
   }
   if (field) return;
@@ -2862,66 +2983,78 @@ function renderTimeline() {
   TW.replaceChildren(head, svg, tip);
 }
 
-// ---- where genres began: a world map, shaded by how many genres among the results began in each country
-const STEPS = [1, 2, 4, 8, 16, 32];
-let placePick = null;
+// ---- where genres began: a world map with a dot for each genre in the results, gathered on its country
+let placeGo = ""; // a country to move the map to
+const middles = new Map();
+function middleOf(c) { // where a country's dots go, and how much room it has: the middle of its biggest piece, or its radio's for one the map leaves out
+  if (middles.has(c)) return middles.get(c);
+  let best = null;
+  for (const ring of WMAP.c[c] ? WMAP.c[c][1].split("Z") : []) {
+    const p = ring.replace(/^M/, "").split("L").map(t => t.split(",").map(Number)); if (p.length < 3) continue;
+    let a = 0, x = 0, y = 0; for (let i = 0; i < p.length; i++) { const [x0, y0] = p[i], [x1, y1] = p[(i + 1) % p.length], w = x0 * y1 - x1 * y0; a += w; x += (x0 + x1) * w; y += (y0 + y1) * w; }
+    if (a && (!best || Math.abs(a) > best.a)) best = { x: x / 3 / a, y: y / 3 / a, a: Math.abs(a), r: Math.sqrt(Math.abs(a) / 2 / Math.PI) };
+  }
+  const at = !best && IX && IX.places.get(placeName(c)); if (at && at.x != null) best = { x: at.x, y: at.y, r: .6 };
+  if (best || IX) middles.set(c, best);
+  return best;
+}
 function renderOrigins() {
   if (S.view !== "place") return;
-  if (!HIS || !WMAP) { PW.replaceChildren(el("p", { className: "note pad", textContent: "Loading the map…" })); Promise.all([loadHistory(), loadMap()]).then(renderOrigins, () => PW.replaceChildren(el("p", { className: "note pad", textContent: "Couldn't load the map. Try again in a moment." }))); return; }
+  if (!HIS || !WMAP || !IX) { PW.replaceChildren(el("p", { className: "note pad", textContent: "Loading the map…" })); Promise.all([loadHistory(), loadMap(), loadIndex()]).then(renderOrigins, () => PW.replaceChildren(el("p", { className: "note pad", textContent: "Couldn't load the map. Try again in a moment." }))); return; }
   const by = new Map();
   for (const g of results) for (const c of hisOf(g).o || []) { if (!by.has(c)) by.set(c, []); by.get(c).push(g); }
-  for (const list of by.values()) list.sort((a, b) => a.rank - b.rank);
-  const mine = new Set((S.sel && hisOf(S.sel).o) || []);
-  if (S.sel && mine.size && !(placePick && mine.has(placePick))) placePick = [...mine].find(c => by.has(c)) || placePick;
-  const name = c => (WMAP.c[c] || [ISO_NAMES[c] || "Country " + c])[0];
-  const level = n => STEPS.filter(s => n >= s).length; // 0 to 6
-  const svg = sv("svg", { viewBox: `0 0 ${WMAP.w} ${WMAP.h}`, role: "img", "aria-label": `World map: how many of the genres in the results began in each country. ${by.size} countries.` });
-  for (const [c, [, d]] of Object.entries(WMAP.c)) {
-    const n = (by.get(c) || []).length, p = sv("path", { d, class: `l${level(n)}` + (mine.has(c) ? " mine" : "") + (c === placePick ? " pick" : "") }); p._c = c; svg.append(p);
+  const mine = new Set((S.sel && hisOf(S.sel).o) || []), here = S.pg && S.pg.k === "in" ? S.pg.id : "";
+  const svg = sv("svg", { role: "img", "aria-label": `World map: a dot for each of the genres in the results, on the country it began in. ${by.size} countries.` });
+  const land = sv("g", {}), marks = sv("g", {}); svg.append(land, marks);
+  for (const [c, [, d]] of Object.entries(WMAP.c)) { const p = sv("path", { d, class: placeName(c) === here || mine.has(c) ? "mine" : "" }); p._c = c; land.append(p); }
+  const spots = [], off = [];
+  for (const c of new Set([...by.keys(), ...(here && placeCode(here) ? [placeCode(here)] : [])])) {
+    const list = by.get(c) || [], m = middleOf(c); if (!m) { off.push(c); continue; }
+    const on = placeName(c) === here, dots = sv("g", { class: "dots" }), g = sv("g", { class: "spot" + (on ? " on" : mine.has(c) ? " mine" : "") });
+    list.forEach((o, i) => { const a = i * 2.39996, d = i ? 4.4 * Math.sqrt(i) : 0; dots.append(sv("circle", { cx: (Math.cos(a) * d).toFixed(1), cy: (Math.sin(a) * d).toFixed(1), r: 2.6, class: o === S.sel ? "sel" : "" })); });
+    const ring = sv("circle", { class: "ring", r: 12 }), text = sv("text", { "text-anchor": "middle" }); text.textContent = placeName(c); ring._c = text._c = c;
+    g.append(ring, dots, text); marks.append(g); spots.push({ c, m, g, dots, ring, text, n: list.length, on, wide: 0 });
   }
+  spots.sort((a, b) => b.on - a.on || mine.has(b.c) - mine.has(a.c) || b.n - a.n);
   const tip = el("div", { className: "vtip", hidden: true });
-  svg.addEventListener("pointermove", e => { const c = e.target._c; if (!c) { tip.hidden = true; return; } const n = (by.get(c) || []).length; wrapTip(PW, tip, e, { genre: name(c) }, [n ? `${n} ${n === 1 ? "genre" : "genres"} began here` : "No genre in the results began here, as far as Wikidata knows"]); });
+  svg.addEventListener("pointermove", e => { const c = e.target._c; if (!c) { tip.hidden = true; return; } const n = (by.get(c) || []).length; wrapTip(PW, tip, e, { genre: placeName(c) }, [n ? `${n} ${n === 1 ? "genre" : "genres"} began here` : "No genre in the results began here, as far as Wikidata knows"]); });
   svg.addEventListener("pointerleave", () => { tip.hidden = true; });
-  svg.addEventListener("click", e => { const c = e.target._c; if (c && !svg._moved) pick(c); });
-  const zoom = mapZoom(svg), zb = (icon, label, fn) => { const b = el("button", { ariaLabel: label, title: label }, ic(icon)); b.onclick = fn; return b; };
-  const frame = el("div", { className: "mframe" }, svg, el("div", { className: "zoom mzoom" }, zb("plus", "Zoom in", () => zoom(2)), zb("minus", "Zoom out", () => zoom(.5)), zb("fit", "Whole world", () => zoom(0))));
-  const key = el("div", { className: "mkey" }, el("span", { textContent: "Genres that began there" }), ...STEPS.map((s, i) => el("span", {}, el("i", { className: "l" + (i + 1) }), String(s) + (i === STEPS.length - 1 ? "+" : ""))));
-  const off = [...by.keys()].filter(c => !WMAP.c[c]).sort((a, b) => by.get(b).length - by.get(a).length); // too small for this map
-  const side = el("div", { className: "olist" });
-  const pick = c => { // a country: its genres beside the map; the map itself stays as it is, zoom included
-    placePick = c; svg.querySelectorAll("path.pick").forEach(p => p.classList.remove("pick"));
-    svg.querySelectorAll("path").forEach(p => { if (p._c === c) p.classList.add("pick"); }); fillSide();
-  };
-  const fillSide = () => {
-    if (placePick) {
-      const list = by.get(placePick) || [];
-      side.replaceChildren(el("h3", { textContent: name(placePick) }), el("p", { className: "quiet", textContent: list.length ? `${list.length} ${list.length === 1 ? "genre" : "genres"} began here` : "No genre in the results began here, as far as Wikidata knows." }),
-        el("div", { className: "pills" }, ...list.slice(0, 150).map(g => { const b = el("button", { textContent: g.genre, className: g === S.sel ? "on" : "" }); b.onclick = () => select(g, true); return b; })),
-        ...(list.length > 150 ? [el("p", { className: "note", textContent: `And ${list.length - 150} more. Filters narrow the list.` })] : []));
-    } else {
-      const top = [...by.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 12);
-      side.replaceChildren(el("h3", { textContent: "Pick a country" }), el("p", { className: "quiet", textContent: `${new Set([...by.values()].flat()).size.toLocaleString("en")} of ${results.length.toLocaleString("en")} genres have a known country of origin. Most began in:` }),
-        el("div", { className: "pills" }, ...top.map(([c, l]) => { const b = el("button", { textContent: `${name(c)} (${l.length})` }); b.onclick = () => pick(c); return b; })));
+  svg.addEventListener("click", e => { const c = e.target._c; if (c && !svg._moved) openPage("in", placeName(c)); });
+  const lay = ([x0, y0, w], bw) => { // the dots and names keep their size on the screen while the map under them grows
+    const px = w / bw, boxes = [];
+    for (const s of spots) {
+      const need = 4.4 * Math.sqrt(Math.max(0, s.n - 1)) + 3, room = Math.max(7, s.m.r * .8 / px), k = Math.max(.3, Math.min(1, room / need)), R = need * k;
+      s.g.setAttribute("transform", `translate(${s.m.x} ${s.m.y}) scale(${px})`); s.dots.setAttribute("transform", `scale(${k})`);
+      s.ring.setAttribute("r", s.on ? Math.max(20, R + 10) : Math.max(9, R));
+      const x = (s.m.x - x0) / px, y = (s.m.y - y0) / px + (s.on ? Math.max(20, R + 10) + 17 : R + 13), half = s.text.textContent.length * (s.on ? 4.2 : 3.4) + 5, b = [x - half, y - 12, x + half, y + 5];
+      const hide = !s.on && boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]); s.text.style.display = hide ? "none" : ""; if (!hide) boxes.push(b);
+      s.text.setAttribute("y", y - (s.m.y - y0) / px);
     }
-    if (off.length) side.append(el("h3", { textContent: "Too small for this map" }), el("div", { className: "pills" }, ...off.map(c => { const b = el("button", { textContent: `${name(c)} (${by.get(c).length})`, className: c === placePick ? "on" : "" }); b.onclick = () => pick(c); return b; })));
-    side.append(el("p", { className: "note", textContent: "Countries of origin from Wikidata (CC0). Map: Natural Earth." }));
   };
-  fillSide();
-  PW.classList.toggle("stack", PW.clientWidth < 760);
-  PW.replaceChildren(el("div", { className: "mapcol" }, frame, key, el("p", { className: "note", textContent: "Scroll or pinch to zoom, drag to move, double-click to zoom in." })), side, tip);
+  const btn = (icon, label, fn) => { const b = el("button", { ariaLabel: label, title: label }, ic(icon)); b.onclick = fn; return b; };
+  let zoom; const frame = el("div", { className: "mframe" }, svg);
+  const pill = (c, n) => { const b = el("button", {}, placeName(c), el("small", { textContent: num(n) })); b.onclick = () => openPage("in", placeName(c)); return b; };
+  const top = [...by.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 8);
+  const side = el("div", { className: "olist" }, el("p", { textContent: `${num(new Set([...by.values()].flat()).size)} of ${num(results.length)} genres have a known country. A dot is a genre. Press a country for its music, radio and sounds.` }),
+    el("div", { className: "pills" }, ...top.map(([c, l]) => pill(c, l.length)), ...off.filter(placeName).map(c => pill(c, by.get(c).length))), el("p", { className: "note", textContent: "Countries of origin from Wikidata (CC0). Map: Natural Earth." }));
+  PW.replaceChildren(frame, el("div", { className: "zoom mzoom" }, btn("plus", "Zoom in", () => zoom(2)), btn("minus", "Zoom out", () => zoom(.5)), btn("fit", "Whole world", () => zoom(0))), side, tip);
+  zoom = mapZoom(svg, lay);
+  const go = placeGo && spots.find(s => placeName(s.c) === placeGo); placeGo = ""; if (go) { const f = frame.getBoundingClientRect(), sheet = !wide() && !$("detail").hidden ? $("detail").getBoundingClientRect().top : f.bottom; zoom.to(go.m.x, go.m.y, Math.max(wide() ? 130 : 70, go.m.r * 9), (sheet - f.top) / 2 / f.height + (wide() ? 0 : .06)); }
 }
 // zoom and pan the world map, so small countries can be picked; the view stays as it was while the map is redrawn
 let mapVB = null;
-function mapZoom(svg) {
-  const W0 = WMAP.w, H0 = WMAP.h, pts = new Map(); let start = null, pinch = 0;
+function mapZoom(svg, lay) {
+  const box = svg.getBoundingClientRect(), shape = box.height / box.width || .5; // the frame's own shape: the map fills it
+  const H0 = Math.max(WMAP.h, WMAP.w * shape * .82), W0 = H0 / shape, pts = new Map(); let start = null, pinch = 0;
   const set = ([x, y, w]) => {
     w = Math.max(W0 / 30, Math.min(W0, w)); const h = w * H0 / W0;
-    mapVB = [Math.max(0, Math.min(W0 - w, x)), Math.max(0, Math.min(H0 - h, y)), w, h];
-    svg.setAttribute("viewBox", mapVB.map(v => Math.round(v * 10) / 10).join(" ")); svg.classList.toggle("zoomed", w < W0 - .5);
+    const inside = (v, len, all) => len >= all ? (all - len) / 2 : Math.max(0, Math.min(all - len, v)); // no edge past the frame's, or in the middle when it all fits
+    mapVB = [inside(x, w, WMAP.w), inside(y, h, WMAP.h), w, h];
+    svg.setAttribute("viewBox", mapVB.map(v => Math.round(v * 10) / 10).join(" ")); svg.classList.toggle("zoomed", w < W0 - .5); lay(mapVB, box.width || 1000);
   };
   set(mapVB || [0, 0, W0]);
   const frac = (cx, cy) => { const b = svg.getBoundingClientRect(); return [(cx - b.left) / b.width, (cy - b.top) / b.height]; };
-  const zoom = (f, fx = .5, fy = .5) => { if (!f) return set([0, 0, W0]); const [x, y, w, h] = mapVB, nw = w / f; set([x + (w - nw) * fx, y + (h - nw * H0 / W0) * fy, nw]); };
+  const zoom = (f, fx = .5, fy = .5) => { if (!f) return set([0, 0, W0]); const [x, y, w, h] = mapVB, nw = Math.max(W0 / 30, Math.min(W0, w / f)); set([x + (w - nw) * fx, y + (h - nw * H0 / W0) * fy, nw]); };
   svg.addEventListener("wheel", e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016)), ...frac(e.clientX, e.clientY)); }, { passive: false });
   svg.addEventListener("dblclick", e => { e.preventDefault(); zoom(2, ...frac(e.clientX, e.clientY)); });
   svg.addEventListener("pointerdown", e => {
@@ -2945,16 +3078,20 @@ function mapZoom(svg) {
   });
   const up = e => { pts.delete(e.pointerId); pinch = 0; if (!pts.size) start = null; else { const [p] = pts.values(); start = { x: p[0], y: p[1], vb: mapVB.slice() }; } };
   svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
+  zoom.to = (x, y, w, at = .5) => { // glides there: the place lands `at` this far down the frame
+    const from = mapVB.slice(), to = [x - w / 2, y - w * shape * at, w], t0 = performance.now(), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const f = t => { const e = still ? 1 : ease(Math.min(1, (t - t0) / 450)); set(from.slice(0, 3).map((v, i) => v + (to[i] - v) * e)); if (e < 1 && svg.isConnected) requestAnimationFrame(f); }; requestAnimationFrame(f);
+  };
   return zoom;
 }
 // codes Wikidata gives for places the map leaves out
-const ISO_NAMES = { "020": "Andorra", "028": "Antigua and Barbuda", "044": "Bahamas", "048": "Bahrain", "052": "Barbados", "084": "Belize", "132": "Cape Verde", "174": "Comoros", "212": "Dominica", "308": "Grenada", "312": "Guadeloupe", "336": "Vatican City", "344": "Hong Kong", "438": "Liechtenstein", "446": "Macau", "462": "Maldives", "470": "Malta", "474": "Martinique", "480": "Mauritius", "492": "Monaco", "500": "Montserrat", "531": "Curaçao", "533": "Aruba", "584": "Marshall Islands", "638": "Réunion", "659": "Saint Kitts and Nevis", "662": "Saint Lucia", "670": "Saint Vincent and the Grenadines", "674": "San Marino", "678": "São Tomé and Príncipe", "690": "Seychelles", "702": "Singapore", "776": "Tonga", "780": "Trinidad and Tobago", "798": "Tuvalu", "882": "Samoa", "583": "Micronesia", "296": "Kiribati", "520": "Nauru", "585": "Palau", "548": "Vanuatu", "234": "Faroe Islands", "254": "French Guiana", "258": "French Polynesia", "316": "Guam", "850": "US Virgin Islands", "092": "British Virgin Islands", "136": "Cayman Islands", "060": "Bermuda", "796": "Turks and Caicos Islands", "660": "Anguilla", "830": "Channel Islands", "833": "Isle of Man", "292": "Gibraltar", "175": "Mayotte", "891": "Serbia and Montenegro", "200": "Czechoslovakia", "810": "Soviet Union", "890": "Yugoslavia", "278": "East Germany", "280": "West Germany", "886": "Yemen Arab Republic", "720": "South Yemen", "230": "Ethiopia (1993)" };
-$("vTime").onclick = () => setView("time"); $("vPlace").onclick = () => setView("place");
+const ISO_NAMES = { "184": "Cook Islands", "020": "Andorra", "028": "Antigua and Barbuda", "044": "Bahamas", "048": "Bahrain", "052": "Barbados", "084": "Belize", "132": "Cape Verde", "174": "Comoros", "212": "Dominica", "308": "Grenada", "312": "Guadeloupe", "336": "Vatican City", "344": "Hong Kong", "438": "Liechtenstein", "446": "Macau", "462": "Maldives", "470": "Malta", "474": "Martinique", "480": "Mauritius", "492": "Monaco", "500": "Montserrat", "531": "Curaçao", "533": "Aruba", "584": "Marshall Islands", "638": "Réunion", "659": "Saint Kitts and Nevis", "662": "Saint Lucia", "670": "Saint Vincent and the Grenadines", "674": "San Marino", "678": "São Tomé and Príncipe", "690": "Seychelles", "702": "Singapore", "776": "Tonga", "780": "Trinidad and Tobago", "798": "Tuvalu", "882": "Samoa", "583": "Micronesia", "296": "Kiribati", "520": "Nauru", "585": "Palau", "548": "Vanuatu", "234": "Faroe Islands", "254": "French Guiana", "258": "French Polynesia", "316": "Guam", "850": "US Virgin Islands", "092": "British Virgin Islands", "136": "Cayman Islands", "060": "Bermuda", "796": "Turks and Caicos Islands", "660": "Anguilla", "830": "Channel Islands", "833": "Isle of Man", "292": "Gibraltar", "175": "Mayotte", "891": "Serbia and Montenegro", "200": "Czechoslovakia", "810": "Soviet Union", "890": "Yugoslavia", "278": "East Germany", "280": "West Germany", "886": "Yemen Arab Republic", "720": "South Yemen", "230": "Ethiopia (1993)" };
+$("vTime").onclick = () => setView("time"); $("vPlace").onclick = () => { if (S.pg && S.pg.k === "in") placeGo = S.pg.id; setView("place"); };
 
 // ---------- shareable URL ----------
 // Every place you go (a genre, RYM, a world of Sounds, a view) is a step for the browser's Back and Forward. Filters, search
 // and dials only rewrite the step you are on, and so does whatever moves on by itself: one press or key makes at most one step.
-const PLACE = ["mode", "view", "genre", "rym", "realm", "node"];
+const PLACE = ["mode", "view", "genre", "rym", "who", "album", "by", "in", "realm", "node"];
 let stepTop = 0; // the furthest step made: Forward has somewhere to go while this one is behind it
 function stepNo() { return (history.state && history.state.n) || 0; }
 function stepBtns() { document.querySelectorAll(".fnav").forEach(n => { n.children[0].disabled = !stepNo(); n.children[1].disabled = stepNo() >= stepTop; }); }
@@ -2967,28 +3104,34 @@ function putHash(s) {
   if (presses !== stepped && Date.now() - pressedAt < 8000 && PLACE.some(k => a.get(k) !== b.get(k))) { stepped = presses; stepTop = stepNo() + 1; history.pushState({ n: stepTop }, "", url); stepBtns(); }
   else history.replaceState(history.state, "", url);
 }
-const bare = s => { const p = new URLSearchParams(s); for (const k of ["genre", "rym", "view"]) p.delete(k); return p.toString(); };
+const bare = s => { const p = new URLSearchParams(s); for (const k of ["genre", "rym", "who", "album", "by", "in", "view"]) p.delete(k); return p.toString(); };
 function stepTo(p) { // Back or Forward to a place that differs only by what is open: the map, the filters and the music stay as they are
   if (p.get("realm")) {
     if (document.body.dataset.realm === p.get("realm") && window.EN_REALM) EN_REALM.go(p.get("node")); else toRealm(p.get("realm"), p);
     return true;
   }
   if (bare(p.toString()) !== bare(musicAt)) return false;
+  const pg = pageIn(p);
   if (isRym()) S.rymGenre = p.get("rym");
   if (inRealm()) toRealm("music");
   const view = VIEWS.includes(p.get("view")) ? p.get("view") : "map"; if (view !== S.view) setView(view);
+  if (pg) { if (!S.pg || pageHashOf(S.pg) !== pg.join("\n")) openPage(...pg); return true; }
+  if (S.pg && !p.get("genre") && !p.get("rym")) { select(null); return true; }
   if (isRym()) { if (window.RYMMode && RYMMode.loaded()) RYMMode.select(p.get("rym")); saveHash(); return true; }
   const g = bySlug.get(p.get("genre")) || null;
   if (!g && p.get("rym")) { if (S.rg !== p.get("rym")) openRym(p.get("rym")); return true; }
-  if (g !== S.sel || S.rg) { select(g, false); if (g) centre(g); }
+  if (g !== S.sel || S.rg || S.pg) { select(g, false); if (g) centre(g); }
   return true;
 }
+function pageHash(p) { p.set(S.pg.k, S.pg.id); if (S.pg.by) p.set("by", S.pg.by); }
+const pageHashOf = pg => [pg.k, pg.id, pg.by].join("\n");
+const pageIn = p => { const k = ["who", "album", "in"].find(k => p.get(k)); return k ? [k, p.get(k), p.get("by") || ""] : null; };
 function saveHash() {
   if (document.body.dataset.realm) return; // a realm keeps its own place in the address (realms.js)
   const p = new URLSearchParams();
   if (isRym()) {
     p.set("mode", "rym");
-    if (S.rymGenre) p.set("rym", S.rymGenre);
+    if (S.pg) pageHash(p); else if (S.rymGenre) p.set("rym", S.rymGenre);
     if (S.view === "list") p.set("view", "list");
     const s = p.toString();
     putHash(musicAt = s); return;
@@ -3021,7 +3164,7 @@ function saveHash() {
     if (GD.rep.size) p.set("not", [...GD.rep].join("~"));
   }
   if (isExplore() && S.artist) p.set("artist", S.artist.n);
-  if (S.sel) p.set("genre", S.sel.slug); else if (S.rg) p.set("rym", S.rg);
+  if (S.pg) pageHash(p); else if (S.sel) p.set("genre", S.sel.slug); else if (S.rg) p.set("rym", S.rg);
   putHash(musicAt = p.toString());
 }
 let hashFirst = true; // the app's first open, not a link followed later
@@ -3074,13 +3217,14 @@ function loadHash() {
   if (mode === "rym" && !window.RYM_PACK) { rymWant = true; mode = "explore"; } // until the flag says the archive is here
   setMode(mode, false);
   if (mode !== "rym") { setView(view); select(g || null, false); if (g) centre(g); else if (rg && !rymWant) openRym(rg); }
+  const pg = pageIn(p); if (pg && !p.get("realm")) openPage(...pg);
   if (p.get("realm")) toRealm(p.get("realm"), p); else if (document.body.dataset.realm) toRealm("music");
 }
 addEventListener("hashchange", loadHash);
 // RYM mode's flag: a few bytes saying the archive is there (a copy without it hides the mode)
 {
   const f = el("script", { src: "data/rym-flag.js?v=" + Date.now() });
-  f.onload = () => { if (!window.RYM_PACK) return; $("mRym").hidden = false; renderPF(); if (S.sel && !isRym()) renderDetail(S.sel); /* its albums */ setTimeout(() => rymIndex().catch(() => {}), 900); /* once the map is up */ if (rymWant) { rymWant = false; setMode("rym"); } };
+  f.onload = () => { if (!window.RYM_PACK) return; $("mRym").hidden = false; renderPF(); if (S.sel && !isRym()) renderDetail(S.sel); else if (S.pg) openPage(S.pg.k, S.pg.id, S.pg.by); /* its albums */ setTimeout(() => rymIndex().catch(() => {}), 900); /* once the map is up */ if (rymWant) { rymWant = false; setMode("rym"); } };
   f.onerror = () => f.remove();
   document.head.append(f);
 }

@@ -5,12 +5,27 @@ Run it again whenever data/rym.js or a data/realms/<realm>/nodes.js changes:   p
 window.EN_SEARCH = { rym: [genre lines], albums: [album lines], sounds: { realm: [node lines] } }, fields split by tabs:
   rym     slug, name, albums that play, albums, near (Every Noise's genre it was placed by hand next to)
   albums  title, artist, year, plays here (1 or empty), ratings on RYM, then genre:rank pairs split by commas (genre: its place in rym, base 36)
-  sounds  id, name, other name, what it is (its top group), sounds in it, country"""
-import json, re, unicodedata
+  sounds  id, name, other name, what it is (its top group), sounds in it, country, and for a station the languages it speaks
+places: [name, x, y] of every country with a radio station, on data/worldmap.js's map. A place's page is made of these"""
+import json, math, re, statistics, unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
+
+
+# One name a country, as the page shows it (app.js, PLACE_NAMES): the archives each have their own for some
+COUNTRY = {
+    "Bolivarian Republic of Venezuela": "Venezuela", "Cabo Verde": "Cape Verde", "Coted Ivoire": "Ivory Coast", "Curacao": "Curaçao", "Czech Republic": "Czechia",
+    "Democratic Peoples Republic of Korea": "North Korea", "Republic of Korea": "South Korea", "Dutch Part Sint Maarten": "Sint Maarten",
+    "Falkland Islands Malvinas": "Falkland Islands", "Guinea Bissau": "Guinea-Bissau", "Holy See": "Vatican City", "Islamic Republic of Iran": "Iran",
+    "Lao Peoples Democratic Republic": "Laos", "Macao": "Macau", "Republic of North Macedonia": "North Macedonia", "Reunion": "Réunion",
+    "State of Palestine": "Palestine", "Taiwan, Republic of China": "Taiwan", "Taiwan 962": "Taiwan", "花東海岸公路": "Taiwan", "Türkiye": "Turkey",
+    "Føroyar": "Faroe Islands", "Ελλάς": "Greece", "Scotland": "United Kingdom", "Wales": "United Kingdom", "England": "United Kingdom",
+    "Kingdom of the Netherlands": "Netherlands", "Ascension and Tristan Da Cunha Saint Helena": "Saint Helena", "South India": "India", "Maharashtra": "India",
+}
+NOT_PLACES = {"Alpine states", "Ancient Egypt", "Ancient Greece", "Basque Country", "Béarn", "Central Asia", "Constantinople", "Kievan Rus'", "Korea",
+              "North Africa", "Ryukyu Kingdom", "South Asia", "Sápmi", "Tuva", "West Africa", "Antarctica", "United States Minor Outlying Islands"}
 
 
 def b36(n):
@@ -77,13 +92,56 @@ def sounds(realm):
         country = tags.get("country", "").replace("_", " ")
         if realm == "earth" and not country and ", " in n[1]:
             country = n[1].rsplit(", ", 1)[1]
-        out.append("\t".join([n[0], clean(n[1]), "" if n[9] == "family" else clean(n[9]), clean(top[1]) if top is not n else "", str(total[n[0]]), country]))
+        country = COUNTRY.get(country, country)
+        if country in NOT_PLACES or "°" in country:
+            country = ""
+        row = [n[0], clean(n[1]), "" if n[9] == "family" else clean(n[9]), clean(top[1]) if top is not n else "", str(total[n[0]]), country]
+        if realm == "places":
+            said = [t[5:].replace("_", " ") for t in (n[11] if len(n) > 11 else "").split() if t.startswith("lang:")]
+            row.append(",".join(x for x in said if x in spoken))
+        out.append("\t".join(row))
+        if realm == "places" and country and (n[3] or n[4]):
+            at.setdefault(country, []).append((n[3], n[4]))
     return out
+
+
+at = {}  # country -> where its stations are on the radio map (scripts/realms/build_radio.py, xy)
+spoken = set()  # the languages the Languages realm has, by name
+
+
+def project(lon, lat):
+    """Natural Earth projection, as in scripts/build_history.py"""
+    l, p = math.radians(lon), math.radians(lat)
+    p2 = p * p; p4 = p2 * p2
+    x = l * (0.8707 - 0.131979 * p2 + p4 * (-0.013791 + p4 * (0.003971 * p2 - 0.001529 * p4)))
+    y = p * (1.007226 + p2 * (0.015085 + p4 * (-0.044475 + 0.028874 * p2 - 0.005916 * p4)))
+    return x, y
+
+
+# longitude and latitude of islands whose stations have no place, or a wrong one
+ISLANDS = {"American Samoa": (-170.7, -14.3), "Bonaire": (-68.3, 12.2), "Cook Islands": (-159.8, -21.2), "Curaçao": (-69.0, 12.2), "Macau": (113.5, 22.2),
+           "Saint Vincent and the Grenadines": (-61.2, 13.2), "US Virgin Islands": (-64.9, 18.3)}
+
+
+def on_map(lon, lat):  # on data/worldmap.js's map, drawn in the Natural Earth projection (scripts/build_history.py)
+    k = 1000 / (2 * project(180, 0)[0])
+    px, py = project(lon, lat)
+    return round(px * k + 500, 1), round((project(0, 84)[1] - py) * k, 1)
+
+
+def places():
+    spots = {c: (statistics.median(x for x, _ in l) / 1000 * 360 - 180, 85 - statistics.median(y for _, y in l) / 500 * 145) for c, l in at.items()}
+    return [[c, *on_map(*ll)] for c, ll in sorted({**spots, **ISLANDS}.items())]
 
 
 if __name__ == "__main__":
     genres, albums = rym()
-    data = {"rym": genres, "albums": albums, "sounds": {r: sounds(r) for r in ["animals", "languages", "earth", "places", "instruments"]}}
+    data = {"rym": genres, "albums": albums, "sounds": {}}
+    for r in ["animals", "languages", "earth", "places", "instruments"]:
+        data["sounds"][r] = sounds(r)
+        if r == "languages":
+            spoken.update(x.split("\t")[1] for x in data["sounds"][r])
+    data["places"] = places()
     out = DATA / "search.js"
     out.write_text("// Built by scripts/build_search.py\nwindow.EN_SEARCH = " + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
     print(f"{len(genres)} RYM genres, {len(albums)} albums, " + ", ".join(f"{len(v)} {k}" for k, v in data["sounds"].items()) + f", {out.stat().st_size / 1e6:.1f} MB")

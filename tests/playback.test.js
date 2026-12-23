@@ -280,7 +280,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.waitForFunction(() => document.body.dataset.bar === "sound" && /Blue Whale/.test(document.querySelector("#rNow").textContent), null, { timeout: 8000 });
       expect(await p.evaluate(() => /genre=shoegaze/.test(location.hash) && !document.body.dataset.realm), "playing a sound left the genre: " + await p.evaluate(() => location.hash));
       await row("Songs of the Humpback Whale").locator(".hit").click();
-      await p.waitForFunction(() => !/genre=shoegaze/.test(location.hash) && [...document.querySelectorAll("#detail .rymATitle")].some(x => /Humpback Whale/.test(x.textContent)), null, { timeout: 15000 });
+      await p.waitForFunction(() => /album=Songs\+of\+the\+Humpback/.test(location.hash) && /Humpback Whale/.test(document.querySelector("#detail h2").textContent) && !!document.querySelector("#detail .rymAbout"), null, { timeout: 15000 });
       expect(!errors.length, errors.join("; "));
       await ctx.close();
     });
@@ -360,6 +360,27 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.waitForFunction(() => document.querySelector("#detail").hidden && !location.hash.includes("rym"), null, { timeout: 5000 });
       await p.fill("#q", ""); await p.click("#vList"); await p.click("#toggleFilters"); await p.fill("#qf", "afro-jazz");
       await p.waitForFunction(() => /Afro-Jazz/.test(document.querySelector("#listWrap").textContent), null, { timeout: 5000 });
+      expect(!errors.length, errors.join("; "));
+      await ctx.close();
+    });
+
+    await check("artists, albums and places have pages that link to each other, and Back, a reload and Only RYM keep them", async () => {
+      const { p, ctx, errors } = await page(browser), h2 = t => p.waitForFunction(t => (document.querySelector("#detail h2") || {}).textContent === t && !document.querySelector("#detail").hidden, t, { timeout: 8000 });
+      const has = t => p.waitForFunction(t => [...document.querySelectorAll("#detail h3")].some(x => x.textContent === t), t, { timeout: 12000 });
+      await p.goto(BASE + "#who=Radiohead", { waitUntil: "load" });
+      await h2("Radiohead"); await has("Albums"); await has("Genres");
+      await p.locator("#detail .hit", { hasText: "OK Computer" }).first().click();
+      await h2("OK Computer"); await has("Where it ranks on RYM"); await p.waitForSelector("#detail .rymAbout", { timeout: 8000 });
+      await p.click("#detail .born .link"); await h2("Radiohead");
+      await p.goBack(); await h2("OK Computer");
+      await p.goto(BASE + "#genre=reggae", { waitUntil: "load" }); await h2("reggae");
+      await p.click("#detail .born .link"); await h2("Jamaica"); await has("Genres that began here"); await has("On the radio"); await has("Albums from those genres");
+      await p.reload(); await h2("Jamaica"); await has("Albums from those genres");
+      await p.click("#vPlace"); await p.waitForSelector("#placeWrap .spot.on", { timeout: 8000 });
+      await p.keyboard.press("y"); await p.waitForFunction(() => document.body.dataset.mode === "rym", null, { timeout: 8000 }); await h2("Jamaica"); await has("Albums from those genres");
+      expect(!/On the radio/.test(await p.textContent("#detail")), "Only RYM shows the radio");
+      await p.keyboard.press("y"); await p.waitForFunction(() => document.body.dataset.mode === "explore", null, { timeout: 8000 }); await h2("Jamaica"); await has("On the radio");
+      await p.keyboard.press("Escape"); expect(await p.isHidden("#detail") && !/in=/.test(await p.evaluate(() => location.hash)), "Escape didn't close it");
       expect(!errors.length, errors.join("; "));
       await ctx.close();
     });
