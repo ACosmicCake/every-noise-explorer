@@ -7,7 +7,8 @@ const { chromium } = require("playwright");
 const { spawn } = require("child_process");
 const path = require("path");
 
-const ROOT = path.resolve(__dirname, ".."), PORT = 8799, BASE = `http://127.0.0.1:${PORT}/`;
+const [PART, PARTS] = (process.env.PART || "0/1").split("/").map(Number); // PART=0/4 … 3/4: a quarter of the checks each, to run side by side
+const ROOT = path.resolve(__dirname, ".."), PORT = 8799 + PART, BASE = `http://127.0.0.1:${PORT}/`;
 
 function wav(seconds = 40) { // a quiet tone, so the audio element really plays
   const rate = 8000, n = rate * seconds, b = Buffer.alloc(44 + n);
@@ -18,8 +19,9 @@ function wav(seconds = 40) { // a quiet tone, so the audio element really plays
 }
 const AUDIO = wav();
 
-let failures = 0;
+let failures = 0, nth = 0;
 async function check(name, fn) {
+  if (nth++ % PARTS !== PART) return;
   try { await fn(); console.log("ok   " + name); }
   catch (e) { failures++; console.log("FAIL " + name + "\n     " + String(e && e.message || e).split("\n")[0]); }
 }
@@ -244,6 +246,16 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       expect((await p.textContent("#hits strong")) === "shoegaze", "the first suggestion isn't the genre");
       await p.keyboard.press("Enter");
       await p.waitForFunction(() => !document.querySelector("#detail").hidden && /shoegaze/.test(document.querySelector("#detail h2").textContent), null, { timeout: 5000 });
+      await ctx.close();
+    });
+
+    await check("search finds an artist whose name is no genre", async () => {
+      const { p, ctx } = await page(browser);
+      await p.click("#q"); await p.keyboard.type("slowdive");
+      await p.waitForFunction(() => !document.querySelector("#hits").hidden && /Artists/.test(document.querySelector("#hits").textContent), null, { timeout: 8000 });
+      expect((await p.textContent("#hits strong")) === "Slowdive", "Slowdive isn't the first suggestion");
+      await p.keyboard.press("Enter");
+      await p.waitForFunction(() => /Slowdive/.test(document.querySelector("#detail").textContent), null, { timeout: 8000 });
       await ctx.close();
     });
 

@@ -445,7 +445,7 @@ function paintRings(css) {
   const ring = (f, col, dash, w) => { ctx.beginPath(); ctx.setLineDash(dash); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.ellipse(X, Y, rx * f, ry * f, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); };
   for (const f of [.25, .5, .75, 1]) ring(f, css.grid, [], 1);
   if (WD.ring) ring(WD.ring / 50, css.accent, [2, 7], 2);
-  ctx.font = `600 15px ${FONT}`; ctx.fillStyle = css.ink2; ctx.textBaseline = "middle"; ctx.textAlign = "center"; ctx.fillText("Normal", X, Y);
+  ctx.font = `600 15px ${FONT}`; ctx.fillStyle = css.ink2; ctx.textBaseline = "middle"; ctx.textAlign = "center"; if (results.length) ctx.fillText("Normal", X, Y);
 }
 
 // ---- moving layer: lines to the nearest genres, the sound ring, the names in hand
@@ -1992,7 +1992,7 @@ const toMode = m => { if (S.mode === m) return; setMode(m, true); };
 // Noise those are its modes; for RYM a test on its genres (by Every Noise's genre of the same name, and for World and
 // Underground also by its name)
 const FLTS = [["all", "All"], ["weird", "Weird"], ["world", "World"], ["underground", "Underground"]], fltName = f => FLTS.find(x => x[0] === f)[1];
-let rymFlt = "all"; try { rymFlt = localStorage.getItem("en-rym-flt") || "all"; } catch {} if (!FLTS.some(([k]) => k === rymFlt)) rymFlt = "all";
+let rymFlt = "all"; // each visit starts with all of RYM: a lens left on last time would hide most of a genre's neighbours
 const enFlt = () => isExplore() || isRym() ? "all" : S.mode, curFlt = () => isRym() ? rymFlt : enFlt();
 function showPick() {
   const f = curFlt();
@@ -2002,11 +2002,11 @@ function showPick() {
 function pickFlt(f) {
   if (!isRym() && f !== "all" && wide() && S.mode !== f) setFilters(true); // a lens's own choices (and its Dig button) are in that panel
   if (!isRym()) return toMode(f === "all" ? "explore" : f);
-  rymFlt = f; try { localStorage.setItem("en-rym-flt", f); } catch {}
+  rymFlt = f;
   showPick(); rymOnly().then(() => { if (window.RYMMode && RYMMode.loaded()) RYMMode.open({ genre: S.rymGenre, q: $("q").value }); });
 }
 $("mEN").onclick = () => { if (isRym()) toMode(rymFlt === "all" ? "explore" : rymFlt); };
-$("mRym").onclick = () => { if (!isRym()) { rymFlt = enFlt(); try { localStorage.setItem("en-rym-flt", rymFlt); } catch {} toMode("rym"); } };
+$("mRym").onclick = () => { if (!isRym()) { rymFlt = enFlt(); toMode("rym"); } };
 $("mExplore").onclick = () => pickFlt("all"); $("mode").onclick = () => pickFlt("weird"); $("mWorld").onclick = () => pickFlt("world"); $("mUnder").onclick = () => pickFlt("underground");
 
 // Every Noise's Weird, World and Underground genres as their panels are set, without the search: for RYM's filters and
@@ -2471,7 +2471,7 @@ function showHits() {
       const of = [...a.set].map(i => G[i].genre), b = el("button", {}, el("strong", { textContent: a.n }), el("span", { textContent: of.slice(0, 3).join(", ") + (of.length > 3 ? ` and ${of.length - 3} more` : "") }));
       b.onclick = () => pickArtist(a); return b;
     })] : [];
-    if (!genreRows.length && !rows.length) return hideHits();
+    if (!genreRows.length && !rows.length) { box.hidden = true; return; } // not hideHits(): the artists are still on their way
     box.replaceChildren(...genreRows, ...rows); box.hidden = false;
   };
   fill([]);
@@ -2492,7 +2492,7 @@ $("q").addEventListener("input", e => { if (autofilled(e.target)) { e.stopImmedi
 $("q").addEventListener("input", showHits); $("q").addEventListener("focus", showHits);
 $("q").addEventListener("keydown", e => {
   if (e.key === "ArrowDown" && !$("hits").hidden) { e.preventDefault(); $("hits").querySelector("button").focus(); }
-  if (e.key === "Enter" && !e.shiftKey && !isRym() && !document.body.dataset.realm) { const g = genreHits($("q").value)[0]; if (g) { e.preventDefault(); openGenre(g); } } // Shift+Enter: only the map's matches
+  if (e.key === "Enter" && !e.shiftKey && !isRym() && !document.body.dataset.realm) { const g = genreHits($("q").value)[0], b = $("hits").querySelector("button"); if (g) { e.preventDefault(); openGenre(g); } else if (b && !$("hits").hidden) { e.preventDefault(); b.click(); } } // Shift+Enter: only the map's matches
   if (e.key === "Enter" && e.shiftKey) hideHits();
 });
 $("hits").addEventListener("keydown", e => {
