@@ -1,5 +1,5 @@
 "use strict";
-/* Every Noise for a small phone: everything the website does but the maps, laid out for a 3-inch screen.
+/* Every Noise for a small phone: everything the website does, laid out for a 3-inch screen and up: Now, Explore and Library.
    The data and the mode helpers are the website's own files (scripts/build_phone.py copies them into assets/).
    Sound comes from the phone's player (window.Android: PlayerService.java), from the Spotify app on this phone
    (sp.js, Premium), or from YouTube's player (lib/yt.js) while the app is on screen. In a computer's browser
@@ -87,12 +87,8 @@ const btn = (cls, text, fn, icon) => { const b = el("button", { className: cls }
 const S = { mode: store.get("en-mode", "explore"), q: "", qArtist: false, fam: new Set(), famX: new Set(), reg: new Set(), regX: new Set(), range: {}, like: null, artist: null, sort: "popularity", dir: -1 };
 if (!["explore", "weird", "underground", "world", "rym"].includes(S.mode)) S.mode = "explore";
 if (S.mode === "rym" && !window.RYM_PACK) S.mode = "explore";
-let rymQ = ""; const Q_PLACE = $("q").placeholder; // RYM mode's own search, kept apart from the genres' search
 let results = G.slice(), match = new Uint8Array(N).fill(1), famC = new Map(), regC = new Map();
 const isWeird = () => S.mode === "weird", isUnder = () => S.mode === "underground", isWorld = () => S.mode === "world", isExplore = () => S.mode === "explore", isRym = () => S.mode === "rym";
-const MODES = { explore: ["Explore", "compass", "All 6,291 genres. Search them, and filter by family, region and sound."], weird: ["Weird", "dice", "The genres that fit in least: sounds like nothing else, shouldn't work, or nobody knows it."],
-  underground: ["Underground", "dig", "Takes out what was made to sell, keeps what shows signs of being made for its own sake."], world: ["World", "globe", "Music that belongs to a place: traditions, sacred music, local scenes, by place and kind."],
-  rym: ["RYM", "star", "RateYourMusic charts and genre pages, archived from the Wayback Machine."] };
 function parseQuery(q) { // space = and, | = or, - leaves out, "quotes" = whole words
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return q.toLowerCase().split("|").map(part => {
@@ -112,11 +108,11 @@ let heard = new Set(store.get("en-heard", []));
 const saveHeard = () => store.set("en-heard", [...heard]);
 
 function applyFilters() {
-  pools = {}; rymTests = {}; if (PF && PF.flt !== "all") pfCount = "";
+  if (isRym()) return; pools = {}; rymTests = {}; nextPick = null; mapMade = "";
   if (isWeird()) applyWeird(); else if (isUnder()) applyUnder(); else if (isWorld()) applyWorld(); else applyExplore();
   sortResults(); afterFilter();
 }
-function afterFilter() { renderList(); }
+function afterFilter() { renderList(); drawMap(); }
 function applyExplore() {
   const groups = parseQuery(S.q), ranges = Object.entries(S.range), bump = (m, set) => { for (const t of set) m.set(t, (m.get(t) || 0) + 1); };
   results = []; famC = new Map(); regC = new Map();
@@ -285,23 +281,17 @@ const stepOf = g => isUnder() ? deeper(g) : isWeird() ? weirder(g) : isWorld() ?
 const STEP = { weird: ["Go weirder", "up", "Peak weird"], underground: ["Go deeper", "dig", "As deep as it gets"], world: ["Travel on", "globe", "Nowhere new left"] };
 function notThis(g) { (isUnder() ? UD : isWorld() ? GD : WD).rep.add(g.slug); applyFilters(); toast(`Hid ${g.genre} and the 100 that sound closest.`); }
 
-function setMode(m) {
+function setMode(m) { // what Explore shows: every genre, a lens on them, or only RYM's
   if (S.mode === m) return;
-  if (m === "rym") { // its genres take the list's place, the search box searches them, Order and Filters sort and narrow them
-    S.mode = m; store.set("en-mode", m); document.body.dataset.mode = m;
-    $("count").textContent = ""; $("hits").hidden = true;
-    $("q").value = rymQ; $("q").placeholder = "RYM genres"; $("qClear").hidden = !rymQ;
-    if (window.RYMMode) { rymOnly(); RYMMode.open({ q: rymQ }); $("fBadge").hidden = RYMMode.tier() === "all"; }
-    else toast("RYM is not installed in this build.");
-    renderExSel();
-    renderNow();
-    return;
-  }
-  if (S.mode === "rym") { if (window.RYMMode) RYMMode.close(); rymQ = $("q").value; $("q").value = S.q; $("q").placeholder = Q_PLACE; $("qClear").hidden = !S.q; }
-  const heavy = (m === "weird" && !WM) || (m === "underground" && !UC);
-  S.mode = m; store.set("en-mode", m); document.body.dataset.mode = m; S.sort = m === "weird" ? "score" : m === "underground" ? "uscore" : "popularity"; S.dir = -1;
-  $("count").textContent = heavy ? "Working it out…" : ""; renderExSel();
-  const go = () => { applyFilters(); $("listWrap").scrollTop = 0; renderList(); renderNow(); };
+  if (isRym() && window.RYMMode) RYMMode.close();
+  const heavy = m === "weird" && !WM || m === "underground" && !UC;
+  S.mode = m; store.set("en-mode", m); document.body.dataset.mode = m; S.q = ""; S.sort = m === "weird" ? "score" : m === "underground" ? "uscore" : "popularity"; S.dir = -1;
+  MAP.sel = null; mapCard(); renderShow(); if (heavy) toast("Working it out…");
+  const go = () => {
+    if (S.mode !== m) return;
+    if (m === "rym") { mapMade = ""; rymOnly(); RYMMode.open({ q: "" }); rymIndex().catch(e => toast(e.message)); } else applyFilters();
+    lensNext(m); LW.scrollTop = 0; renderExplore(); renderNow();
+  };
   heavy ? setTimeout(go, 30) : go();
 }
 
@@ -379,7 +369,7 @@ const NP = NATIVE ? {
 if (audio) { audio.onended = () => fromNative("ended"); audio.onerror = () => fromNative("error"); audio.onplaying = () => fromNative("playing"); audio.onpause = () => fromNative("state"); }
 const SPP = Sp.player, YTP = window.YouTubePlayer; setTimeout(() => SPP.warm(), 1500); let spNext = null; // { id, up }: the song Spotify was handed to play after this one, and where it sits
 let playing = null, full = false, eng = null, failed = null, misses = 0, turn = 0, back = [], fwd = [], seen = !document.hidden, ytHeld = false, nativeOn = false;
-let keep = store.get("en-keep", true), stay = false, auto = store.get("en-auto", true), autoN = store.get("en-auto-n", 3), ranIn = null, ran = 0, lastId = "";
+let keep = store.get("en-keep", true), stay = false, autoN = store.get("en-auto-n", 3), ranIn = null, ran = 0, lastId = "";
 let ctx = null; // playing down a list of songs (My songs, History): { name, list: [stored songs], at }
 let upcoming = null; // the song handed to the player to follow by itself: { g, n } or { item, at }
 const isPaused = () => full ? eng.paused() : !(nativeOn && NP.on()), pos = () => full ? eng.pos() : nativeOn ? NP.pos() : 0, dur = () => (full ? eng.dur() : nativeOn ? NP.dur() : 0) || 0; // the phone's player is the songs' only while nativeOn: the Sounds tab may have it
@@ -392,6 +382,7 @@ const canHear = s => !!s.yt || SPP.on() && spId(s.track_id) || canClip(s);
 function stopNative() { if (nativeOn) { NP.stop(); nativeOn = false; } }
 const quitSounds = () => { if (window.Sounds) Sounds.quit(); }; // a song starts: a sound from the Sounds tab stops
 function quietMusic() { if (playing && !isPaused()) pauseAll(); else if (full && eng) eng.pause(); if (!YTP.paused()) YTP.stop(); NP.clearQueue(); nativeOn = false; upcoming = null; renderNow(); } // a sound starts: the songs stop
+function quietAll() { if (rymOn() && RYMMode.now().playing && RYMMode.now().type === "spotify" && NATIVE) Sp.remote.pause().catch(() => {}); if (window.RYMMode) RYMMode.stop(); rymLive = false; quietMusic(); } // and so does a RYM album
 window.EN_MUSIC = { pause: () => { quitSounds(); quietMusic(); } }; // the RYM album player pauses songs and realm sounds
 function clip(g) {
   full = false; eng = null; SPP.stop(); YTP.stop();
@@ -468,9 +459,9 @@ function toggle() {
 // ---- what comes next, worked out straight away so the player can go on by itself with the screen off
 function freshIn(g, ready) { const list = g.songs || []; for (let k = 1; k < list.length; k++) { const n = ((g.at || 0) + k) % list.length, s = list[n]; if (!s.want && canHear(s) && !(g.played && g.played.has(s.track_id))) return n; } return -1; }
 function peekNext() { // { song, up } or null when the next song needs a search, a step or a choice
-  if (!keep || stay || story || !playing) return null;
+  if (!keep || queue.length || stay || story || !playing) return null;
   if (ctx) { const at = ctx.at + 1; if (at >= ctx.list.length) return null; const item = ctx.list[at]; return { song: songFrom(item), up: { item, at } }; }
-  if (PF.src === "favs" || PF.src === "spotify" && PF.flt !== "all" && auto && ran + 1 >= autoN && ranIn === playing) return null;
+  if (stepsNow() && playedHere(playing) >= stepAfter()) return null;
   const g = playing, n = freshIn(g); if (n < 0) return null;
   return { song: g.songs[n], up: { g, n } };
 }
@@ -493,19 +484,25 @@ function advanced() { // the player went on to the song it was handed
 }
 
 // ---- when a song ends: the next in the list, the artist's next, a step further in the mode, or the genre's next
-function ended(byMiss) {
-  if (!keep) return renderNow();
-  if (fwd.length) return goForward(); // back in the queue: go on to the song you stepped back from
-  if (story && storyNext()) return;
-  if (ctx) return listNext(true);
-  if (stay) return nextBy(true);
-  if (PF.src === "favs") return shuffle(); // Favorites: the next favorite
-  if (!autoStep()) nextSong(true, byMiss);
+function ended() {
+  if (!keep && !queue.length) return renderNow();
+  goNext(true);
 }
 function next() {
-  if (rymOn()) return rymSong(1); // a RYM album: its next song (in the Spotify app, or YouTube's song marks), else the next album
-  if (PF.src === "favs" && !fwd.length && !ctx && !stay) return shuffle(); // Favorites: on to another genre or album of Play from
-  if (fwd.length) return goForward(); if (ctx) return listNext(); if (stay) return nextBy(); nextSong();
+  if (queue.length) return runQueue();
+  if (rymOn()) return rymSong(1); // a RYM album: its next song (in the Spotify app, or YouTube's song marks), else what follows it
+  if (!playing) return shuffle();
+  goNext(false);
+}
+function goNext(byItself) { // Next, or a song that ended
+  if (queue.length) return runQueue();
+  if (fwd.length) return goForward(); // back in the queue: go on to the song you stepped back from
+  if (story && storyNext()) return;
+  if (ctx) return listNext(byItself);
+  if (!byItself) misses = 0;
+  if (isRym() && hasRym()) { const x = twins.get(playing.i) || rymClose(playing, 1)[0]; if (x) return playRym(x.slug, null); } // Only RYM: a song from before is followed by albums
+  if (stay) return nextBy(true);
+  if (!autoStep()) nextSong(byItself);
 }
 async function nextSong(isAuto) {
   const g = playing; if (!g) return shuffle();
@@ -571,15 +568,6 @@ function began() { // a song is really playing
   if (playing && playing.track_id !== lastId) { lastId = playing.track_id; ran++; }
   if (playing && !heard.has(playing.slug)) { heard.add(playing.slug); saveHeard(); }
 }
-function autoStep() { // after a few songs of a genre in Weird, World or Underground, one step further in its direction
-  const g = playing, f = PF.flt; if (!auto || PF.src !== "spotify" || f === "all" || !g || ran < autoN || ranIn !== g) return false;
-  const pool = enPool(f);
-  let to = S.mode === f && match[g.i] ? stepOf(g) : null, how = STEP[f][0];
-  if (!to) { const fresh = pool.filter(o => o !== g && !heard.has(o.slug)), anyOf = fresh.length ? fresh : pool.filter(o => o !== g); to = anyOf[Math.floor(Math.random() * anyOf.length)]; how = fresh.length ? "Moving on" : STEP[f][2] + ". Starting again"; }
-  if (!to) return false;
-  toast(`${how}: ${to.genre}`); startGenre(to); return true;
-}
-
 // ---- artists: one artist's songs, from the genre's list, Spotify and Apple's search
 const APPLE_KIND = { "Pop": "pop", "Rock": "rock|alternative|metal|blues", "Indie & Alternative": "alternative|indie|rock|pop|electronic", "Metal": "metal|rock", "Punk & Hardcore": "punk|rock|alternative|metal",
   "Hip hop & Rap": "hip.hop|rap", "Electronic & Dance": "electronic|dance|house|techno|trance|drum|dubstep", "Ambient & Experimental": "electronic|ambient|avant|new age|experimental|classical",
@@ -652,16 +640,15 @@ async function nextBy(isAuto) { // another song by the artist playing
   const g = playing; if (!g) return shuffle();
   const t = ++turn, artist = artistOf(g); let list;
   if (!(g.by && g.by.has(byKey(artist)))) toast(`Finding songs by ${artist}…`);
-  try { list = await artistSongs(g, artist); } catch { if (t === turn) { if (isAuto) { setStay(false); return nextSong(true); } toast("Couldn't reach the song search. Try again in a moment."); } return; }
+  try { list = await artistSongs(g, artist); } catch { if (t === turn) { if (isAuto) { setNext("genre"); return nextSong(true); } toast("Couldn't reach the song search. Try again in a moment."); } return; }
   if (t !== turn) return;
   heardBy.add(g.track_id);
   const order = afterIn(list, list.findIndex(x => sameSong(x, g)));
-  if (isAuto) { const nx = order.find(x => !heardBy.has(x.track_id)); if (nx) return playBy(g, nx); if (stay) toast(`That's every song found by ${artist}. Back to ${g.genre}.`); setStay(false); return nextSong(true); }
+  if (isAuto) { const nx = order.find(x => !heardBy.has(x.track_id)); if (nx) return playBy(g, nx); if (stay) toast(`That's every song found by ${artist}. Back to ${g.genre}.`); setNext("genre"); return nextSong(true); }
   if (!order.length) return toast(`No other songs found by ${artist}.`);
   misses = 0; playBy(g, order[0]);
 }
-function setStay(v) { stay = v; if (v) heardBy.clear(); if (v && !keep) setKeep(true); $("stay").checked = v; renderNow(); }
-function setKeep(v) { keep = v; store.set("en-keep", v); $("keep").checked = v; queueNext(); renderNow(); }
+function setKeep(v) { keep = v; store.set("en-keep", v); $("keep").checked = v; queueNext(); if (soundsOn()) Sounds.requeue(); renderNow(); }
 let story = null; // going down a genre's artists, one song each: { g, list: [artist], at }
 function startStory(g, list) { story = { g, list, at: 0 }; ctx = null; playArtist(g, list[0]); renderPage(); }
 function storyNext() {
@@ -677,83 +664,184 @@ function startGenre(g) { // a genre from the start: its artist when an artist is
   if (playing !== g) { if (playing) remember(); playing = g; misses = 0; const t = ++turn; loadSongs(g).then(list => { if (playing !== g || t !== turn) return; const n = list.findIndex(s => s.track_id === g.track_id); setSong(g, Math.max(0, n)); start(g); renderNow(); }); renderNow(); return; }
   play(g);
 }
-// ---- Play from: where Shuffle and Next draw from. Spotify (Every Noise's genres, a song each), RYM (a genre's top
-// album) or Favorites (starred genres, and RYM genres and albums), each narrowed to All, Weird, World or Underground
-const SRCS = [["spotify", "Every Noise"], ["rym", "RYM"], ["favs", "Your Library"]], FLTS = [["all", "All"], ["weird", "Weird"], ["underground", "Underground"], ["world", "World"]];
+// ---- RYM's genres among Every Noise's (data/rym-index.js), as on the website: a genre both have is one genre with one
+// page; the ones only RYM has sit by the genre most like them (rings on the map) and have a page with albums
 const hasRym = () => !!(window.RYMMode && window.RYM_PACK);
-let PF = store.get("en-pf", null);
-if (!PF || !SRCS.some(([k]) => k === PF.src) || !FLTS.some(([k]) => k === PF.flt)) PF = { src: "spotify", flt: "all" };
-if (PF.src === "rym" && !hasRym()) PF.src = "spotify";
-let pools = {}, rymTests = {}, RG = null, rymLive = false, rymBack = []; // rymLive: a RYM album from Play from has the Now screen
+const twins = new Map(), rymAt = new Map(); let extraAll = [], rymIx = null, rymTests = {}, pools = {}; // twins: genre -> RYM's; extraAll: those only RYM has
+const rymIndex = () => !hasRym() ? Promise.reject(new Error("RYM is not installed in this build.")) : rymIx ||= RYMMode.load().then(list => {
+  rymAt.clear(); twins.clear(); extraAll = []; rymTests = {};
+  for (const x of list) { const o = rymPlace(x); if (o && o.how === "same" && (!twins.has(o.g.i) || twins.get(o.g.i).n < x.n)) twins.set(o.g.i, x); }
+  for (const x of list) { const o = rymAt.get(x.slug); if (o && !(o.how === "same" && twins.get(o.g.i) === x)) { if (o.how === "same") o.how = "hand"; extraAll.push(o); } }
+  const by = new Map(); for (const o of extraAll) (by.get(o.g.i) || by.set(o.g.i, []).get(o.g.i)).push(o); // several by one genre: a spiral out from it
+  for (const group of by.values()) group.sort((a, b) => b.r.n - a.r.n).forEach((o, j) => { const a = (j + 1) * 2.39996, d = 9 * Math.sqrt(j + 1); o.dx = Math.cos(a) * d; o.dy = Math.sin(a) * d; });
+  if (window.RYMMode) dispatchEvent(new Event("en-synced")); // a genre kept on both is one heart
+  mapMade = ""; drawMap(); if (view === "library") renderLibrary(); if (pageStack.length) renderPage();
+  return list;
+}, e => { rymIx = null; throw new Error(e && e.message === "No RYM pack" ? "RYM is not installed in this build." : "RYM's genres didn't load."); });
+function rymPlace(x) { // where a RYM genre belongs: by the Every Noise genre the index names; a new kind, by what it is a kind of
+  if (rymAt.has(x.slug)) return rymAt.get(x.slug);
+  const up = !x.en && x.parent && RYMMode.all().find(y => y.slug === x.parent), p = up && rymPlace(up), g = x.en ? bySlug.get(x.en) : p && p.g;
+  const o = g ? { r: x, g, how: x.how || "hand", dx: 0, dy: 0 } : null; rymAt.set(x.slug, o); return o;
+}
+const rymOf = slug => (rymAt.get(slug) || {}).r || (window.RYMMode && RYMMode.all().find(x => x.slug === slug)) || null;
+const rymColor = slug => { const o = rymAt.get(slug); return o ? o.g.color : "#46617a"; };
+const rymBy = g => extraAll.filter(o => o.g === g).map(o => o.r);
+function rymClose(g, n, not) { // RYM's genres closest to one of Every Noise's: those placed by it, then those of the genres that sound like it
+  const out = new Set();
+  for (const o of [g, ...similar(g, 24)]) { if (twins.has(o.i)) out.add(twins.get(o.i)); for (const x of rymBy(o)) out.add(x); if (out.size > n) break; }
+  out.delete(not); return [...out].slice(0, n);
+}
 // Every Noise's genres in Weird, World or Underground, as their Explore lists are set (without the search)
+const FLTS = [["all", "All"], ["weird", "Weird"], ["underground", "Underground"], ["world", "World"]];
 function enPool(flt) {
   if (flt === "all") return G;
   if (pools[flt]) return pools[flt];
-  const keep = { mode: S.mode, q: S.q, results, match: match.slice(), count: S.count, eligible, funnel };
+  const was = { mode: S.mode, q: S.q, results, match: match.slice(), count: S.count, eligible, funnel };
   S.mode = flt; S.q = "";
   try { if (flt === "weird") applyWeird(); else if (flt === "world") applyWorld(); else applyUnder(); pools[flt] = results; }
-  finally { S.mode = keep.mode; S.q = keep.q; results = keep.results; match.set(keep.match); S.count = keep.count; if (keep.mode !== flt) { eligible = keep.eligible; funnel = keep.funnel; } }
+  finally { S.mode = was.mode; S.q = was.q; results = was.results; match.set(was.match); S.count = was.count; if (was.mode !== flt) { eligible = was.eligible; funnel = was.funnel; } }
   return pools[flt];
 }
-// a RYM genre is Weird or Underground when Every Noise's genre of the same name is; World also by its name (a place or
-// a tradition in it), and Underground also when its name says so
+// a RYM genre is Weird or Underground when Every Noise's genre it goes with is; World also by its name (a place or a
+// tradition in it), and Underground also when its name says so
 function rymTest(flt) {
   if (flt === "all") return null;
   if (rymTests[flt]) return rymTests[flt];
-  const set = new Set(enPool(flt)), byName = new Set();
-  if (RG && flt === "world") GW.compute(RG.map(g => ({ genre: g.name, slug: g.slug, regions: [], families: [] })), () => ({}), () => false, () => false).forEach((w, i) => { if (w) byName.add(RG[i].slug); });
-  if (RG && flt === "underground") for (const g of RG) { const t = g.name.toLowerCase(); if (UG.SIGNS.some(x => x.re && x.re.test(t))) byName.add(g.slug); }
+  const set = new Set(enPool(flt)), byName = new Set(), all = RYMMode.all();
+  if (flt === "world") GW.compute(all.map(g => ({ genre: g.name, slug: g.slug, regions: [], families: [] })), () => ({}), () => false, () => false).forEach((w, i) => { if (w) byName.add(all[i].slug); });
+  if (flt === "underground") for (const g of all) { const t = g.name.toLowerCase(); if (UG.SIGNS.some(x => x.re && x.re.test(t))) byName.add(g.slug); }
   return rymTests[flt] = g => byName.has(g.slug) || set.has(RYMMode.enOf(g));
 }
-const loadRym = () => hasRym() ? RYMMode.load().then(list => { if (RG !== list) { RG = list; rymTests = {}; } return list; }) : Promise.reject(new Error("RYM is not installed in this build."));
-const favGenres = () => favG.map(k => bySlug.get(k)).filter(Boolean);
-// what Play from holds now: Every Noise genres, RYM genres, or favorites ({ en } or { rym, key })
-async function pfPool() {
-  if (PF.src === "spotify") return enPool(PF.flt);
-  const rg = PF.src === "rym" || store.get("en-rym-favs", []).length ? await loadRym().catch(() => null) : null, test = rg ? rymTest(PF.flt) : null;
-  if (PF.src === "rym") return (rg || []).filter(g => g._play > 0 && (!test || test(g)));
-  const set = PF.flt === "all" ? null : new Set(enPool(PF.flt)), out = favGenres().filter(g => !set || set.has(g)).map(g => ({ en: g }));
-  if (rg) { const by = new Map(rg.map(g => [g.slug, g])); for (const f of store.get("en-rym-favs", [])) { const g = by.get(f.slug); if (g && g._play > 0 && (!test || test(g))) out.push({ rym: g, key: f.album != null ? f.k : null }); } }
+
+// ---------- What plays next: one choice for the whole app. It is what the card on the Now screen says, what follows by
+// itself when a song or an album ends, and what Next goes to. First what you queued, then the way chosen here.
+const NEXT = {
+  genre: { icon: "map", name: g => `Stay in ${g || "the genre"}`, say: () => "More from this genre", how: g => `Staying in ${g || "the genre"}` },
+  artist: { icon: "person", name: (g, a) => `More by ${a || "this artist"}`, say: () => "Their songs and albums, one after another", how: (g, a) => `More by ${a || "this artist"}` },
+  place: { icon: "pin", name: () => `Stay in ${nextPlace}`, say: () => "Genres that began there", how: () => `Staying in ${nextPlace}`, moved: n => `Also from ${nextPlace}: ${n}` },
+  similar: { icon: "axes", name: () => "Drift to similar genres", say: () => "The closest sound you haven't heard", how: () => "Drifting to similar genres", moved: n => `Drifting on: ${n}` },
+  weird: { icon: "star", name: () => "Go weirder", say: () => "Further from the mainstream each time", how: () => "Getting weirder", moved: n => `Getting weirder: ${n}` },
+  deep: { icon: "dig", name: () => "Go deeper", say: () => "Less-heard genres each time", how: () => "Going deeper", moved: n => `Going deeper: ${n}` },
+  travel: { icon: "globe", name: () => "Travel", say: () => "A new country each time", how: () => "Travelling on", moved: n => `Travelling on: ${n}` },
+  any: { icon: "dice", name: () => "Surprise me", say: () => isExplore() || isRym() ? "Anything from anywhere" : "Anything from the genres shown", how: () => "Surprising you" },
+};
+const LENS_NEXT = { weird: "weird", underground: "deep", world: "travel" };
+let nextKind = store.get("en-next", ""), nextPlace = "", nextLens = "", nextPick = null;
+if (!NEXT[nextKind] || nextKind === "place") { // before 3.0: "Shuffle picks from" Weird, Underground or World moved on by itself
+  const was = store.get("en-pf", null); nextKind = was && was.src === "spotify" && store.get("en-auto", true) && LENS_NEXT[was.flt] || "genre";
+}
+stay = nextKind === "artist";
+const went = new Set(); // the genres a drift has been through
+function setNext(k, o = {}) { // o.place: for "place"; o.lens: chosen by a lens of Show, and undone when it goes
+  if (k !== nextKind || o.place) { went.clear(); nextPick = null; ran = Math.min(ran, 1); }
+  nextKind = k; nextPlace = o.place || ""; nextLens = o.lens ? k : ""; stay = k === "artist"; if (stay) heardBy.clear();
+  if (!o.lens) { ctx = null; story = null; if (k !== "place") store.set("en-next", k); }
+  if (!keep && !o.lens) setKeep(true);
+  queueNext(); renderNow(); refill();
+}
+function lensNext(m) { // a lens sets the way on that goes with it, unless you chose one yourself
+  if (LENS_NEXT[m]) { if (nextKind === "genre" || nextLens) setNext(LENS_NEXT[m], { lens: true }); } else if (nextLens) { setNext("genre", { lens: true }); nextLens = ""; }
+}
+const stepsNow = () => nextKind !== "genre" && nextKind !== "artist", stepAfter = () => nextKind === "any" ? 1 : autoN;
+const playedHere = g => (ranIn === g ? ran : 0) + (g.track_id !== lastId || ranIn !== g ? 1 : 0); // songs of this genre so far, with the one playing
+const playsAlbums = g => { const x = twins.get(g.i); return !!x && x._play > 0; };
+function nextGenre(g) { // the genre the way chosen goes to from g; the same answer until something moves
+  const only = isRym() || rymOn(), key = [nextKind, nextPlace, g.slug, S.mode, only, went.size, results.length].join("|"); if (nextPick && nextPick.key === key) return nextPick.g;
+  const ok = o => o !== g && !(only && !playsAlbums(o)), fresh = l => l.filter(o => ok(o) && !went.has(o.slug) && !heard.has(o.slug)), left = l => l.filter(o => ok(o) && !went.has(o.slug));
+  const near = l => l.length ? similarIn(g, l) : null, one = l => l[Math.floor(Math.random() * l.length)] || null;
+  let pool, n = null;
+  if (nextKind === "any") { pool = isRym() || !results.length ? G : results; const f = fresh(pool); n = one(f.length ? f : left(pool)); }
+  else if (nextKind === "place") { pool = bornIn(nextPlace).sort((a, b) => a.rank - b.rank); n = left(pool)[0]; }
+  else if (nextKind === "similar") { pool = isExplore() || isRym() ? G : results; n = near(fresh(pool)); }
+  else if (nextKind === "deep") { pool = isUnder() ? results : enPool("underground"); n = near(fresh(pool).filter(o => o.rank > g.rank + 150)); }
+  else if (nextKind === "travel") { ensureWorld(); pool = isWorld() ? results : enPool("world"); const from = new Set(g.places || []); n = near(fresh(pool).filter(o => !(o.places || []).some(p => from.has(p)))); }
+  else { if (isWeird()) { pool = results; n = weirder(g); if (n && !ok(n)) n = null; } if (!n) { pool = isWeird() ? results : enPool("weird"); const at = pool.indexOf(g); n = near(fresh(at > 0 ? pool.slice(0, at) : at === 0 ? [] : pool)); } }
+  if (!n) n = one(left(pool).length ? left(pool) : pool.filter(ok)); // as far as it goes: from the start again
+  nextPick = { key, g: n }; return n;
+}
+const wentTo = (g, n) => { went.add(g.slug); if (nextKind !== "any" && n && NEXT[nextKind].moved) toast(NEXT[nextKind].moved(n.genre)); };
+function autoStep() {
+  const g = playing; if (!stepsNow() || !g || playedHere(g) < stepAfter()) return false;
+  const n = nextGenre(g); if (!n) return false;
+  wentTo(g, n); startGenre(n); return true;
+}
+// ---- the queue: what you asked to hear next, before anything else
+let queue = [];
+const anyOn = () => !!playing || rymOn() || soundsOn();
+function addQueue(x) { // { title, sub, run }
+  queue.push(x);
+  if (!anyOn()) return runQueue();
+  toast(queue.length === 1 ? `“${x.title}” plays next` : `“${x.title}” is number ${queue.length} in the queue`); queued();
+}
+function runQueue() { const x = queue.shift(); if (!x) return false; ctx = null; story = null; x.run(); queued(); return true; }
+function queued() { queueNext(); if (soundsOn()) Sounds.requeue(); if (full && eng === SPP) { spNext = null; if (queue.length) { upcoming = null; SPP.setNext(""); } } renderNow(); refill(); } // the player lets go of the song it was handed
+function rymNext(g, a, on) { // an album ended, or Next was pressed. true: this is what follows; false: the genre's next album
+  if (queue.length) return runQueue();
+  if (on === false) return false; // Stop after this one
+  if (nextKind === "genre") return false;
+  if (nextKind === "artist") {
+    if (!IX) { loadIndex().catch(() => {}); return false; }
+    const all = byThem(fold(a.artist || "")).filter(x => x.play), n = all[(all.findIndex(x => x.f === fold(a.album || "")) + 1) % (all.length || 1)];
+    if (!n || fold(a.album || "") === n.f) return false;
+    playRym(n.at[0].g.slug, albumKey(n.at[0].g.slug, n)); return true;
+  }
+  const o = rymAt.get(g.slug), n = o && nextGenre(o.g); if (!n || !playsAlbums(n)) return false;
+  wentTo(o.g, n); playRym(twins.get(n.i).slug, null); return true;
+}
+function comingUp(n) { // -> [{ title, sub, run }] what follows the queue, as far as it is known
+  if (soundsOn()) { const s = Sounds.now(); return s && s.next ? [{ title: s.next, sub: "", run: () => Sounds.next() }] : []; }
+  if (rymOn()) {
+    const x = RYMMode.now(); if (nextKind === "artist") return [];
+    if (stepsNow()) { const o = rymAt.get(x.slug), m = o && nextGenre(o.g); return m && playsAlbums(m) ? [{ title: "Albums from " + m.genre, sub: "", run: () => rymNext({ slug: x.slug }, x) }] : []; }
+    return RYMMode.ahead(n).map(a => ({ title: a.album, sub: a.artist, run: () => playRym(x.slug, a.key) }));
+  }
+  const g = playing, out = []; if (!g) return out;
+  if (ctx) return ctx.list.slice(ctx.at + 1, ctx.at + 1 + n).map((s, i) => { const c = ctx; return { title: s.t, sub: s.a, run: () => playList(c.name, c.list, c.at + 1 + i) }; });
+  if (story && story.g === g) return story.list.slice(story.at + 1, story.at + 1 + n).map((a, i) => ({ title: "A song by " + a, sub: "", run: () => { story.at += i; storyNext(); } }));
+  if (stay) { const l = g.by && g.by.get(byKey(artistOf(g))), list = l && l.list; if (list) for (const x of afterIn(list, list.findIndex(x => sameSong(x, g)))) { if (out.length === n) break; if (!heardBy.has(x.track_id)) out.push({ title: x.track, sub: x.artist, run: () => playBy(g, x) }); } return out; }
+  const left = stepsNow() ? Math.max(0, stepAfter() - playedHere(g)) : n, list = g.songs || [];
+  for (let k = 1; k < list.length && out.length < Math.min(n, left); k++) { const x = list[((g.at || 0) + k) % list.length]; if ((x.want || canHear(x)) && !(g.played && g.played.has(x.track_id))) out.push({ title: x.track || "A song by " + x.artist, sub: x.artist, run: () => x.want ? playArtist(g, x.artist) : playSong(g, list.indexOf(x)) }); }
+  if (stepsNow() && out.length < n) { const m = nextGenre(g); if (m) out.push({ title: m.genre, sub: "Genre", run: () => { wentTo(g, m); startGenre(m); } }); }
   return out;
 }
-const pfName = () => `${SRCS.find(x => x[0] === PF.src)[1]}${PF.flt === "all" ? "" : " · " + FLTS.find(x => x[0] === PF.flt)[1]}`;
-let pfCount = "";
-function pfCounted() { const want = pfName(); pfPool().then(l => { if (pfName() !== want) return; pfCount = plural(l.length, PF.src === "favs" ? "saved pick" : "genre"); renderPF(); }, () => {}); }
-function setPF(src, flt) {
-  if (src === "rym" && !hasRym()) return toast("RYM is not installed in this build.");
-  PF = { src: src || PF.src, flt: flt || PF.flt }; store.set("en-pf", PF); pfCount = ""; renderPF();
-  if ((PF.flt === "weird" && !WM) || (PF.flt === "underground" && !UC)) { $("pfLbl").textContent = "Working it out…"; setTimeout(pfCounted, 30); } else pfCounted();
-  renderNow();
+const nowBy = () => { const x = rymOn() && RYMMode.now(); return x ? [x.genre, x.artist] : playing ? [playing.genre, artistOf(playing)] : ["", ""]; };
+function nextSay() { // the card: [what is next, how]
+  if (!anyOn()) return ["", NEXT[nextKind].how("", "")];
+  let first = null; try { first = queue[0] || (keep && (fwd.length && !rymOn() && !soundsOn() ? { title: "the song you stepped back from" } : comingUp(1)[0])); } catch {}
+  const how = queue.length ? `${queue.length} in the queue` : !keep ? "Stopping after this" : soundsOn() ? "Sounds from here" : ctx ? "Playing " + ctx.name.toLowerCase() : story ? "One song by each artist" : NEXT[nextKind].how(...nowBy());
+  return [first ? first.title + (first.sub && first.sub !== "Genre" ? ", " + first.sub : "") : !keep ? "nothing" : stay ? "more by them" : "more like this", how];
 }
-function renderPF() { // one line on the Now screen; Change opens both choices, the same names as Explore's
-  $("pfName").textContent = pfName();
-  $("pfLbl").textContent = pfCount || pfName();
-  if (pfSheetOn && !$("sheet").hidden) refill();
+function nextSheet() {
+  if (stay && playing && !rymOn()) artistSongs(playing, artistOf(playing)).then(refill, () => {});
+  sheet("What plays next", body => {
+    const by = nowBy(), one = (k, icon, t, say, on, fn) => opt(icon, t, say, fn, on), kinds = Object.keys(NEXT).filter(k => k !== "place" || nextPlace), lined = !!ctx || !!story;
+    body.append(btn("btn primary wide", "Play something at random", () => { closeSheet(); shuffle(); show("now"); }, "shuffle"));
+    if (queue.length) {
+      body.append(el("div", { className: "foot" }, el("h3", { textContent: "In the queue" }), btn("link", "Empty it", () => { queue = []; queued(); })), el("ul", { className: "list qList" }, ...queue.map((x, i) => {
+        const main = el("button", { className: "main" }, el("span", {}, el("b", { textContent: x.title }), x.sub ? el("small", { textContent: x.sub }) : null)); main.onclick = () => { queue.splice(i, 1); x.run(); queued(); };
+        const act = (icon, label, fn) => { const b = el("button", { className: "tog", ariaLabel: `${label}: ${x.title}` }, ic(icon)); b.onclick = fn; return b; };
+        return el("li", {}, main, i ? act("up", "Sooner", () => { queue.splice(i - 1, 0, queue.splice(i, 1)[0]); queued(); }) : null, act("x", "Take it out", () => { queue.splice(i, 1); queued(); }));
+      })));
+    }
+    body.append(el("div", { className: "card" }, ...(lined && keep ? [one("list", "list", ctx ? "Down " + ctx.name.toLowerCase() : "One song by each artist", "In the order it is shown", true, () => {})] : []),
+      ...kinds.map(k => one(k, NEXT[k].icon, NEXT[k].name(...by), NEXT[k].say(), keep && !lined && nextKind === k, () => setNext(k, { place: k === "place" ? nextPlace : "" }))),
+      one("off", "no", "Stop after this one", "Nothing follows by itself", !keep, () => { setKeep(!keep); refill(); })));
+    if (keep && stepsNow() && nextKind !== "any" && !lined && !rymOn()) body.append(el("div", { className: "three" }, el("span", { textContent: "Move on after this many songs" }), seg([[1, "1"], [2, "2"], [3, "3"], [5, "5"], [10, "10"]], autoN, v => { autoN = v; store.set("en-auto-n", v); queueNext(); renderNow(); refill(); })));
+    const next = keep ? comingUp(4) : [];
+    if (next.length) body.append(el("h3", { textContent: queue.length ? "Then" : "Coming up" }), el("ul", { className: "list qList" }, ...next.map(x => { const main = el("button", { className: "main" }, el("span", {}, el("b", { textContent: x.title }), x.sub ? el("small", { textContent: x.sub }) : null)); main.onclick = () => { x.run(); renderNow(); setTimeout(refill, 300); }; return el("li", {}, main); })));
+  }, true);
 }
-let pfSheetOn = false;
-const PF_WHY = { spotify: "Every Noise's genres, a song from each", rym: "A RYM genre's top album", favs: "The genres, RYM genres and albums you saved" };
-function pfSheet() {
-  pfSheetOn = true;
-  sheet("Shuffle picks from", body => {
-    body.append(el("div", { className: "card" }, ...SRCS.filter(([k]) => k !== "rym" || hasRym()).map(([k, t]) => opt(null, t, PF_WHY[k], () => setPF(k), PF.src === k))));
-    const f = el("div", { className: "pfFlt" }, ...FLTS.map(([k, t]) => { const b = el("button", { textContent: t }); b.setAttribute("aria-pressed", PF.flt === k); b.onclick = () => setPF(null, k); return b; }));
-    body.append(el("h3", { textContent: "Narrow to" }), f, el("p", { className: "quiet", textContent: pfCount ? `${pfCount} to pick from.` : "Counting…" }));
-    body.append(btn("btn primary wide", "Shuffle", () => { closeSheet(); shuffle(); }, "shuffle"));
-  });
-}
-$("pfBtn").onclick = pfSheet;
+
+// ---- at random: from the genres Explore shows (all of them, or the lens or filters it is set to)
 const pickFresh = (pool, isNow, seenIt) => { let fresh = pool.filter(x => !isNow(x) && !seenIt(x)); if (!fresh.length) fresh = pool.length > 1 ? pool.filter(x => !isNow(x)) : pool; return fresh[Math.floor(Math.random() * fresh.length)]; };
-const rymHeard = new Set();
+const rymHeard = new Set(); let rymLive = false, rymBack = []; // rymLive: a RYM album has the Now screen
 async function shuffle() {
-  const want = pfName(); let pool;
-  try { pool = await pfPool(); } catch (e) { return toast(e.message); }
-  if (pfName() !== want) return;
-  if (!pool.length) return toast(PF.src === "favs" ? (PF.flt === "all" ? "Nothing saved yet. Star a genre, or keep a RYM album, first." : `Nothing you saved is ${FLTS.find(x => x[0] === PF.flt)[1]}. Pick All, or save more.`) : "Nothing in " + pfName() + ".");
-  if (PF.src === "spotify") return playEnGenre(pickFresh(pool, g => g === playing && !rymLive, g => PF.flt !== "all" && heard.has(g.slug)));
-  if (PF.src === "rym") { const g = pickFresh(pool, g => rymLive && RYMMode.now() && RYMMode.now().slug === g.slug, g => rymHeard.has(g.slug)); return playRym(g.slug, null); }
-  const cur = rymLive ? (RYMMode.now() || {}).slug : playing && playing.slug;
-  const f = pickFresh(pool, x => (x.en || x.rym).slug === cur, x => x.en ? heard.has(x.en.slug) : rymHeard.has(x.rym.slug));
-  return f.en ? playEnGenre(f.en) : playRym(f.rym.slug, f.key);
+  if (isRym() && hasRym()) {
+    try { await rymIndex(); } catch (e) { return toast(e.message); }
+    const pool = (RYMMode.list().length ? RYMMode.list() : RYMMode.all()).filter(g => g._play > 0); if (!pool.length) return toast("Nothing in the list plays here.");
+    return playRym(pickFresh(pool, g => rymOn() && RYMMode.now().slug === g.slug, g => rymHeard.has(g.slug)).slug, null);
+  }
+  playEnGenre(pickFresh(results.length ? results : G, g => g === playing && !rymOn(), g => !isExplore() && heard.has(g.slug)));
 }
 function playEnGenre(g) {
   if (!g) return;
@@ -763,12 +851,11 @@ function playEnGenre(g) {
 // a RYM genre's top album (or the album kept), on the Now screen whatever tab shows: in the Spotify app, or YouTube's video
 function playRym(slug, key, goingBack) {
   if (!hasRym()) return toast("RYM is not installed in this build.");
-  const was = rymLive && RYMMode.now(); if (was && !goingBack) { rymBack.push({ slug: was.slug, key: RYMMode.favKey() }); if (rymBack.length > 100) rymBack.shift(); }
+  ctx = null; story = null; const was = rymLive && RYMMode.now(); if (was && !goingBack) { rymBack.push({ slug: was.slug, key: RYMMode.favKey() }); if (rymBack.length > 100) rymBack.shift(); }
   turn++; quitSounds(); quietMusic(); rymLive = true; rymHeard.add(slug); store.set("en-last-rym", { slug, key }); store.set("en-last-src", "rym");
   return RYMMode.playOn(slug, key).then(r => {
     if (!r) { toast("Nothing of it plays here."); rymLive = false; }
     else store.set("en-last-rym", { slug, key, name: r.g.name, album: r.a.album || "", artist: r.a.artist || "" });
-    if (r) { const k = RYMMode.favKey(); rymHist = [{ slug, k, album: r.a.album || "", artist: r.a.artist || "", name: r.g.name, at: Date.now() }, ...rymHist.filter(h => h.k !== k)].slice(0, 200); store.set("en-rym-hist", rymHist); if (view === "library" && libTab === "history") renderLibrary(); }
     spSong = null; spSongCheck(2500); renderNow();
   }, e => { rymLive = false; toast(e.message || "RYM didn't load."); renderNow(); });
 }
@@ -794,24 +881,34 @@ function rymAlbum(d) { // the genre's next (or previous) album; past its last, a
   const r = RYMMode.now(); if (!r) return;
   if (d < 0) { const b = rymBack.pop(); return b ? playRym(b.slug, b.key, true) : toast("Nothing to go back to."); }
   const key = RYMMode.stepKey(1);
+  if (rymNext({ slug: r.slug }, r)) return;
   if (key) return playRym(r.slug, key);
-  if (PF.src !== "spotify") return shuffle();
-  loadRym().then(rg => { const test = rymTest(rymFlt), pool = rg.filter(g => g._play > 0 && (!test || test(g))); if (!pool.length) return; const g = pickFresh(pool, g => g.slug === r.slug, g => rymHeard.has(g.slug)); toast(`That was ${r.genre}'s last album. On to ${g.name}.`); playRym(g.slug, null); }, e => toast(e.message));
+  rymIndex().then(rg => { const test = rymTest(rymFlt), pool = rg.filter(g => g._play > 0 && (!test || test(g))); if (!pool.length) return; const g = pickFresh(pool, g => g.slug === r.slug, g => rymHeard.has(g.slug)); toast(`That was ${r.genre}'s last album. On to ${g.name}.`); playRym(g.slug, null); }, e => toast(e.message));
 }
 setInterval(() => { if (!document.hidden && view === "now" && spAlbum()) spSongCheck(0); }, 15000);
-// Keep playing at a genre's last album: on to another genre the way the round button goes (Shuffle picks from: RYM keeps it RYM)
+// What plays next goes on past an album, and past a genre's last one
+if (window.RYMMode) RYMMode.onNext(rymNext);
 if (window.RYMMode && RYMMode.onGenreEnd) RYMMode.onGenreEnd(() => { rymAlbum(1); return true; });
-addEventListener("rym-now", () => { rymLive = !!(RYMMode.onNow() && RYMMode.now()); renderNow(); }); // an album from a genre's page too
+let rymWas = "";
+addEventListener("rym-now", () => { // an album started from a page or a list too
+  const r = RYMMode.now(); rymLive = !!(RYMMode.onNow() && r);
+  if (rymLive && r.playing && RYMMode.favKey() !== rymWas) { // into the history, and where to go on from next time
+    const k = rymWas = RYMMode.favKey(); store.set("en-last-src", "rym"); store.set("en-last-rym", { slug: r.slug, key: k, name: r.genre, album: r.album, artist: r.artist });
+    rymHist = [{ slug: r.slug, k, album: r.album, artist: r.artist, name: r.genre, at: Date.now() }, ...rymHist.filter(h => h.k !== k)].slice(0, 200); store.set("en-rym-hist", rymHist);
+  }
+  renderNow();
+});
 const songOf = g => ({ t: g.track, a: g.artist, p: g.preview || "", u: g.url || "", i: g.track_id || "", g: g.slug, v: g.via || "" });
 const songFrom = s => ({ track: s.t, artist: s.a, track_id: s.i || (s.p ? "p:" + s.p : "u:" + s.u), preview: s.p || "", url: s.u || "", page: "", via: s.v || (s.u ? (/archive\.org/.test(s.u) ? "free release" : "Apple preview") : "") });
+function playStored(s) { const g = bySlug.get(s.g); if (!g) return toast("That genre isn't here any more."); story = null; ctx = null; const t = turn; loadSongs(g).then(() => { if (t === turn) playSong(g, adopt(g, songFrom(s))); }); } // one kept song
 const songKey = s => s.i || s.p || s.u;
-function playList(name, list, at) { // My songs or History: plays down the list
+function playList(name, list, at) { // Saved songs or your history: plays down the list
   if (!list.length) return;
   const item = list[at], g = bySlug.get(item.g); if (!g) return toast("That genre isn't here any more.");
   story = null; const t = turn;
   loadSongs(g).then(() => { if (t !== turn) return; const n = adopt(g, songFrom(item)); playSong(g, n); ctx = { name, list, at }; queueNext(); renderNow(); });
 }
-function listNext(isAuto) { if (!ctx) return; if (ctx.at + 1 >= ctx.list.length) { const name = ctx.name; ctx = null; toast(`That was the end of ${name}.`); return isAuto ? nextSong(true) : null; } playList(ctx.name, ctx.list, ctx.at + 1); }
+function listNext(isAuto) { if (!ctx) return; if (ctx.at + 1 >= ctx.list.length) { const name = ctx.name; ctx = null; toast(`That was the end of ${name.toLowerCase()}.`); return isAuto ? nextSong(true) : null; } playList(ctx.name, ctx.list, ctx.at + 1); }
 
 // ---- events from the phone's player (and the <audio> stand-in)
 window.fromNative = ev => {
@@ -880,16 +977,20 @@ Sp.ontrack = () => { if (full && eng === SPP) {
 } };
 Sp.onfail = e => { if (full && eng === SPP && playing) { toast(e.message || "Spotify couldn't play it."); clip(playing); } };
 Sp.onchange = msg => { if (msg) toast(msg); renderSettings(); renderNow(); };
-$("ytToPreview").onclick = () => { if (playing) clip(playing); };
 
 // ---------- favorites and history
-let favG = store.get("en-favG", []), favS = store.get("en-favS", []), hist = store.get("en-hist", []), rymHist = store.get("en-rym-hist", []); // rymHist: RYM albums played, newest first
+let favG = store.get("en-favG", []), favS = store.get("en-favS", []), hist = store.get("en-hist", []), rymHist = store.get("en-rym-hist", []), sndHist = store.get("en-sound-hist", []); // rymHist, sndHist: RYM albums and sounds played, newest first
 const saveFavs = () => { store.set("en-favG", favG); store.set("en-favS", favS); GistSync.changed(); };
-const isFavG = slug => favG.includes(slug), isFavS = s => favS.some(o => songKey(o) === songKey(s));
-function starGenre(g) { const on = isFavG(g.slug); favG = on ? favG.filter(k => k !== g.slug) : [g.slug, ...favG]; saveFavs(); toast(on ? `Took ${g.genre} out of your Library` : `Starred ${g.genre}. It's in your Library`); renderNow(); renderPage(); }
+const rymHeart = slug => { const g = bySlug.get(slug), x = g && twins.get(g.i); return x && window.RYMMode && RYMMode.isFav("g|" + x.slug) ? "g|" + x.slug : ""; }; // kept as RYM's genre, which is the same one
+const isFavG = slug => favG.includes(slug) || !!rymHeart(slug), isFavS = s => favS.some(o => songKey(o) === songKey(s));
+function starGenre(g) {
+  const on = isFavG(g.slug), as = rymHeart(g.slug); favG = on ? favG.filter(k => k !== g.slug) : [g.slug, ...favG];
+  if (as) { store.set("en-rym-favs", store.get("en-rym-favs", []).filter(f => f.k !== as)); dispatchEvent(new CustomEvent("en-favs", { detail: { from: "library" } })); }
+  saveFavs(); toast(on ? `Took ${g.genre} out of your Library` : `Kept ${g.genre} in your Library`); renderLibList(); renderNow();
+}
 function likeSong(s) {
   const on = isFavS(s); favS = on ? favS.filter(o => songKey(o) !== songKey(s)) : [s, ...favS]; saveFavs();
-  toast(on ? `Took “${s.t}” out of your Library` : `Kept “${s.t}” in your Library`); renderNow();
+  toast(on ? `Took “${s.t}” out of your Library` : `Kept “${s.t}” in your Library`); renderLibList(); renderNow();
   if (!on && Sp.status().linked && spId(s.i)) Sp.save(s.i, true).then(() => toast(`Kept “${s.t}” in your Library and in Spotify's`), () => {});
 }
 function heardLater(g) { // into the history once it has played for 5 seconds
@@ -897,123 +998,104 @@ function heardLater(g) { // into the history once it has played for 5 seconds
   setTimeout(() => {
     if (t !== turn || playing !== g || g.track_id !== id || isPaused()) return;
     hist.unshift({ ...songOf(g), at: Date.now() }); if (hist.length > 1000) hist.length = 1000; store.set("en-hist", hist);
-    if (view === "library" && libTab === "history") renderLibrary();
   }, 5000);
+}
+function heardSound(f) { // a sound, likewise
+  setTimeout(() => { const s = soundsOn() && Sounds.now(); if (!s || s.key !== f.k || !s.playing) return; sndHist = [{ ...f, at: Date.now() }, ...sndHist.filter(h => h.k !== f.k)].slice(0, 200); store.set("en-sound-hist", sndHist); }, 5000);
 }
 
 // =====================================================================
-// SCREENS
+// SCREENS: Now, Explore and Library, Settings behind Now's gear, and the pages over them
 // =====================================================================
 let view = "now";
-const VIEWS = ["now", "explore", "sounds", "library", "more"];
+const VIEWS = ["now", "explore", "library", "more"];
 function show(v) {
-  view = v; closePage(true); // RYM's list stays open behind the other tabs, scrolled where it was
-  if (v === "explore" && isRym()) document.body.dataset.mode = "rym";
-  else if (isRym()) document.body.dataset.mode = "explore";
-  for (const k of VIEWS) { $("v-" + k).hidden = k !== v; $("t-" + k).setAttribute("aria-pressed", k === v); }
-  if (v === "explore") {
-    if (isRym()) { $("q").placeholder = "RYM genres"; if (window.RYMMode && !RYMMode.isOpen()) { rymOnly(); RYMMode.open({ q: $("q").value }); } if (window.RYMMode) $("fBadge").hidden = RYMMode.tier() === "all"; }
-    else { $("rymWrap").hidden = true; renderList(); }
-  }
-  if (v === "library") renderLibrary(); if (v === "more") renderSettings(); if (v === "sounds" && window.Sounds) Sounds.render(true);
+  view = v; closePage(true); hideHits();
+  for (const k of VIEWS) { $("v-" + k).hidden = k !== v; const t = $("t-" + k); if (t) t.setAttribute("aria-pressed", k === v || k === "now" && v === "more"); }
   renderNow();
+  if (v === "explore") renderExplore(); if (v === "library") renderLibrary(); if (v === "more") renderSettings();
 }
-for (const k of VIEWS) $("t-" + k).onclick = () => show(k);
+for (const k of ["now", "explore", "library"]) $("t-" + k).onclick = () => show(k);
+$("gear").onclick = () => show("more"); $("moreBack").onclick = () => show("now");
 const PAL = c => { const r = document.documentElement.style; r.setProperty("--accent", c); r.setProperty("--on", onColor(c)); };
 const mmss = s => !isFinite(s) || s < 0 ? "0:00" : Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+// the fingerprint of a genre: five petals, one per sound score
+const sv = (tag, a = {}, ...kids) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); e.append(...kids); return e; };
+const petals = g => SOUND.map((d, i) => { const len = 48 * (.2 + .8 * g[d] / 100), w = 48 * .2 + len * .16; return sv("path", { d: `M0 0C${-w} ${-len * .35} ${-w} ${-len * .95} 0 ${-len}C${w} ${-len * .95} ${w} ${-len * .35} 0 0Z`, transform: `rotate(${i * 72})` }); });
+const REALM_SAY = { animals: "Animals", languages: "Languages", earth: "Earth", places: "Radio", instruments: "Instruments" };
+const REALM_TINT = { animals: "#2b7a4b", languages: "#7a4fc2", earth: "#23808b", places: "#2f6fb5", instruments: "#9a6f1f" };
+
+// ---------- Now: what plays, whatever it is. Everything on the screen and on the small player comes from nowIs()
 function whereText(g) {
   if (ctx) return `${ctx.name} · ${ctx.at + 1} of ${ctx.list.length}`;
   if (story && story.g === g) return `Its artists · ${story.at + 1} of ${story.list.length}`;
   if (isWeird() && g.score >= 0 && match[g.i]) return `Weird · ${Math.round(g.score)} of 100`;
-  if (isUnder() && g.uscore != null && match[g.i]) return `Underground · ${Math.round(g.uscore)}`;
+  if (isUnder() && g.uscore != null && match[g.i]) return `Underground · ${Math.round(g.uscore)} of 100`;
   if (isWorld() && g.world && match[g.i]) return g.places.join(", ");
   return `Number ${num(g.rank)} of ${num(N)}`;
 }
+function nowIs() {
+  const s = soundsOn() && Sounds.now();
+  if (s) return { src: "sound", title: s.title, by: s.by, chip: s.group, color: s.color, icon: s.realm, on: s.playing, where: s.where, kept: s.kept, keep: () => Sounds.heart(), open: () => Sounds.reveal(), prev: true, label: "sound" };
+  if (rymOn()) {
+    const r = RYMMode.now(), sp = r.type === "spotify" && spSong && spSong.album ? spSong : null, song = r.song ? r.song.title : sp ? sp.title : "", o = rymAt.get(r.slug), key = RYMMode.favKey();
+    const songs = spAlbum() || r.type === "youtube" && ((RYMMode.progress && RYMMode.progress()) || { songs: [] }).songs.length > 1;
+    return { src: "rym", title: song || r.album || r.genre, by: [r.artist, song ? r.album : ""].filter(Boolean).join(" · "), artist: r.artist, chip: r.genre, color: r.color || rymColor(r.slug), g: o && o.g, on: !!r.playing, yt: r.type === "youtube",
+      where: r.msg || (r.type === "spotify" ? "Spotify" : r.type === "youtube" ? "YouTube" : "Deezer"), kept: RYMMode.isFav(key), keep: () => toast(RYMMode.favNow() ? "Kept in your Library" : "Took it out of your Library"), open: () => openRym(r.slug), prev: songs || rymBack.length > 0, label: songs ? "song" : "album" };
+  }
+  const g = playing;
+  if (g) {
+    const f = songOf(g), withThem = g.of && Apple.norm(g.of) !== Apple.norm(g.artist);
+    return { src: "song", title: g.track || g.genre, by: (withThem ? `${g.artist} (with ${g.of})` : g.artist) || "", artist: artistOf(g), chip: g.genre, color: g.color, g, on: !isPaused(), yt: full && eng === YTP, where: (failed === g ? "Can't play this one · " : "") + whereText(g) + (full ? eng === SPP ? " · Spotify" : " · YouTube" : ""),
+      kept: isFavS(f), keep: () => likeSong(f), open: () => openPage(g), prev: back.length > 0, label: "song" };
+  }
+  const lr = store.get("en-last-src", "en") === "rym" && hasRym() && store.get("en-last-rym"); // where you left off
+  if (lr && lr.name) return { idle: true, title: lr.album || lr.name, by: lr.artist, artist: lr.artist, chip: lr.name, where: "Press play to go on", open: () => openRym(lr.slug) };
+  const last = store.get("en-last"), l = last && bySlug.get(last.g);
+  if (l) return { idle: true, title: last.s ? last.s.t : l.track, by: last.s ? last.s.a : l.artist, artist: last.s ? last.s.a : l.artist, chip: l.genre, color: l.color, g: l, where: "Press play to go on", open: () => openPage(l) };
+  return { idle: true, title: "Press play to start", by: "6,291 genres, one song at a time", chip: "Every Noise", where: "", open: () => show("explore") };
+}
+let glyphOf = null;
 function renderNow() {
   setTimeout(syncExt);
-  if (rymOn()) return renderRymNow();
-  $("rymNow").hidden = true; $("likeGenre").hidden = false; $("keepBtn").parentNode.style.display = "";
-  const g = playing, on = !!g && !isPaused(), yt = full && eng === YTP && !!g;
-  $("keepBtn").setAttribute("aria-pressed", !!keep); $("stayBtn").setAttribute("aria-pressed", !!stay);
-  if (g) {
-    PAL(g.color);
-    $("gName").textContent = g.genre; $("sTitle").textContent = g.track || ""; $("sArtist").textContent = (g.of && Apple.norm(g.of) !== Apple.norm(g.artist) ? `${g.artist} (with ${g.of})` : g.artist) || "";
-    $("fWhere").textContent = (failed === g ? "Can't play this one · " : "") + whereText(g) + (full ? eng === SPP ? " · Spotify" : " · YouTube" : "");
-    $("ytSong").textContent = `${g.track} · ${g.artist}`;
-  }
-  $("fOpen").hidden = !g; $("face").hidden = yt; $("ytLine").hidden = !yt; $("ytToPreview").hidden = !!(g && g.yt); if (yt) $("ytCard").hidden = false; $("v-now").classList.toggle("ytOn", !$("ytCard").hidden); $("sArtist").disabled = !g;
+  const n = nowIs(), on = !!n.on;
+  if (n.color) PAL(n.color);
+  $("gName").textContent = n.chip; $("sTitle").textContent = n.title; $("sArtist").textContent = n.by || ""; $("sArtist").disabled = !n.artist; $("fWhere").textContent = n.where;
+  const face = n.g || n.icon || "x"; // what is drawn on the colour: a genre's petals, or its kind of sound
+  if (face !== glyphOf) { glyphOf = face; $("glyph").setAttribute("class", n.g ? "petals" : "ic"); $("glyph").setAttribute("viewBox", n.g ? "-50 -50 100 100" : "0 0 24 24"); $("glyph").replaceChildren(...(n.g ? petals(n.g) : [sv("use", { href: "#i-" + (n.icon || "wave") })])); }
+  $("rymNow").hidden = n.src !== "rym" || !$("rymNow").childElementCount;
+  const enYt = n.src === "song" && n.yt; $("face").hidden = !!n.yt; $("ytCard").hidden = !enYt; $("v-now").classList.toggle("ytOn", !!n.yt); $("v-now").dataset.src = n.src || "";
   for (const b of [$("toggle"), $("miniToggle")]) { setIc(b, on ? "pause" : "play"); b.setAttribute("aria-label", on ? "Pause" : "Play"); }
-  const s = g && songOf(g), fs = !!s && isFavS(s), fg = !!g && isFavG(g.slug);
-  $("likeSong").disabled = !g; $("likeSong").setAttribute("aria-pressed", fs); $("likeSong").setAttribute("aria-label", fs ? "In your Library" : "Keep this song");
-  $("likeGenre").disabled = !g; $("likeGenre").setAttribute("aria-pressed", fg); $("likeGenre").setAttribute("aria-label", fg ? "In your genres" : "Star this genre");
-  $("next").disabled = $("byNext").disabled = !g; $("prev").disabled = !back.length;
-  $("byNext").setAttribute("aria-pressed", stay); setIc($("byNext"), "person"); $("byNext").setAttribute("aria-label", "Another song by this artist"); $("next").setAttribute("aria-label", "Next song"); $("prev").setAttribute("aria-label", "Back");
-  renderPF();
+  $("like").disabled = !n.keep; $("like").setAttribute("aria-pressed", !!n.kept); $("like").setAttribute("aria-label", n.kept ? "In your Library. Press to take it out" : "Keep it in your Library");
+  const what = n.label || "song"; $("next").disabled = !!n.idle; $("prev").disabled = !n.prev;
+  $("next").setAttribute("aria-label", "Next " + what); $("prev").setAttribute("aria-label", what === "song" ? "Back a song" : "Back"); $("miniNext").setAttribute("aria-label", "Next " + what);
+  const [next, how] = nextSay(); $("upTxt").textContent = next ? "Next: " + next : "What plays next"; $("upHow").textContent = how; $("setNextSub").textContent = how;
   // the small player under the other screens
-  const mini = !!g && (view !== "now" || !$("page").hidden);
-  $("mini").hidden = !mini; document.body.classList.toggle("mini", mini);
+  const mini = !n.idle && (view !== "now" || !$("page").hidden), m = $("mini");
+  m.hidden = !mini; document.body.classList.toggle("mini", mini);
   { // YouTube's video moves into the small player and back, still playing (moveBefore keeps it running)
-    const card = $("ytCard"), box = $("miniVid"), inMini = mini && yt && !card.hidden && !!box.moveBefore;
+    const card = $("ytCard"), box = $("miniVid"), inMini = mini && enYt && !!box.moveBefore;
     if (inMini && card.parentNode !== box) box.moveBefore(card, null);
-    else if (!inMini && card.parentNode === box) $("v-now").moveBefore(card, $("ytLine"));
-    $("mini").classList.toggle("vid", inMini); document.body.classList.toggle("minivid", inMini);
+    else if (!inMini && card.parentNode === box) $("v-now").moveBefore(card, $("rymNow"));
     const fold = inMini && store.get("miniFold", false);
+    m.classList.toggle("vid", inMini); document.body.classList.toggle("minivid", inMini); m.classList.toggle("folded", fold); document.body.classList.toggle("minifold", fold);
     $("miniFold").hidden = !inMini; $("miniFold").setAttribute("aria-label", fold ? "Show the video" : "Fold the video away");
-    $("mini").classList.toggle("folded", fold); document.body.classList.toggle("minifold", fold);
   }
-  if (g) { $("miniTitle").textContent = g.track || g.genre; $("miniSub").textContent = `${g.artist} · ${g.genre}`; $("miniDot").style.background = g.color; }
-  $("miniNext").setAttribute("aria-label", "Next song");
-  if (window.Sounds) Sounds.mini(); // a sound from the Sounds tab shows there instead
-  showUpNext();
+  if (mini) { $("miniTitle").textContent = n.title; $("miniSub").textContent = [n.by, n.chip].filter(Boolean).join(" · "); $("miniDot").textContent = (/[\p{L}\p{N}]/u.exec(n.by || n.chip || "") || ["♪"])[0].toUpperCase(); }
+  drawMap(); markRows();
   tick();
 }
-// what Keep playing plays when this song ends, worked out the way ended() goes on
-function upNext() {
-  const g = playing; if (!g || rymOn()) return "";
-  if (!keep) return "Nothing. Keep playing is off";
-  if (fwd.length) return "The song you stepped back from";
-  if (story && story.g === g && story.list[story.at + 1]) return "A song by " + story.list[story.at + 1];
-  if (ctx) { const it = ctx.list[ctx.at + 1]; return it ? `${it.t}, ${it.a}` : `The end of ${ctx.name}`; }
-  if (stay) return "Another song by " + artistOf(g);
-  if (PF.src === "favs") return "Another pick from your Library";
-  const done = (ranIn === g ? ran : 0) + (g.track_id !== lastId || ranIn !== g ? 1 : 0);
-  if (auto && PF.src === "spotify" && PF.flt !== "all" && done >= autoN) {
-    const to = S.mode === PF.flt && match[g.i] ? stepOf(g) : null, how = { weird: "Weirder", underground: "Deeper", world: "Travel on" }[PF.flt];
-    return to ? `${how}: ${to.genre}` : `Another ${FLTS.find(x => x[0] === PF.flt)[1]} genre`;
-  }
-  const n = g.songs ? freshIn(g) : -1;
-  if (n >= 0) { const s = g.songs[n]; return `${s.track}, ${s.artist}`; }
-  return "More from " + g.genre;
-}
-function showUpNext() { let t = ""; try { t = upNext(); } catch {} $("upNext").hidden = !t; $("upTxt").textContent = t; $("upNext").disabled = !keep; }
-$("upNext").onclick = () => { if (keep) next(); };
-function renderRymNow() { // a RYM album from Play from: the genre, the album and its artist; the player under them
-  const r = RYMMode.now(), on = !!r.playing, yt = r.type === "youtube";
-  if (r.color) PAL(r.color);
-  const sp = r.type === "spotify" && spSong && spSong.album ? spSong : null, song = r.song ? r.song.title : sp ? sp.title : "";
-  $("gName").textContent = r.genre; $("sTitle").textContent = song || r.album || ""; $("sArtist").textContent = r.artist || ""; $("sArtist").disabled = true;
-  $("fWhere").textContent = "RYM · " + (song ? r.album + " · " : "") + (r.msg || (r.type === "spotify" ? "In the Spotify app" : r.type === "youtube" ? "YouTube" : "Deezer"));
-  $("fOpen").hidden = false; $("face").hidden = yt; $("ytCard").hidden = true; $("ytLine").hidden = true; $("rymNow").hidden = false;
-  $("v-now").classList.toggle("ytOn", yt);
-  for (const b of [$("toggle"), $("miniToggle")]) { setIc(b, on ? "pause" : "play"); b.setAttribute("aria-label", on ? "Pause" : "Play"); }
-  const fav = RYMMode.isFav(RYMMode.favKey());
-  $("likeSong").disabled = true; $("likeSong").setAttribute("aria-pressed", false);
-  $("likeGenre").disabled = false; $("likeGenre").setAttribute("aria-pressed", fav); $("likeGenre").setAttribute("aria-label", fav ? "In your Library" : "Keep this album");
-  const songs = spAlbum() || r.type === "youtube" && RYMMode.progress && (RYMMode.progress() || { songs: [] }).songs.length > 1;
-  $("next").disabled = false; $("prev").disabled = !songs && !rymBack.length; $("keepBtn").parentNode.style.display = "none"; // Keep playing and Same artist are for Every Noise's songs
-  $("next").setAttribute("aria-label", songs ? "Next song" : "Next album"); $("prev").setAttribute("aria-label", songs ? "Back a song" : "Previous album");
-  $("byNext").disabled = false; setIc($("byNext"), "library"); $("byNext").setAttribute("aria-pressed", false); $("byNext").setAttribute("aria-label", "Next album in " + r.genre);
-  renderPF();
-  const mini = view !== "now" || !$("page").hidden;
-  $("mini").hidden = !mini; document.body.classList.toggle("mini", mini); $("mini").classList.remove("vid", "folded"); document.body.classList.remove("minivid", "minifold"); $("miniFold").hidden = true;
-  $("miniTitle").textContent = r.album || r.genre; $("miniSub").textContent = `${r.artist} · ${r.genre}`; $("miniDot").style.background = r.color || "var(--accent)";
-  $("seek").value = 0; $("seek").style.setProperty("--p", "0%"); $("tPos").textContent = $("tDur").textContent = "";
-  if (window.Sounds) Sounds.mini();
+const soundsOn = () => !!window.Sounds && Sounds.on();
+function timeNow() { // [where, how long] of what plays, or null when nobody says
+  if (soundsOn()) { const d = Sounds.dur(); return d ? [Sounds.pos(), d] : null; }
+  if (rymOn()) { const p = RYMMode.progress && RYMMode.progress(); return p && p.dur ? [p.pos, p.dur] : null; }
+  return playing ? [pos(), dur()] : null;
 }
 function tick() {
-  if (rymOn()) return;
-  const d = playing ? dur() : 0, p = playing ? pos() : 0;
-  if (!seeking) { const v = d ? Math.min(1000, p / d * 1000) : 0; $("seek").value = v; $("seek").style.setProperty("--p", v / 10 + "%"); $("miniBar").style.setProperty("--p", (window.Sounds && Sounds.on() ? Sounds.bar() : v / 10) + "%"); $("tPos").textContent = mmss(p); }
+  const t = timeNow(), idle = !anyOn(); $("seekRow").hidden = !t && !idle;
+  const [p, d] = t || [0, 0], v = d ? Math.min(1000, p / d * 1000) : 0;
+  $("miniBar").style.setProperty("--p", v / 10 + "%");
+  if (!seeking) { $("seek").value = v; $("seek").style.setProperty("--p", v / 10 + "%"); $("tPos").textContent = mmss(p); }
   $("tDur").textContent = mmss(d);
 }
 setInterval(() => { if (!document.hidden && ((view === "now" && $("page").hidden) || !$("mini").hidden)) tick(); }, 500);
@@ -1046,76 +1128,108 @@ window.Scrub = (zone, input, o) => { // o: can() something to move; move(v) the 
   zone.addEventListener("pointercancel", stop); // the page took the finger for scrolling
   return { dragging: () => drag };
 };
-{ // the Now screen's seek bar
+{ // the Now screen's seek bar: a song, a RYM album on YouTube, or a sound
   const bar = $("seek"); let lastGo = 0;
-  const show = v => { bar.value = v; bar.style.setProperty("--p", v / 10 + "%"); $("tPos").textContent = mmss(v / 1000 * dur()); };
-  const go = v => { const d = dur(); lastGo = Date.now(); if (playing && d > 0) (full ? eng : NP).seek(v / 1000 * d); };
-  Scrub($("seekZone"), bar, { can: () => !rymOn() && !!playing && dur() > 0, move: v => { seeking = true; show(v); }, go, end: () => { seeking = false; tick(); } });
-  bar.oninput = e => { $("tPos").textContent = mmss(e.target.value / 1000 * dur()); };
+  const len = () => (timeNow() || [0, 0])[1];
+  const show = v => { bar.value = v; bar.style.setProperty("--p", v / 10 + "%"); $("tPos").textContent = mmss(v / 1000 * len()); };
+  const go = v => { const d = len(), s = v / 1000 * d; lastGo = Date.now(); if (d > 0) soundsOn() ? Sounds.seek(s) : rymOn() ? RYMMode.seek(s) : (full ? eng : NP).seek(s); };
+  Scrub($("seekZone"), bar, { can: () => len() > 0, move: v => { seeking = true; show(v); }, go, end: () => { seeking = false; tick(); } });
+  bar.oninput = e => { $("tPos").textContent = mmss(e.target.value / 1000 * len()); };
   bar.onchange = e => { if (Date.now() - lastGo > 600) go(+e.target.value); }; // keyboard and screen readers: no finger reaches the slider itself
 }
-const soundsOn = () => window.Sounds && Sounds.on();
-$("toggle").onclick = toggle; $("miniToggle").onclick = () => soundsOn() ? Sounds.toggle() : toggle(); $("next").onclick = next; $("miniNext").onclick = () => soundsOn() ? Sounds.next() : next(); $("prev").onclick = goBack;
-$("shuffle").onclick = () => shuffle(); $("byNext").onclick = () => rymOn() ? rymAlbum(1) : nextBy();
-// the ways to play, always on the Now screen: Keep playing and Stay with the artist
-$("keepBtn").onclick = () => setKeep(!keep); $("stayBtn").onclick = () => setStay(!stay);
-$("likeSong").onclick = () => !rymOn() && playing && likeSong(songOf(playing));
-$("likeGenre").onclick = () => { if (rymOn()) { toast(RYMMode.favNow() ? "Kept in your Library" : "Taken out of your Library"); return renderNow(); } if (playing) starGenre(playing); };
-$("gName").onclick = $("fOpen").onclick = () => { if (rymOn()) return openRymFav({ slug: RYMMode.now().slug }); if (playing) openPage(playing); };
-$("miniOpen").onclick = () => soundsOn() ? Sounds.reveal() : show("now");
-$("sArtist").onclick = () => playing && artistSheet(playing, artistOf(playing));
-$("nowMore").onclick = () => sheet("Playing", body => {
-  const g = playing, out = [];
-  const rn = rymOn() ? RYMMode.now() : null;
-  if (rn) {
-    out.push(el("h3", { textContent: rn.album || rn.genre }), el("div", { className: "card" },
-      opt("compass", "Its genre's page", `${rn.genre}: all its albums, its history`, () => { closeSheet(); openRymFav({ slug: rn.slug }); }),
-      opt("search", "Find it on YouTube", "Opens YouTube's search", () => openOut("https://www.youtube.com/results?search_query=" + encodeURIComponent(`${rn.artist} ${rn.album}`)))));
-    return body.append(...out);
+$("toggle").onclick = $("miniToggle").onclick = () => soundsOn() ? Sounds.toggle() : toggle();
+$("next").onclick = $("miniNext").onclick = () => soundsOn() ? Sounds.next() : next(); $("prev").onclick = () => soundsOn() ? Sounds.prev() : goBack();
+$("like").onclick = () => { const n = nowIs(); if (n.keep) { n.keep(); renderNow(); } };
+$("nPage").onclick = $("face").onclick = () => nowIs().open();
+$("miniOpen").onclick = () => show("now");
+$("sArtist").onclick = () => { const n = nowIs(); if (n.artist) openPage({ k: "who", id: n.artist }); };
+$("upNext").onclick = nextSheet; $("setNext").onclick = nextSheet;
+$("nowMore").onclick = () => { const n = nowIs(); sheet(n.title, body => {
+  const g = playing, go = fn => () => { closeSheet(); fn(); }, yt = "https://www.youtube.com/results?search_query=", out = [];
+  if (n.artist) out.push(opt("person", n.artist, "The artist's page", go(() => openPage({ k: "who", id: n.artist }))));
+  if (n.open && n.chip !== "Every Noise") out.push(opt(n.src === "sound" ? n.icon : "map", n.chip, n.src === "sound" ? "Where it is in Sounds" : "The genre's page", go(n.open)));
+  if (n.src === "sound") { const s = Sounds.now(); if (s && s.src) out.push(opt("globe", "Where it comes from", s.site, () => openOut(s.src))); }
+  if (n.src === "rym") {
+    const r = RYMMode.now(), slug = r.slug, k = RYMMode.favKey();
+    out.push(opt("disc", r.album || "The album", "The album's page", go(() => openPage({ k: "album", id: r.album, by: r.artist }))),
+      opt("next", "Next album in " + r.genre, "", go(() => { const key = RYMMode.stepKey(1); key ? playRym(slug, key) : rymAlbum(1); })),
+      keepRow(() => isFavRym(slug), r.genre, () => rymGenreFav(slug)),
+      opt("search", "Find it on YouTube", "Opens YouTube's search", () => openOut(yt + encodeURIComponent(`${r.artist} ${r.album}`))));
   }
-  if (g) {
+  if (n.src === "song") {
     const spOk = spId(g.track_id), q = encodeURIComponent(`${g.artist} ${g.track}`), st = Sp.status();
-    const list = [opt("search", "Find it on YouTube", "Opens YouTube's search", () => openOut("https://www.youtube.com/results?search_query=" + q))];
-    list.unshift(spOk ? opt("play", "Open in Spotify", "The Spotify app plays the whole song", () => Sp.openApp(g.track_id)) : opt("search", "Look for it on Spotify", "Opens Spotify's search", () => openOut("https://open.spotify.com/search/" + q)));
-    if (st.linked && spOk) list.push(opt("heart", "Save to your Spotify library", "", () => Sp.save(g.track_id, true).then(() => toast("Saved to your Spotify library"), e => toast(e.message))));
-    if (g.page) list.push(opt("globe", g.via === "Apple preview" ? "This song on Apple Music" : "This release on the Internet Archive", "", () => openOut(g.page)));
-    out.push(el("h3", { textContent: g.track }), el("div", { className: "card" }, ...list));
+    out.push(opt("person", "Another song by them", "Plays now, then goes on as before", go(() => nextBy())), keepRow(() => isFavG(g.slug), g.genre, () => starGenre(g)));
+    if (full && eng === YTP && !g.yt) out.push(opt("play", "Play the preview instead", "Thirty seconds, without YouTube", go(() => { if (playing) clip(playing); })));
+    out.push(spOk ? opt("play", "Open in Spotify", "The Spotify app plays the whole song", () => Sp.openApp(g.track_id)) : opt("search", "Look for it on Spotify", "Opens Spotify's search", () => openOut("https://open.spotify.com/search/" + q)));
+    if (st.linked && spOk) out.push(opt("heart", "Save to your Spotify library", "", () => Sp.save(g.track_id, true).then(() => toast("Saved to your Spotify library"), e => toast(e.message))));
+    out.push(opt("search", "Find it on YouTube", "Opens YouTube's search", () => openOut(yt + q)));
+    if (g.page) out.push(opt("globe", g.via === "Apple preview" ? "This song on Apple Music" : "This release on the Internet Archive", "", () => openOut(g.page)));
   }
-  body.append(...out);
-});
-let pressTimer = 0;
-$("shuffle").addEventListener("touchstart", () => { pressTimer = setTimeout(() => { pressTimer = -1; $("nowMore").click(); }, 550); }, { passive: true });
-$("shuffle").addEventListener("touchend", e => { if (pressTimer === -1) e.preventDefault(); clearTimeout(pressTimer); pressTimer = 0; });
+  body.append(el("div", { className: "card" }, ...out), btn("btn wide", "Play something at random", go(shuffle), "shuffle"));
+}); };
+const keepRow = (on, name, fn) => opt("heart", on() ? `Take ${name} out of your Library` : `Keep ${name} in your Library`, "", () => { fn(); refill(); }, on());
 
-// ---- one artist: their songs, staying with them, and their other genres
-function artistSheet(g, artist) {
-  sheet(artist, body => {
-    const box = el("div"), also = el("div");
-    body.append(el("div", { className: "card" }, sw("Stay with this artist", "Next plays their other songs", stay, v => { setStay(v); refill(); })), box, also);
-    box.append(el("p", { className: "quiet", textContent: "Finding their songs…" }));
-    artistSongs(g, artist).then(list => {
-      if (!box.isConnected) return;
-      const ul = el("ul", { className: "list" }), at = list.findIndex(x => playing === g && sameSong(x, g)), first = Math.max(8, at + 1);
-      let shown = first;
-      const foot = el("div", { className: "foot" }), grow = () => { ul.querySelectorAll("li").forEach((li, i) => { li.hidden = i >= shown; }); const left = list.length - Math.min(shown, list.length);
-        foot.replaceChildren(...(left > 0 ? [btn("link", `Show ${Math.min(10, left)} more`, () => { shown += 10; grow(); })] : []), ...(shown > first && list.length > first ? [btn("link", "Show fewer", () => { shown = first; grow(); box.scrollIntoView({ block: "start" }); })] : [])); };
-      for (const x of list) {
-        const on = playing === g && sameSong(x, g), li = el("li", { className: on ? "on" : "" });
-        const b = el("button", { className: "main" }, el("i", { className: "pi" }, ic(on && !isPaused() ? "pause" : "play")), el("span", {}, el("b", { textContent: x.track }), el("small", { textContent: [x.album || (Apple.norm(x.artist) !== Apple.norm(artist) ? "with " + x.artist : ""), x.via].filter(Boolean).join(" · ") || artist })));
-        b.disabled = !canHear(x); b.onclick = () => { if (on) play(g); else playBy(g, x); refill(); };
-        li.append(b); ul.append(li);
-      }
-      box.replaceChildren(el("h3", { textContent: plural(list.length, "song") }), ul, foot); grow();
-    }, () => { if (box.isConnected) box.replaceChildren(el("p", { className: "quiet", textContent: "Couldn't reach the song search." })); });
-    loadArtists().then(() => {
-      const a = findArtist(artist), list = a ? [...a.set].filter(i => i !== g.i).map(i => G[i]) : [];
-      if (!list.length || !also.isConnected) return;
-      also.append(el("h3", { textContent: "Also in" }), el("div", { className: "pills" }, ...list.slice(0, 24).map(o => btn("", o.genre, () => { closeSheet(); playArtist(o, artist); }))));
-    }, () => {});
-  }, true);
+// ---------- rows: the same everywhere. A tile with its kind, a name, a line; the heart or a play button at the end. A
+// press opens it (or plays it, when there is nothing to open), the tile always plays, and a long press shows what else
+function heartBtn(on, name, fn) { // the one heart, on any page and row
+  const b = el("button", { className: "tog heart" }, ic("heart")), set = () => { const v = !!on(); b.setAttribute("aria-pressed", v); b.setAttribute("aria-label", v ? `Take ${name} out of your Library` : `Keep ${name} in your Library`); };
+  set(); b.onclick = e => { e.stopPropagation(); fn(); set(); }; return b;
+}
+function hitRow(h) { // { icon, color, title, sub, open, play, on, heart, queue }
+  const tile = el("i", { className: "tile" + (h.icon === "disc" ? " sq" : "") }, ic(h.icon)); if (h.color) { tile.style.background = h.color; tile.style.color = onColor(h.color); }
+  const b = el("button", { className: "hit" }, tile, el("span", {}, el("b", { textContent: h.title }), h.sub ? el("small", { textContent: h.sub }) : null));
+  b.onclick = e => { const go = h.play && tile.contains(e.target) ? h.play : h.open || h.play; if (go) { go(); setTimeout(markRows, 60); } };
+  const p = !h.heart && h.play && h.open ? el("button", { className: "tog", ariaLabel: "Play " + h.title }, ic("play")) : null; if (p) p.onclick = () => { h.play(); setTimeout(markRows, 60); };
+  const row = el("div", { className: "hrow" }, b, p, h.heart || null); row._hold = () => h; if (h.on) { row._on = h.on; row._ic = p || tile; row._is = p ? "play" : h.icon; }
+  return row;
+}
+function markRows() { // which row plays, wherever rows are
+  const paused = !nowIs().on;
+  for (const r of document.querySelectorAll(".hrow")) if (r._on) { const on = !!r._on(); r.classList.toggle("on", on); setIc(r._ic, on ? paused ? "play" : "pause" : r._is); }
+}
+function rowSheet(h) {
+  sheet(h.title, body => body.append(el("div", { className: "card" }, ...[
+    h.play && opt("play", "Play it now", h.sub || "", () => { closeSheet(); h.play(); }),
+    h.play && opt("plus", "Add to the queue", queue.length ? `After ${plural(queue.length, "other")}` : "Plays when this one ends", () => { closeSheet(); addQueue({ title: h.title, sub: h.sub, run: h.play }); }),
+    h.open && opt("fwd", "Open it", "", () => { closeSheet(); h.open(); }),
+    ...(h.more ? h.more() : [])].filter(Boolean))));
+}
+{ // a long press on any row with more to offer
+  let t = 0, from = null, held = false;
+  const off = () => { clearTimeout(t); t = 0; };
+  addEventListener("pointerdown", e => { held = false; off(); const r = e.target.closest && e.target.closest(".hrow, .row, li"), hold = r && r._hold; if (!hold) return; from = [e.clientX, e.clientY]; t = setTimeout(() => { t = 0; held = true; rowSheet(hold()); }, 520); }, { passive: true });
+  addEventListener("pointermove", e => { if (t && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 9) off(); }, { passive: true });
+  addEventListener("pointerup", off); addEventListener("pointercancel", off);
+  addEventListener("click", e => { if (held) { held = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  addEventListener("contextmenu", e => { if (!(e.target.closest && e.target.closest("input, textarea, a"))) e.preventDefault(); });
 }
 
-// ---------- explore: the list, search, chips, modes, filters and order
+// ---------- Explore: one search over everything, and music or a world of sounds under it. Music is a map, a list or places,
+// of the genres Show and the filters leave
+let world = "music", exView = ["map", "list", "places"].includes(store.get("en-view")) ? store.get("en-view") : "map";
+const WORLDS = [["music", "Music", "disc"], ...Object.keys(REALM_SAY).map(k => [k, REALM_SAY[k], k])];
+$("worlds").replaceChildren(...WORLDS.map(([k, t, icon]) => { const b = el("button", {}, ic(icon), t); b.dataset.k = k; b.onclick = () => { setWorld(k); }; return b; }));
+function setWorld(k) { world = k; if (k !== "music") Sounds.set(k); hideHits(); renderExplore(); const b = [...$("worlds").children].find(x => x.dataset.k === k); if (b) b.scrollIntoView({ block: "nearest", inline: "center" }); }
+function setView(v) { exView = v; store.set("en-view", v); renderExplore(); }
+$("vMap").onclick = () => setView("map"); $("vList").onclick = () => setView("list"); $("vPlaces").onclick = () => setView("places");
+const MODES = { explore: ["All genres", "map", "Everything: 6,291 genres with songs, and the ones only RYM has, with albums"], weird: ["Weird", "dice", "The genres that fit in least: sounds like nothing else, or nobody knows it"],
+  underground: ["Underground", "dig", "Takes out what was made to sell, keeps what was made for its own sake"], world: ["World", "globe", "Music that belongs to a place: traditions, sacred music, local scenes"], rym: ["Only RYM", "disc", "RateYourMusic's genres and albums, and nothing else"] };
+const renderShow = () => { $("showLbl").textContent = isExplore() ? "all genres" : MODES[S.mode][0] + (isRym() && rymFlt !== "all" ? ", " + rymFlt : ""); };
+$("showBtn").onclick = () => sheet("Show", body => body.append(el("div", { className: "card" }, ...Object.entries(MODES).filter(([k]) => k !== "rym" || hasRym()).map(([k, [t, icon, why]]) => opt(icon, t, why, () => { closeSheet(); setMode(k); }, S.mode === k)))));
+function renderExplore() {
+  if (view !== "explore") return;
+  const snd = world !== "music", v = exView, rym = isRym();
+  for (const b of $("worlds").children) b.setAttribute("aria-pressed", b.dataset.k === world);
+  $("music").hidden = snd; $("sounds").hidden = !snd;
+  if (snd) return Sounds.render(true);
+  for (const [k, id] of [["map", "vMap"], ["list", "vList"], ["places", "vPlaces"]]) $(id).setAttribute("aria-pressed", k === v);
+  $("music").dataset.view = v; $("mapWrap").hidden = v !== "map"; $("placeWrap").hidden = v !== "places"; $("listHead").hidden = v !== "list";
+  LW.hidden = v !== "list" || rym; $("rymWrap").hidden = v !== "list" || !rym; $("empty").hidden = v === "places" || rym || results.length > 0;
+  renderShow(); renderChips();
+  if (hasRym() && !rymIx) rymIndex().catch(() => {});
+  if (v === "list") { $("sortBtn").textContent = sortName(); if (rym) { if (window.RYMMode) RYMMode.setSort(RYMMode.sort()); } else renderList(); }
+  else if (v === "map") mapSize(); else renderPlaces();
+}
 const RH = 50, LW = $("listWrap");
 function scoreOf(g) { return isWeird() ? Math.round(g.score) : isUnder() ? Math.round(g.uscore) : S.sort === "year" ? (g.year || "") : SOUND.includes(S.sort) ? Math.round(g[S.sort]) : ""; }
 function subOf(g) {
@@ -1124,115 +1238,272 @@ function subOf(g) {
   if (S.sort === "year" && g.year) return `Began ${g.year} · ${g.families[0] || ""}`;
   return [...g.families.slice(0, 1), ...g.regions.slice(0, 1)].join(" · ") || `Number ${num(g.rank)}`;
 }
+const genreHit = g => ({ icon: "map", color: g.color, title: g.genre, sub: plus("Genre", g.families[0]), open: () => openPage(g), play: () => playing === g && !rymOn() && !soundsOn() ? play(g) : startGenre(g), on: () => playing === g && !rymOn() && !soundsOn(), more: () => [keepRow(() => isFavG(g.slug), g.genre, () => starGenre(g)), opt("map", "Show it on the map", "", () => { closeSheet(); showOnMap(g); })] });
 let listAt = -1;
 function renderList() {
-  if (view !== "explore") return;
+  if (view !== "explore" || world !== "music" || exView !== "list" || isRym()) return;
   $("count").textContent = S.count || ""; $("empty").hidden = results.length > 0; LW.hidden = !results.length;
   $("space").style.height = results.length * RH + "px";
   const a = Math.max(0, Math.floor(LW.scrollTop / RH) - 6), b = Math.min(results.length, a + Math.ceil((LW.clientHeight || 400) / RH) + 12), rows = []; listAt = a;
   for (let n = a; n < b; n++) {
-    const g = results[n], on = playing === g, p = el("button", { className: "pl", ariaLabel: (on && !isPaused() ? "Pause " : "Play ") + g.genre }, el("i", {}, ic(on && !isPaused() ? "pause" : "play")));
-    p.style.setProperty("--c", g.color); p.style.setProperty("--cOn", onColor(g.color));
-    p.onclick = () => { if (playing === g) play(g); else startGenre(g); renderList(); };
-    const nm = el("button", { className: "nm" }, el("b", { textContent: g.genre }), el("small", { textContent: subOf(g) })); nm.onclick = () => openPage(g);
-    const row = el("div", { className: "row" + (on ? " on" : "") }, p, nm, el("span", { className: "sc", textContent: scoreOf(g) }));
+    const g = results[n], h = genreHit(g), on = h.on(), go = on && !isPaused(), p = el("button", { className: "pl", ariaLabel: (go ? "Pause " : "Play ") + g.genre }, el("i", {}, ic(go ? "pause" : "play")));
+    p.style.setProperty("--c", g.color); p.style.setProperty("--cOn", onColor(g.color)); p.onclick = () => { h.play(); renderList(); };
+    const nm = el("button", { className: "nm" }, el("b", { textContent: g.genre }), el("small", { textContent: subOf(g) })); nm.onclick = h.open;
+    const row = el("div", { className: "row" + (on ? " on" : "") }, p, nm, el("span", { className: "sc", textContent: scoreOf(g) })); row._hold = () => h;
     row.style.top = n * RH + "px"; rows.push(row);
   }
   $("space").replaceChildren(...rows);
-  renderChips();
 }
 let listFrame = 0; LW.addEventListener("scroll", () => { if (!listFrame) listFrame = requestAnimationFrame(() => { listFrame = 0; const a = Math.max(0, Math.floor(LW.scrollTop / RH) - 6); if (a !== listAt) renderList(); }); }, { passive: true });
 function renderChips() {
-  const out = [], chip = (t, fn, cls) => { const b = el("button", { className: cls || "" }, t, ic("x")); b.onclick = () => { fn(); applyFilters(); renderList(); }; out.push(b); };
+  const out = [], chip = (t, fn, cls) => { const b = el("button", { className: cls || "" }, t, ic("x")); b.onclick = () => { fn(); refilter(); }; out.push(b); };
+  if (S.q) chip(`“${S.q}” in the name`, () => { S.q = ""; });
   if (S.artist) chip("Artist: " + S.artist.n, () => { S.artist = null; });
   if (isExplore()) {
     if (S.like) chip("Like " + S.like, () => { S.range = {}; S.like = null; });
-    else for (const [k, [a, b]] of Object.entries(S.range)) chip(`${a <= 0 ? DIM[k].lo : DIM[k].hi}`, () => { delete S.range[k]; });
+    else for (const [k, [a]] of Object.entries(S.range)) chip(`${a <= 0 ? DIM[k].lo : DIM[k].hi}`, () => { delete S.range[k]; });
     for (const f of S.fam) chip(f, () => S.fam.delete(f)); for (const f of S.famX) chip(f, () => S.famX.delete(f), "no");
     for (const r of S.reg) chip(r, () => S.reg.delete(r)); for (const r of S.regX) chip(r, () => S.regX.delete(r), "no");
   }
   if (isWorld()) for (const p of GD.in) chip(p, () => GD.in.delete(p));
   $("chips").replaceChildren(...out); $("chips").hidden = !out.length;
-  const changed = isExplore() ? out.length > 0 || S.qArtist : isWeird() ? JSON.stringify([...WD.w, WD.n, WD.skip, WD.trad, WD.stock, WD.spoken, WD.hits, WD.unheard, WD.rep.size, ...WD.out]) !== JSON.stringify([...WDEF().w, 300, 50, true, true, true, true, false, 0, ...WDEF().out]) : isUnder() ? UD.rep.size > 0 || UD.skip !== 1500 || UD.cap !== 40 || !UD.byName || !UD.bySound || UD.byScene || UD.unheard || UD.out.size !== UG.OUT.length || UD.signs.size !== UG.SIGNS.length : GD.in.size > 0 || GD.skip !== 1000 || GD.unheard || GD.rep.size > 0 || GD.kinds.size !== GW.KINDS.filter(x => x.on).length;
+  const changed = isRym() ? rymFlt !== "all" || RYMMode.tier() !== "all" : isExplore() ? out.length > 0 || S.qArtist : isWeird() ? JSON.stringify([...WD.w, WD.n, WD.skip, WD.trad, WD.stock, WD.spoken, WD.hits, WD.unheard, WD.rep.size, ...WD.out]) !== JSON.stringify([...WDEF().w, 300, 50, true, true, true, true, false, 0, ...WDEF().out]) : isUnder() ? UD.rep.size > 0 || UD.skip !== 1500 || UD.cap !== 40 || !UD.byName || !UD.bySound || UD.byScene || UD.unheard || UD.out.size !== UG.OUT.length || UD.signs.size !== UG.SIGNS.length : GD.in.size > 0 || GD.skip !== 1000 || GD.unheard || GD.rep.size > 0 || GD.kinds.size !== GW.KINDS.filter(x => x.on).length;
   $("fBadge").hidden = !changed;
 }
-let qTimer = 0, hitTurn = 0;
-$("q").oninput = () => {
-  if (isRym()) { $("qClear").hidden = !$("q").value; if (window.RYMMode) RYMMode.search($("q").value); return; }
-  S.q = $("q").value; $("qClear").hidden = !S.q;
-  clearTimeout(qTimer); qTimer = setTimeout(() => { applyFilters(); LW.scrollTop = 0; renderList(); showHits(); }, 160);
-};
-$("qClear").onclick = () => { $("q").value = ""; $("q").oninput(); };
-$("q").addEventListener("keydown", e => { if (e.key === "Enter") $("q").blur(); });
-function showHits() {
-  const q = $("q").value, t = ++hitTurn;
-  if (q.trim().length < 2 || /["|]|(^|\s)-/.test(q)) return ($("hits").hidden = true);
-  loadArtists().then(() => {
-    if (t !== hitTurn) return;
-    const list = artistHits(q); if (!list.length) return ($("hits").hidden = true);
-    $("hits").replaceChildren(el("p", { textContent: "Artists" }), ...list.slice(0, 3).map(a => {
-      const of = [...a.set].map(i => G[i].genre), b = el("button", {}, el("b", { textContent: a.n }), el("small", { textContent: of.slice(0, 2).join(", ") + (of.length > 2 ? ` and ${of.length - 2} more` : "") }));
-      b.onclick = () => pickArtist(a); return b;
-    }));
-    $("hits").hidden = false;
-  }, () => {});
-}
-function pickArtist(a) { // shows only this artist's genres, and plays them
-  $("hits").hidden = true; $("q").value = ""; S.q = ""; $("qClear").hidden = true; $("q").blur();
-  if (!isExplore()) setMode("explore");
-  S.fam.clear(); S.famX.clear(); S.reg.clear(); S.regX.clear(); S.range = {}; S.like = null; S.artist = a;
-  applyFilters(); LW.scrollTop = 0; renderList();
-  const g = G[[...a.set][0]]; story = null; ctx = null; playArtist(g, a.n);
-}
-// Explore: Every Noise or RYM, then All, Weird, World or Underground (Every Noise's modes; for RYM, a test on its genres)
+function refilter() { if (isRym()) { RYMMode.search(S.q); rymOnly(); } else applyFilters(); LW.scrollTop = 0; renderExplore(); }
+// Only RYM can be narrowed too, to its Weird, World or Underground genres
 let rymFlt = store.get("en-rym-flt", "all"); if (!FLTS.some(([k]) => k === rymFlt)) rymFlt = "all";
-function rymOnly() { // RYM's list narrowed to its Weird, World or Underground genres, once its archive is in
-  if (!window.RYMMode) return;
+function rymOnly() {
+  if (!hasRym()) return;
   if (rymFlt === "all") return RYMMode.setOnly(null);
-  loadRym().then(() => { if (isRym()) RYMMode.setOnly(rymTest(rymFlt)); }, () => {});
+  rymIndex().then(() => { if (isRym()) RYMMode.setOnly(rymTest(rymFlt)); }, () => {});
 }
-function renderExSel() {
-  const src = isRym() ? "rym" : "en", flt = isRym() ? rymFlt : isExplore() ? "all" : S.mode;
-  $("exSrc").replaceChildren(...[["en", "Every Noise"], ["rym", "RYM"]].filter(([k]) => k !== "rym" || hasRym()).map(([k, t]) => { const b = el("button", { textContent: t }); b.setAttribute("aria-pressed", src === k); b.onclick = () => exPick(k, null); return b; }));
-  $("exFlt").replaceChildren(...FLTS.map(([k, t]) => { const b = el("button", { textContent: t }); b.setAttribute("aria-pressed", flt === k); b.onclick = () => exPick(null, k); return b; }));
-}
-function exPick(src, flt) {
-  src = src || (isRym() ? "rym" : "en"); flt = flt || (isRym() ? rymFlt : isExplore() ? "all" : S.mode);
-  if (src === "rym") {
-    rymFlt = flt; store.set("en-rym-flt", flt);
-    if (!isRym()) setMode("rym");
-    else { const heavy = (flt === "weird" && !WM) || (flt === "underground" && !UC); if (heavy) $("count").textContent = "Working it out…"; setTimeout(rymOnly, heavy ? 30 : 0); renderExSel(); }
-    return;
+addEventListener("rym-list", () => { if (isRym()) { mapMade = ""; drawMap(); } });
+
+// ---- the map: every genre where its sound puts it, bouncy to the right and electric to the top, over a haze of their colours
+const cv = $("map"), cx = cv.getContext("2d"), hz = document.createElement("canvas"), FONT = '"Inter Variable", system-ui, sans-serif';
+const MAP = { W: 0, H: 0, k: innerWidth < 300 ? 4 : 2.6, x: 0, y: 0, dots: [], faint: [], sel: null, set: false }; let mapTap = 0, mapMade = "", mapFrame = 0;
+const PADM = { l: 16, r: 16, t: 46, b: 16 }, HZ = 128;
+const bX = v => PADM.l + v / 100 * (MAP.W - PADM.l - PADM.r), bY = v => PADM.t + (1 - v / 100) * (MAP.H - PADM.t - PADM.b), sX = o => bX(o.g.bouncy) * MAP.k + MAP.x + (o.dx || 0), sY = o => bY(o.g.electric) * MAP.k + MAP.y + (o.dy || 0);
+function mapMake() { // the dots of the genres shown, the best known last (drawn on top); names go by the same order
+  const key = [S.mode, results.length, S.q, extraAll.length, isRym() ? RYMMode.list().length : 0, results[0] && results[0].slug].join("|"); if (key === mapMade) return; mapMade = key;
+  const plain = isExplore() && !S.artist && !S.fam.size && !S.famX.size && !S.reg.size && !S.regX.size && !Object.keys(S.range).length, groups = plain ? parseQuery(S.q) : [];
+  const ring = o => ({ g: o.g, r: o.r, dx: o.dx, dy: o.dy, name: o.r.name, color: o.g.color, R: 2.6 + Math.min(4, Math.sqrt(o.r.n || 0) * .6), w: o.r.n || 0, ring: o.how !== "same" });
+  if (isRym()) { MAP.dots = RYMMode.list().map(x => rymAt.get(x.slug)).filter(Boolean).map(ring).sort((a, b) => a.w - b.w); MAP.faint = G; }
+  else {
+    const by = isWeird() ? "score" : isUnder() ? "uscore" : "popularity", big = isExplore();
+    MAP.dots = results.map(g => ({ g, name: g.genre, color: g.color, R: big ? 1.4 + Math.sqrt(Math.max(0, g.size - 100)) * .7 : 3.4, w: g[by] })).sort((a, b) => a.w - b.w);
+    if (plain) MAP.dots = [...extraAll.filter(o => !groups.length || groups.some(gr => gr.every(t => t.test(o.r.name.toLowerCase()) !== t.not))).map(ring).map(o => ({ ...o, w: -1 })), ...MAP.dots];
+    MAP.faint = results.length < N ? G.filter(g => !match[g.i]) : [];
   }
-  setMode(flt === "all" ? "explore" : flt); renderExSel();
+  const h = hz.getContext("2d"), cells = new Map(); hz.width = hz.height = HZ; // the haze: the dots' colours, blurred into each other
+  for (const o of MAP.dots) { const x = o.g.bouncy / 100 * (HZ - 24) + 12, y = (1 - o.g.electric / 100) * (HZ - 24) + 12, k = (x >> 2) * 64 + (y >> 2), n = parseInt(o.color.slice(1), 16), c = cells.get(k); if (c) { c[0] += x; c[1] += y; c[2] += n >> 16; c[3] += n >> 8 & 255; c[4] += n & 255; c[5]++; } else cells.set(k, [x, y, n >> 16, n >> 8 & 255, n & 255, 1]); }
+  const a = Math.min(.5, .04 + 2.6 / Math.sqrt(MAP.dots.length || 1));
+  for (const [x, y, r, g, b, m] of cells.values()) { const f = h.createRadialGradient(x / m, y / m, 0, x / m, y / m, 11), c = `${Math.round(r / m)} ${Math.round(g / m)} ${Math.round(b / m)}`; f.addColorStop(0, `rgb(${c} / ${1 - (1 - a) ** Math.min(m, 24)})`); f.addColorStop(1, `rgb(${c} / 0)`); h.fillStyle = f; h.fillRect(x / m - 11, y / m - 11, 22, 22); }
 }
+function mapSize() {
+  const r = $("mapWrap").getBoundingClientRect(), W = Math.round(r.width), H = Math.round(r.height); if (!W || !H) return;
+  if (W !== MAP.W || H !== MAP.H) {
+    const c = MAP.W ? [(MAP.W / 2 - MAP.x) / MAP.k / MAP.W, (MAP.H / 2 - MAP.y) / MAP.k / MAP.H] : null, d = Math.min(3, devicePixelRatio || 1);
+    MAP.W = W; MAP.H = H; cv.width = W * d; cv.height = H * d; cv.style.width = W + "px"; cv.style.height = H + "px";
+    if (c) { MAP.x = W / 2 - c[0] * W * MAP.k; MAP.y = H / 2 - c[1] * H * MAP.k; clampMap(); }
+  }
+  if (!MAP.set) { MAP.set = true; const n = nowIs(), g = n.g || bySlug.get("shoegaze") || G[0]; centreOn(g); }
+  drawMap();
+}
+if (window.ResizeObserver) new ResizeObserver(() => { if (view === "explore" && exView === "map" && world === "music") mapSize(); }).observe($("mapWrap"));
+function clampMap() { const { W, H, k } = MAP; MAP.x = Math.min(W * .3, Math.max(W * .7 - W * k, MAP.x)); MAP.y = Math.min(H * .3, Math.max(H * .7 - H * k, MAP.y)); }
+function centreOn(g, k) { if (k) MAP.k = k; MAP.x = MAP.W / 2 - bX(g.bouncy) * MAP.k; MAP.y = MAP.H / 2 - bY(g.electric) * MAP.k; clampMap(); }
+function zoomAt(px, py, k) { k = Math.max(1, Math.min(30, k)); MAP.x = px - (px - MAP.x) * k / MAP.k; MAP.y = py - (py - MAP.y) * k / MAP.k; MAP.k = k; clampMap(); drawMap(); }
+function drawMap() { if (!mapFrame && view === "explore" && exView === "map" && world === "music" && $("page").hidden) mapFrame = requestAnimationFrame(() => { mapFrame = 0; try { paintMap(); } catch (e) { console.error(e); } }); }
+const nameW = new Map();
+function paintMap() {
+  const { W, H, k } = MAP; if (!W || $("mapWrap").hidden) return; mapMake();
+  const d = Math.min(3, devicePixelRatio || 1), grow = Math.min(2.2, Math.sqrt(k)), n = nowIs(); cx.setTransform(d, 0, 0, d, 0, 0); cx.clearRect(0, 0, W, H);
+  cx.imageSmoothingQuality = "high"; cx.globalAlpha = .62 * Math.max(.4, 1 - Math.log2(k) * .12);
+  { const s = 100 / (HZ - 24), x0 = bX(-12 * s) * k + MAP.x, y0 = bY(100 + 12 * s) * k + MAP.y; cx.drawImage(hz, x0, y0, bX(100 + 12 * s) * k + MAP.x - x0, bY(-12 * s) * k + MAP.y - y0); }
+  cx.globalAlpha = 1;
+  if (MAP.faint.length) { cx.fillStyle = "rgb(255 255 255 / .16)"; cx.beginPath(); for (const g of MAP.faint) { const X = sX({ g }), Y = sY({ g }); if (X > -4 && Y > -4 && X < W + 4 && Y < H + 4) { cx.moveTo(X + 1.2, Y); cx.arc(X, Y, 1.2, 0, 7); } } cx.fill(); }
+  const seen = []; cx.lineWidth = 1.1;
+  for (const o of MAP.dots) {
+    const X = sX(o), Y = sY(o); if (X < -10 || Y < -10 || X > W + 10 || Y > H + 10) continue;
+    const R = Math.min(10, o.R * grow * (W < 300 ? .55 : .8)); o.X = X; o.Y = Y; o.rr = R; seen.push(o); cx.beginPath(); cx.arc(X, Y, R, 0, 7);
+    if (o.ring) { cx.strokeStyle = o.color; cx.lineWidth = 1.6; cx.stroke(); cx.lineWidth = 1.1; } else { cx.fillStyle = o.color; cx.fill(); if (R > 2.6) { cx.strokeStyle = "rgb(13 13 16 / .85)"; cx.stroke(); } }
+  }
+  const boxes = [[0, 0, W, PADM.t - 8]], clash = b => boxes.some(a => b[0] < a[2] && b[2] > a[0] && b[1] < a[3] && b[3] > a[1]); // no name under the buttons, or over another
+  cx.textBaseline = "middle"; cx.lineJoin = "round";
+  const is = o => MAP.sel && o.g === MAP.sel.g && (o.r || null) === (MAP.sel.r || null), mine = o => n.g && !n.idle && !o.r && o.g === n.g, tags = [];
+  const tag = o => { cx.font = `600 13px ${FONT}`; const w = cx.measureText(o.name).width, left = o.X + 16 + w + 14 > W, x = left ? Math.max(4, o.X - 14 - w - 16) : o.X + 14; tags.push([o, x, w]); boxes.push([Math.min(x, o.X - 10), o.Y - 13, Math.max(x + w + 16, o.X + 10), o.Y + 13]); };
+  for (const o of seen) if (is(o) || mine(o)) tag(o);
+  const cap = Math.max(9, W * H / 5200), names = [];
+  for (let i = seen.length - 1; i >= 0 && names.length < cap; i--) {
+    const o = seen[i]; if (is(o) || mine(o) || o.X < 2 || o.X > W - 2 || o.Y > H) continue;
+    const f = isExplore() && !o.r ? Math.min(15, Math.round(11 + (o.g.size - 100) / 12)) : 12, key = o.name + f; let w = nameW.get(key); if (w == null) { cx.font = `500 ${f}px ${FONT}`; nameW.set(key, w = cx.measureText(o.name).width); }
+    const x = o.X + o.rr + 4 + w > W - 3 ? o.X - o.rr - 4 - w : o.X + o.rr + 4; if (x < 2) continue;
+    const b = [x - 4, o.Y - f * .7, x + w + 4, o.Y + f * .7]; if (clash(b)) continue; boxes.push(b); names.push([o, x, f]);
+  }
+  cx.lineWidth = 3; cx.strokeStyle = "rgb(13 13 16 / .85)"; cx.fillStyle = "#f2f2f5";
+  for (const [o, x, f] of names) { cx.font = `500 ${f}px ${FONT}`; cx.strokeText(o.name, x, o.Y); cx.fillText(o.name, x, o.Y); }
+  for (const [o, x, w] of tags) { // the genre playing, and the one pressed: on its own colour
+    cx.beginPath(); cx.arc(o.X, o.Y, 8, 0, 7); cx.fillStyle = o.color; cx.fill(); cx.lineWidth = 2.6; cx.strokeStyle = "#fff"; cx.stroke();
+    cx.beginPath(); cx.roundRect(x, o.Y - 12, w + 16, 24, 12); cx.fillStyle = o.color; cx.fill(); cx.font = `600 13px ${FONT}`; cx.fillStyle = onColor(o.color); cx.fillText(o.name, x + 8, o.Y + .5);
+  }
+  $("mapFit").hidden = MAP.k < 1.3; $("mapWrap").classList.toggle("card", !!MAP.sel); MAP.seen = seen;
+}
+{ // one finger moves the map, two zoom it, a tap picks the nearest genre, two taps zoom in
+  const pts = new Map(); let start = null, moved = false, v = [0, 0], last = 0, tapAt = 0, tapP = [0, 0], glide = 0;
+  const at = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }, mid = () => { const [a, b] = [...pts.values()]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])]; };
+  cv.addEventListener("pointerdown", e => { cancelAnimationFrame(glide); pts.set(e.pointerId, at(e)); try { cv.setPointerCapture(e.pointerId); } catch {} if (pts.size === 1) { start = at(e); moved = false; v = [0, 0]; last = performance.now(); } else moved = true; });
+  cv.addEventListener("pointermove", e => {
+    if (!pts.has(e.pointerId)) return; const p = at(e), was = pts.get(e.pointerId);
+    if (pts.size === 2) { const a = mid(); pts.set(e.pointerId, p); const b = mid(); MAP.x += b[0] - a[0]; MAP.y += b[1] - a[1]; return zoomAt(b[0], b[1], MAP.k * b[2] / (a[2] || 1)); }
+    if (!moved && Math.hypot(p[0] - start[0], p[1] - start[1]) < 8) return;
+    const t = performance.now(), dt = Math.max(1, t - last); last = t; if (moved) v = [(p[0] - was[0]) / dt * .6 + v[0] * .4, (p[1] - was[1]) / dt * .6 + v[1] * .4];
+    moved = true; pts.set(e.pointerId, p); MAP.x += p[0] - was[0]; MAP.y += p[1] - was[1]; clampMap(); drawMap();
+  });
+  const up = e => {
+    if (!pts.delete(e.pointerId)) return; const p = at(e);
+    if (e.type === "pointercancel" || pts.size) return;
+    if (moved) { if (performance.now() - last > 60 || Math.hypot(...v) < .15) return; let t0 = performance.now(); const go = t => { const dt = Math.min(40, t - t0); t0 = t; MAP.x += v[0] * dt; MAP.y += v[1] * dt; clampMap(); drawMap(); v = v.map(x => x * .94 ** (dt / 16)); if (Math.hypot(...v) > .02) glide = requestAnimationFrame(go); }; glide = requestAnimationFrame(go); return; }
+    if (Date.now() - tapAt < 320 && Math.hypot(p[0] - tapP[0], p[1] - tapP[1]) < 30) { tapAt = 0; return zoomAt(p[0], p[1], MAP.k * 2); }
+    tapAt = Date.now(); tapP = p; let best = null, bd = 30;
+    for (const o of MAP.seen || []) { const d = Math.hypot(o.X - p[0], o.Y - p[1]) - o.rr * .5; if (d <= bd) { bd = d; best = o; } }
+    MAP.sel = best; mapCard(); drawMap(); mapTap = Date.now();
+  };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+}
+$("mapFit").onclick = () => { MAP.k = 1; MAP.x = MAP.y = 0; drawMap(); };
+$("mapCard").addEventListener("click", e => { if (Date.now() - mapTap < 400) { e.stopPropagation(); e.preventDefault(); } }, true); // the card comes up under the finger that chose the dot: that same tap must not press it
+function mapCard() {
+  const o = MAP.sel, box = $("mapCard"); box.hidden = !o; if (!o) return;
+  const x = o.r || twins.get(o.g.i), from = !o.r && (extra(o.g).o || [])[0], albums = x && x.n ? plural(x.n, "album") : "";
+  box.replaceChildren(hitRow({ ...(o.r ? rymHit(o.r) : genreHit(o.g)), sub: plus(o.r ? albums || "No albums yet" : albums ? "Songs and " + albums : "Songs", from ? BORN[from] || from : o.r ? "only on RYM" : o.g.families[0]) }));
+}
+function showOnMap(g, r) { // from a genre's page or a row
+  closePage(true); hideHits(); world = "music"; exView = "map"; store.set("en-view", "map");
+  if (!r && !isRym() && !match[g.i]) { if (isExplore()) clearFilters(); setMode("explore"); applyFilters(); }
+  show("explore"); MAP.sel = { g, r: r || null }; const o = r && rymAt.get(r.slug); mapSize(); centreOn(g, Math.max(MAP.k, 5)); if (o) { MAP.x -= o.dx; MAP.y -= o.dy; } mapCard(); drawMap();
+}
+function clearFilters() { S.q = ""; S.artist = null; S.fam.clear(); S.famX.clear(); S.reg.clear(); S.regX.clear(); S.range = {}; S.like = null; S.qArtist = false; }
+
+// ---- places: the countries, with what each has. Its page has the rest
+const PL = window.EN_PLACES, BORN = PL.born;
+let WMAP = null, mapAsked = null;
+const loadMap = () => mapAsked ||= script("data/worldmap.js", () => WMAP = window.EN_WORLDMAP).catch(e => { mapAsked = null; throw e; });
+const placeName = c => PL.names[c] || (WMAP && WMAP.c[c] ? WMAP.c[c][0] : PL.iso[c]) || "";
+const placeCode = n => Object.keys(PL.iso).concat(WMAP ? Object.keys(WMAP.c) : []).find(c => placeName(c) === n) || "";
+const bornIn = n => { const c = HIS && placeCode(n); return c ? G.filter(g => (hisOf(g).o || []).includes(c)) : []; };
+const openPlace = c => openPage({ k: "in", id: BORN[c] || c });
+function renderPlaces() {
+  const box = $("placeWrap");
+  if (!HIS || !WMAP || !IX) { box.replaceChildren(el("p", { className: "empty", textContent: "Looking around the world…" })); Promise.all([loadHistory(), loadMap(), loadIndex()]).then(() => { if (exView === "places") renderPlaces(); }, () => box.replaceChildren(el("p", { className: "empty", textContent: "Couldn't load the places. Try again in a moment." }))); return; }
+  const at = new Map(), get = n => at.get(n) || at.set(n, { n, gs: [], s: 0 }).get(n), some = !isRym() && results.length < N;
+  for (const g of G) if (isRym() ? twins.has(g.i) : !some || match[g.i]) for (const c of hisOf(g).o || []) { const n = placeName(c); if (n) get(n).gs.push(g); }
+  if (!some && !isRym()) for (const x of IX.places.values()) if (x.n) get(x.name).s = x.n;
+  const list = [...at.values()].sort((a, b) => b.gs.length - a.gs.length || b.s - a.s || a.n.localeCompare(b.n)), y = box.scrollTop;
+  box.replaceChildren(el("p", { className: "quiet sIntro", textContent: `${plural(list.length, "place")}${some ? " with the genres shown" : isRym() ? " with RYM's genres" : ""}. Where genres began is from Wikidata, for those it knows a country for.` }), ...list.map(({ n, gs, s }) => {
+    const top = gs.reduce((a, g) => !a || g.rank < a.rank ? g : a, null);
+    return hitRow({ icon: "pin", color: top ? top.color : REALM_TINT.places, title: n, sub: plus(gs.length ? plural(gs.length, "genre") : "", s ? plural(s, "sound") : ""), open: () => openPage({ k: "in", id: n }), play: top ? () => { setNext("place", { place: n }); isRym() ? playRym(twins.get(top.i).slug, null) : startGenre(top); } : null });
+  })); box.scrollTop = y;
+}
+
+// ---- the search box: genres, albums, artists, places and sounds together. Albums, places and sounds come from
+// data/search.js, a small index of both archives
+let IX = null, ixAsked = null;
+function placesOf(at, sounds) { // every place with radio, sounds or instruments: { name, f, n }
+  const m = new Map(), get = name => m.get(name) || m.set(name, { name, f: fold(name), n: 0 }).get(name);
+  for (const [name] of at) get(name);
+  for (const s of sounds) if (s.country) get(s.country).n++;
+  return m;
+}
+const loadIndex = () => ixAsked ||= script("data/search.js", () => {
+  const d = window.EN_SEARCH; window.EN_SEARCH = null;
+  const rym = d.rym.map(l => { const [slug, name, play, n, near] = l.split("\t"); return { slug, name, f: fold(name), play: +play, n: +n, near }; });
+  const albums = d.albums.map(l => { const [album, artist, year, play, ratings, in_] = l.split("\t"); return { album, artist, year, play: !!play, ratings: +ratings || 0, in_, f: fold(album), fa: fold(artist), get at() { return this.in_.split(",").map(x => { const [i, rank] = x.split(":"); return { g: rym[parseInt(i, 36)], rank: +rank }; }); } }; });
+  const sounds = Object.entries(d.sounds).flatMap(([realm, list]) => list.map(l => { const [id, name, alt, top, n, country, says] = l.split("\t"); return { realm, id, name, alt, top, n: +n, country, says: says ? says.split(",") : [], f: fold(name), fa: fold(alt) }; }));
+  return IX = { rym, albums, sounds, places: placesOf(d.places, sounds) };
+}).catch(e => { ixAsked = null; throw e; });
+function fits(name, q) { // how well a name fits what was typed: 0 the whole name, 1 its start, 2 the start of a word in it, 3 inside a word, 9 not at all
+  const at = name.indexOf(q); if (at < 0) return 9; if (name === q) return 0; if (at === 0) return 1;
+  for (let i = at; i >= 0; i = name.indexOf(q, i + 1)) if (/[^\p{L}\p{N}]/u.test(name[i - 1])) return 2;
+  return q.length < 3 ? 9 : 3;
+}
+function best(list, q, keys, by, n) { // the n that fit best; by: which comes first among equals
+  const out = [];
+  for (const x of list) { let f = 9; for (const k of keys) { const v = fits(x[k], q); if (v < f) f = v; if (!f) break; } if (f < 9) out.push([f, x]); }
+  return out.sort((a, b) => a[0] - b[0] || by(a[1], b[1])).slice(0, n);
+}
+const albumKey = (slug, a) => { const f = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim(); return "a|" + slug + "|" + f(a.artist) + "|" + f(a.album); }; // as rym.js names it
+const plus = (...t) => t.filter(Boolean).join(" · ");
+const rymHit = (r, only) => ({ icon: "disc", color: rymColor(r.slug), title: r.name, sub: plus(only ? "Genre on RYM" : "Genre, albums only", plural(r.n, "album")), open: () => openRym(r.slug), play: (r._play ?? r.play) ? () => playRym(r.slug, null) : null, on: () => rymOn() && RYMMode.now().slug === r.slug, more: () => [keepRow(() => isFavRym(r.slug), r.name, () => rymGenreFav(r.slug))] });
+const artistHit = a => ({ icon: "person", color: "#7a5283", title: a.n, sub: [...a.set].map(i => G[i].genre).slice(0, 3).join(", ") + (a.set.size > 3 ? ` and ${a.set.size - 3} more` : ""), open: () => openPage({ k: "who", id: a.n }), play: () => playArtist(G[[...a.set][0]], a.n) });
+const soundHit = x => ({ icon: x.realm, color: REALM_TINT[x.realm], title: x.name, sub: plus(REALM_SAY[x.realm], x.top && x.top !== x.name ? x.top : "", x.alt && x.alt !== x.top && x.alt !== x.name ? x.alt : ""), open: () => Sounds.openFav({ r: x.realm, node: x.id }), play: () => Sounds.playNode(x.realm, x.id) });
+const albumHit = (a, sub) => ({ icon: "disc", color: rymColor(a.at[0].g.slug), title: a.album, sub: sub || plus(a.artist, a.year), open: () => openPage({ k: "album", id: a.album, by: a.artist }), play: a.play ? () => playRym(a.at[0].g.slug, albumKey(a.at[0].g.slug, a)) : null, on: () => rymOn() && RYMMode.now().album === a.album });
+function searchAll(raw) { // -> [{ name, rows, fit }], the best fitting kind first
+  const q = fold(raw.trim()), only = isRym() && world === "music", out = [], genres = [], had = new Set();
+  const add = (name, list) => { if (list.length) out.push({ name, rows: list.map(x => x[1]), fit: list[0][0] }); };
+  if (!only) for (const [fit, g] of best(G, q, ["text"], (a, b) => a.rank - b.rank, 5)) { had.add(EN_GENRES.key(g.genre)); genres.push([fit, genreHit(g)]); }
+  if (IX && hasRym()) for (const [fit, r] of best(IX.rym, q, ["f"], (a, b) => b.play - a.play, 6)) if (!had.has(EN_GENRES.key(r.name))) genres.push([fit + .5, rymHit(r, only)]);
+  add("Genres", genres.sort((a, b) => a[0] - b[0]).slice(0, 5));
+  if (IX && hasRym()) add("Albums", best(IX.albums, q, ["f", "fa"], (a, b) => b.ratings - a.ratings, 4).map(([fit, a]) => [fit + (fits(a.f, q) === fit ? .2 : .4), albumHit(a)]));
+  if (!only) add("Artists", best(AL, q, ["f"], (a, b) => b.many - a.many || a.n.length - b.n.length, 4).map(([fit, a]) => [fit + .1, artistHit(a)]));
+  if (IX && !only) {
+    add("Places", best([...IX.places.values()], q, ["f"], (a, b) => b.n - a.n, 3).map(([fit, x]) => [fit + .3, { icon: "pin", color: "#5f640c", title: x.name, sub: "Place: its music, radio and sounds", open: () => openPage({ k: "in", id: x.name }) }]));
+    add("Sounds", best(IX.sounds, q, ["f", "fa"], (a, b) => b.n - a.n, 6).map(([fit, x]) => [fit + (world === x.realm ? 0 : .6), soundHit(x)]));
+  }
+  return out.sort((a, b) => a.fit - b.fit);
+}
+let qTimer = 0, hitTurn = 0;
+const genresNamed = q => { const gr = parseQuery(q); let n = 0; for (const g of G) if (gr.some(x => x.every(t => t.test(g.text) !== t.not))) n++; return n; };
+function showHits() {
+  const q = $("q").value.trim(), t = ++hitTurn, box = $("hits"); if (q.length < 2) return hideHits();
+  const paint = () => {
+    if (t !== hitTurn) return;
+    const parts = searchAll(q), done = IX && AL.length, foot = [];
+    if (world !== "music") foot.push(btn("btn wide", `Everything in ${REALM_SAY[world]} with “${q}”`, () => { hideHits(); Sounds.search(world, q); }, world));
+    else { const n = isRym() ? RYMMode.all().filter(g => (g.name || "").toLowerCase().includes(q.toLowerCase())).length : genresNamed(q); if (n) foot.push(btn("btn wide", `Show only the ${plural(n, "genre")} with “${q}” in the name`, () => { hideHits(); S.q = q; refilter(); }, "filter")); }
+    box.replaceChildren(...parts.flatMap(p => [el("h3", { textContent: p.name }), ...p.rows.map(hitRow)]), ...(parts.length ? [] : [el("p", { className: "empty", textContent: done ? `Nothing here is called “${q}”.` : "Searching…" })]), ...foot);
+    box.hidden = false; markRows();
+  };
+  paint(); box.scrollTop = 0;
+  if (!AL.length) loadArtists().then(paint, () => {});
+  if (!IX) loadIndex().then(paint, () => {});
+}
+function hideHits() { hitTurn++; clearTimeout(qTimer); $("hits").hidden = true; $("q").value = ""; $("qClear").hidden = true; $("q").blur(); }
+$("q").oninput = () => { $("qClear").hidden = !$("q").value; clearTimeout(qTimer); qTimer = setTimeout(showHits, 160); };
+$("qClear").onclick = () => { hideHits(); $("q").focus(); };
+$("q").addEventListener("keydown", e => { if (e.key === "Enter") { showHits(); $("q").blur(); } });
+function pickArtist(a) { // from an artist's page: shows only this artist's genres, and plays them
+  closePage(true); world = "music"; if (!isExplore()) setMode("explore"); clearFilters(); S.artist = a; applyFilters(); LW.scrollTop = 0; exView = "list"; show("explore");
+  story = null; ctx = null; playArtist(G[[...a.set][0]], a.n);
+}
+
+// ---- order and filters
 const SORTS = () => [
   ...(isWeird() ? [["Weirdest", "score", -1]] : isUnder() ? [["Most underground", "uscore", -1]] : []),
   ["Most popular", "popularity", -1], ["Least known", "popularity", 1], ["A to Z", "genre", 1], ["Oldest first", "year", 1], ["Newest first", "year", -1],
   ["Most energetic", "energy", -1], ["Calmest", "energy", 1], ["Most electric", "electric", -1], ["Most organic", "electric", 1], ["Bounciest", "bouncy", -1], ["Most atmospheric", "bouncy", 1], ["Most instrumental", "instrumental", -1], ["Most vocal", "instrumental", 1], ["Most varied", "dynamics", -1],
 ];
-$("sortBtn").onclick = () => sheet("Order", body => body.append(el("div", { className: "card" }, ...SORTS().map(([t, k, d]) => opt(null, t, k === "year" ? "When it began, from Wikipedia and Wikidata. Undated ones last." : "", async () => {
-  closeSheet(); S.sort = k; S.dir = d;
-  if (k === "year") { try { await loadHistory(); } catch { return toast("Couldn't load the dates."); } }
-  sortResults(); LW.scrollTop = 0; renderList();
-}, S.sort === k && S.dir === d)))));
+const sortName = () => isRym() ? (RYMMode.sorts().find(([k]) => k === RYMMode.sort()) || ["", "Order"])[1] : (SORTS().find(([, k, d]) => k === S.sort && d === S.dir) || ["Order"])[0];
+$("sortBtn").onclick = () => sheet("Order", body => body.append(el("div", { className: "card" }, ...(isRym()
+  ? RYMMode.sorts().map(([k, t]) => opt(null, t, "", () => { closeSheet(); RYMMode.setSort(k); $("sortBtn").textContent = sortName(); }, RYMMode.sort() === k))
+  : SORTS().map(([t, k, d]) => opt(null, t, k === "year" ? "When it began, from Wikipedia and Wikidata. Undated ones last." : "", async () => {
+    closeSheet(); S.sort = k; S.dir = d;
+    if (k === "year") { try { await loadHistory(); } catch { return toast("Couldn't load the dates."); } }
+    sortResults(); LW.scrollTop = 0; renderExplore();
+  }, S.sort === k && S.dir === d))))));
 $("filterBtn").onclick = () => sheet(isExplore() ? "Filters" : MODES[S.mode][0], fillFilters, true);
-{ // RYM mode: the same two buttons sort and narrow its genres
-  const order = $("sortBtn").onclick, filters = $("filterBtn").onclick;
-  $("sortBtn").onclick = () => !isRym() || !window.RYMMode ? order() : sheet("Order", body => body.append(el("div", { className: "card" },
-    ...RYMMode.sorts().map(([k, t]) => opt(null, t, "", () => { closeSheet(); RYMMode.setSort(k); }, RYMMode.sort() === k)))));
-  $("filterBtn").onclick = () => !isRym() || !window.RYMMode ? filters() : sheet("Which genres", body => body.append(el("div", { className: "card" },
-    ...RYMMode.tiers().map(([k, t, n, why]) => opt(null, `${t} · ${num(n)}`, why, () => { closeSheet(); RYMMode.setTier(k); $("fBadge").hidden = k === "all"; }, RYMMode.tier() === k)))));
-}
-window.EN_GENRES = (() => { // Every Noise's genre of the same name as a RYM genre, and a way to go to it
-  const key = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, "");
+const EN_KEY = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, "");
+window.EN_GENRES = (() => { // for rym.js: Every Noise's genre that goes with a RYM genre, and its page
   let by = null;
   return {
-    byName: n => { if (!by) { by = new Map(); for (const g of G) if (!by.has(key(g.genre))) by.set(key(g.genre), g); } return by.get(key(n)) || null; },
-    show: g => { setMode("explore"); openPage(g); },
+    key: EN_KEY, byName: n => { if (!by) { by = new Map(); for (const g of G) if (!by.has(EN_KEY(g.genre))) by.set(EN_KEY(g.genre), g); } return by.get(EN_KEY(n)) || null; },
+    of: x => (x.en && bySlug.get(x.en)) || null, show: g => openPage(g), take: x => { openRym(x.slug); return true; },
+    same: x => { const o = rymAt.get(x.slug); return o && twins.get(o.g.i) === o.r ? o.g : null; }, heart: g => starGenre(g), kept: g => isFavG(g.slug), // one heart for a genre both have
   };
 })();
-const changeAll = fn => v => { fn(v); applyFilters(); renderList(); refill(); };
+Object.assign(window.EN_MUSIC, { artist: n => openPage({ k: "who", id: n }), album: (t, by) => openPage({ k: "album", id: t, by }), place: n => openPage({ k: "in", id: n }) }); // the names in RYM's lists
+const changeAll = fn => v => { fn(v); refilter(); refill(); };
 function facet(names, counts, inc, exc) { // first press keeps only these, second leaves them out, third clears
   return el("div", { className: "pills" }, ...names.filter(n => counts.get(n) || inc.has(n) || exc.has(n)).map(n => {
     const b = el("button", { className: exc.has(n) ? "no" : "" }, n, el("span", { className: "n", textContent: num(counts.get(n) || 0) }));
@@ -1243,7 +1514,10 @@ function facet(names, counts, inc, exc) { // first press keeps only these, secon
 }
 function fillFilters(body) {
   const reset = (fn, what) => btn("btn wide", "Reset " + what, changeAll(fn));
-  if (isExplore()) {
+  if (isRym()) {
+    body.append(el("h3", { textContent: "Narrow to" }), el("div", { className: "card" }, ...FLTS.map(([k, t]) => opt(null, k === "all" ? "Every RYM genre" : t, k === "all" ? "" : MODES[k][2], () => { rymFlt = k; store.set("en-rym-flt", k); refilter(); refill(); }, rymFlt === k))));
+    body.append(el("h3", { textContent: "Which genres" }), el("div", { className: "card" }, ...RYMMode.tiers().map(([k, t, n, why]) => opt(null, `${t} · ${num(n)}`, why, () => { RYMMode.setTier(k); renderChips(); refill(); }, RYMMode.tier() === k))));
+  } else if (isExplore()) {
     body.append(el("div", { className: "card" }, sw("Search songs and artists too", "Words match the genre's own song and artist", S.qArtist, changeAll(v => { S.qArtist = v; }))));
     body.append(el("h3", { textContent: "How it sounds" }), el("div", { className: "card" }, ...DIMS.map(d => {
       const r = S.range[d.k], v = !r ? "any" : r[0] <= 0 ? "lo" : "hi";
@@ -1290,47 +1564,150 @@ function fillFilters(body) {
   }
 }
 
-// ---------- a genre's page: Listen, Story and Similar
-let pageStack = [], pageTab = store.get("en-tab", "listen"), artistN = 0, artistFor = null, artistSort = store.get("en-asort", "known"), freeOpen = false;
-function openPage(g) { if (pageStack[pageStack.length - 1] !== g) pageStack.push(g); $("page").hidden = false; $("page").scrollTop = 0; renderPage(true); renderNow(); }
-function closePage(all) { if ($("page").dataset.rym && window.RYMMode) RYMMode.select(null); if (all) pageStack = []; else pageStack.pop(); if (!pageStack.length) { $("page").hidden = true; $("page").replaceChildren(); } else renderPage(true); renderNow(); }
+// ---------- pages, over whatever is open: a genre (Songs, Albums, Story, Similar), a genre only RYM has, an artist, an album,
+// a place. Everything named on one opens its own page; Back goes through them
+let pageStack = [], pageTab = store.get("en-tab", "songs"), artistN = 0, artistFor = null, artistSort = store.get("en-asort", "known"), freeOpen = false;
+const pageNow = () => pageStack[pageStack.length - 1] || null, sameAs = (a, b) => a && b && a.k === b.k && a.g === b.g && a.slug === b.slug && a.id === b.id && (a.by || "") === (b.by || "");
+function openPage(x) {
+  const pg = x.genre ? { k: "genre", g: x } : { ...x }; closeSheet(); if (view === "explore" && !$("hits").hidden) $("q").blur();
+  if (sameAs(pageNow(), pg)) Object.assign(pageNow(), pg.tab ? { tab: pg.tab } : {}); else pageStack.push(pg);
+  $("page").hidden = false; renderPage(true); renderNow();
+  if (pg.k !== "genre" && pg.k !== "rym") { const me = pageNow(); pageNeeds(pg.k).forEach(p => p.then(() => { if (pageNow() === me) renderPage(); }, () => {})); }
+}
+function closePage(all) { if (all) pageStack = []; else pageStack.pop(); if (!pageStack.length) { $("page").hidden = true; $("page").replaceChildren(); if (!all) { if (view === "explore") renderExplore(); if (view === "library") renderLibrary(); } } else renderPage(true); renderNow(); }
 const goTo = o => openPage(o);
+const pageNeeds = k => [loadIndex(), ...(hasRym() ? [rymIndex()] : []), ...(k === "album" ? [] : [loadHistory()]), ...(k === "who" ? [loadArtists()] : k === "in" ? [loadMap()] : [])];
+// a genre of RYM's, from anywhere: its page, at an album of it if one is named
+function openRym(slug, key) {
+  return rymIndex().then(() => {
+    const o = rymAt.get(slug), r = rymOf(slug); if (!r) return toast("That genre isn't in RYM's archive.");
+    openPage(o && twins.get(o.g.i) === r ? { k: "genre", g: o.g, tab: "albums" } : { k: "rym", slug, tab: "albums" });
+    if (key) RYMMode.full(slug).then(() => setTimeout(() => RYMMode.reveal(key), 50), () => {});
+  }, e => toast(e.message));
+}
+function pageHead(d) { // { what, title, sub, color, play, say, on, heart, menu, map }
+  const back = el("button", { className: "iconBtn", ariaLabel: "Back" }, ic("back")); back.onclick = () => closePage();
+  const map = d.map ? el("button", { className: "iconBtn", ariaLabel: "Show it on the map" }, ic("map")) : null; if (map) map.onclick = d.map;
+  const go = el("button", { className: "playPill", disabled: !d.play }, ic(d.on ? "pause" : "play"), el("span", {}, d.on ? "Pause" : "Play", d.on ? null : el("span", { className: "who", textContent: " " + (d.say || d.title) }))); go.onclick = d.play;
+  const more = d.menu && d.menu.length ? el("button", { className: "iconBtn ring", ariaLabel: "More" }, ic("more")) : null; if (more) more.onclick = () => sheet(d.title, b => b.append(el("div", { className: "card" }, ...d.menu)));
+  if (d.heart) d.heart.className = "iconBtn ring heart";
+  const head = el("div", { className: "pHead" }, el("div", { className: "pTop" }, back, map), el("p", { className: "what", textContent: d.what }), el("h1", { textContent: d.title }), el("p", {}, ...d.sub), el("div", { className: "pActs" }, go, d.heart || null, more));
+  if (d.color) { head.style.setProperty("--gc", d.color); head.style.setProperty("--gOn", onColor(d.color)); }
+  return head;
+}
+const queueOpt = (title, sub, run) => opt("plus", "Add to the queue", queue.length ? `After ${plural(queue.length, "other")}` : "Plays when this one ends", () => { closeSheet(); addQueue({ title, sub, run }); });
 function renderPage(top) {
-  const g = pageStack[pageStack.length - 1]; if (!g || $("page").hidden) return;
-  const y = top ? 0 : $("page").scrollTop;
-  const on = playing === g && !isPaused(), c = g.color, cOn = onColor(c);
-  const backB = el("button", { className: "iconBtn", ariaLabel: "Back" }, ic("back")); backB.onclick = () => closePage();
-  const star = el("button", { className: "iconBtn", ariaLabel: isFavG(g.slug) ? "In your genres" : "Star this genre" }, ic("star")); star.setAttribute("aria-pressed", isFavG(g.slug)); star.onclick = () => starGenre(g);
-  const pb = el("button", { className: "pPlay", ariaLabel: on ? "Pause" : "Play " + g.genre }, ic(on ? "pause" : "play")); pb.onclick = () => { if (playing === g) play(g); else startGenre(g); renderPage(); };
-  const sub = isUnder() && g.uscore != null ? `Underground score ${Math.round(g.uscore)} of 100` : isWorld() && g.world ? `${g.kind} · ${g.places.join(", ")}` : isWeird() && g.score >= 0 ? `Weirdness ${Math.round(g.score)} of 100` : `Number ${num(g.rank)} of ${num(N)} by popularity`;
-  const head = el("div", { className: "pHead" }, el("div", { className: "pTop" }, backB, star), el("h1", { textContent: g.genre }), el("p", { textContent: sub }), rymTwin(g), pb);
-  head.style.setProperty("--gc", c); head.style.setProperty("--gOn", cOn);
-  const tabs = seg([["listen", "Listen"], ["story", "Story"], ["similar", "Similar"]], pageTab, v => { pageTab = v; store.set("en-tab", v); renderPage(true); }, "seg");
-  const body = el("div", { className: "pBody" }); body.style.setProperty("--gc", c); body.style.setProperty("--gOn", cOn);
-  if (pageTab === "listen") listenTab(g, body); else if (pageTab === "story") storyTab(g, body); else similarTab(g, body);
-  const oldHead = $("page").querySelector(".pHead"), keepTabs = top && !!oldHead && $("page").scrollTop >= oldHead.offsetHeight - 2; // switching tabs: stay just under the header
-  $("page").replaceChildren(head, tabs, body); $("page").scrollTop = top ? (keepTabs ? $("page").querySelector(".pHead").offsetHeight : 0) : y;
+  const pg = pageNow(), box = $("page"); if (!pg || box.hidden) return;
+  const y = top ? 0 : box.scrollTop, stay = (head, ...rest) => { box.replaceChildren(head, ...rest); box.scrollTop = y; markRows(); };
+  if (pg.k === "genre") return genrePage(pg, stay); if (pg.k === "rym") return rymPage(pg, stay);
+  const d = { who: whoPage, album: albumPage, in: placePage }[pg.k](pg), body = el("div", { className: "pBody" }, ...d.body.filter(Boolean));
+  if (d.color) { body.style.setProperty("--gc", d.color); body.style.setProperty("--gOn", onColor(d.color)); }
+  if (pg.k !== "album") d.heart = heartBtn(() => isFavP(pg.k, d.title), d.title, () => favPage(pg.k, d.title));
+  if (d.play) d.menu = [queueOpt(d.title, d.what, d.play), ...(d.menu || [])];
+  stay(pageHead(d), body);
 }
-// the same genre in RYM: its page when the archive has one by this name, else RYM's genres searched for the name
-let rymTwins = null;
-function rymTwin(g) {
-  if (!hasRym()) return null;
-  if (!RYMMode.loaded()) { loadRym().then(() => renderPage(), () => {}); return null; }
-  if (!rymTwins) { rymTwins = new Map(); const by = EN_GENRES.byName; for (const r of (RYMMode.all ? RYMMode.all() : RYMMode.list())) { const e = (r.near && by(r.near)) || by(r.name); if (e && !rymTwins.has(e.slug)) rymTwins.set(e.slug, r); } }
-  const r = rymTwins.get(g.slug), n = r && r.albums ? r.albums.length : 0;
-  const b = el("button", { className: "twin" }, el("span", { textContent: !r ? "Look for it on RYM" : (r.name.toLowerCase() === g.genre.toLowerCase() ? "Also on RYM" : "On RYM as " + r.name) + (n ? `, ${plural(n, "album")}` : "") }), ic("up"));
-  b.onclick = () => { if (r) return openRymFav({ slug: r.slug }); setMode("rym"); show("explore"); $("q").value = g.genre; $("q").oninput(); };
-  return b;
+function bornLine(g) { // when and where it began, else how well known it is
+  const x = extra(g); if (!x.o && !x.y) return [`Number ${num(g.rank)} of ${num(N)} by popularity`];
+  const places = (x.o || []).slice(0, 2).flatMap((c, i) => { const b = btn("nameLink", BORN[c] || c, () => openPlace(c)); return i ? [" and ", b] : [b]; });
+  return ["Began ", ...(places.length ? ["in ", ...places] : []), ...(x.y ? [places.length ? ", " + x.y : "in " + x.y] : [])];
 }
-function listenTab(g, body) {
-  if (!isExplore()) {
-    const to = stepOf(g), [t, icon, none] = STEP[S.mode];
-    const go = btn("btn primary", to ? t : none, () => { startGenre(to); openPage(to); }, icon); go.disabled = !to;
-    body.append(el("div", { className: "pair" }, go, btn("btn", "Not this", () => { notThis(g); closePage(); }, "no")));
+const lensLine = g => isUnder() && g.uscore != null && UC ? `Underground, ${Math.round(g.uscore)} of 100` : isWorld() && g.world ? `${g.kind} · ${g.places.join(", ")}` : isWeird() && g.score >= 0 ? `Weird, ${Math.round(g.score)} of 100` : "";
+function pageTabs(tabs, cur, go) { const t = el("div", { className: "tabs", role: "tablist" }, ...tabs.map(([k, name]) => { const b = el("button", { textContent: name }); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", k === cur); b.onclick = () => go(k); return b; })); return t; }
+function toTab(pg, k) { // stays just under the header
+  pg.tab = k; const box = $("page"), head = box.querySelector(".pHead"), at = head ? Math.min(box.scrollTop, head.offsetHeight) : 0; renderPage(); box.scrollTop = at;
+}
+const albumHost = (pg, slug) => { // RYM's albums and story, filled by rym.js and kept while the page is drawn again
+  if (!pg.albums || RYMMode.pane() !== pg.albums) { pg.albums = el("div", { className: "rymPane" }); pg.story = el("div", { className: "rymPane" }); pg.mount = true; }
+  return (body, cur) => { pg.albums.hidden = cur !== "albums"; pg.story.hidden = cur !== "story"; body.append(pg.albums, pg.story); return () => { if (pg.mount) { pg.mount = false; RYMMode.mountPane(slug, pg.albums, pg.story); } }; };
+};
+function genrePage(pg, stay) {
+  const g = pg.g, tabs = [["songs", "Songs"], ...(hasRym() ? [["albums", "Albums"]] : []), ["story", "Story"], ["similar", "Similar"]], cur = tabs.some(([k]) => k === (pg.tab || pageTab)) ? pg.tab || pageTab : "songs";
+  const on = playing === g && !rymOn() && !soundsOn(), x = twins.get(g.i), lens = lensLine(g); pg.tab = cur;
+  if (hasRym() && !rymIx) rymIndex().catch(() => {});
+  const head = pageHead({ what: "Genre", title: g.genre, sub: lens ? [lens] : bornLine(g), color: g.color, on: on && !isPaused(), play: () => { on ? play(g) : startGenre(g); renderPage(); }, heart: heartBtn(() => isFavG(g.slug), g.genre, () => starGenre(g)), map: () => showOnMap(g),
+    menu: [queueOpt(g.genre, "Genre", () => startGenre(g)), ...(x && x._play > 0 ? [opt("disc", "Play its albums", "From RateYourMusic's chart of it", () => { closeSheet(); playRym(x.slug, null); })] : []), opt("dice", "Something like it", "A genre close to it, at random", () => { closeSheet(); const l = similar(g, 12), n = l[Math.floor(Math.random() * l.length)]; startGenre(n); openPage(n); }), ...(isExplore() ? [] : [opt("no", "Not this", "Hides it and the 100 that sound closest", () => { closeSheet(); notThis(g); closePage(); })])] });
+  const body = el("div", { className: "pBody" }); body.style.setProperty("--gc", g.color); body.style.setProperty("--gOn", onColor(g.color));
+  let mount = null;
+  if (cur === "songs") songsTab(g, body);
+  else if (cur === "albums") {
+    if (x) mount = albumHost(pg, x.slug)(body, cur);
+    else if (!RYMMode.loaded() || !rymAt.size) { body.append(el("p", { className: "quiet", textContent: "Loading the albums…" })); rymIndex().catch(() => body.replaceChildren(el("p", { className: "quiet", textContent: "Couldn't load RYM's albums. Try again in a moment." }))); }
+    else { const near = rymClose(g, 10); body.append(el("p", { className: "quiet", textContent: `RateYourMusic has no genre called ${g.genre}.` + (near.length ? " Its closest there:" : "") }), el("div", { className: "pills" }, ...near.map(r => btn("", r.name, () => openRym(r.slug))))); }
+  }
+  else if (cur === "story") { storyTab(g, body); if (x) mount = albumHost(pg, x.slug)(body, cur); } else similarTab(g, body);
+  stay(head, pageTabs(tabs, cur, k => { pageTab = k; store.set("en-tab", k); toTab(pg, k); }), body);
+  if (mount) mount();
+}
+function rymPage(pg, stay) { // a genre only RYM has: albums and words, no songs
+  const r = rymOf(pg.slug), o = rymAt.get(pg.slug); if (!r) return closePage();
+  const cur = ["albums", "story", "similar"].includes(pg.tab) ? pg.tab : "albums", on = rymOn() && RYMMode.now().slug === r.slug, color = rymColor(r.slug);
+  const start = () => { on ? toggle() : playRym(r.slug, null); setTimeout(renderPage, 100); };
+  const head = pageHead({ what: "Genre", title: r.name, sub: [plus(r.n ? plural(r.n, "album") : "No albums yet", "only on RateYourMusic")], color, on: on && RYMMode.now().playing, play: r._play > 0 ? start : null, heart: heartBtn(() => isFavRym(r.slug), r.name, () => rymGenreFav(r.slug)), map: o ? () => showOnMap(o.g, r) : null,
+    menu: [...(r._play > 0 ? [queueOpt(r.name, "Genre", () => playRym(r.slug, null))] : []), opt("globe", "Open it on RYM", "", () => openOut("https://rateyourmusic.com/genre/" + r.slug + "/"))] });
+  const body = el("div", { className: "pBody" }); let mount = null; body.style.setProperty("--gc", color); body.style.setProperty("--gOn", onColor(color));
+  if (cur === "similar") { if (o) { const near = rymClose(o.g, 12, r); if (near.length) body.append(el("h3", { textContent: "Close to it on RYM" }), el("div", { className: "pills" }, ...near.map(x => btn("", x.name, () => openRym(x.slug))))); body.append(el("h3", { textContent: "Close to it, with songs" }), el("div", { className: "pills" }, ...[o.g, ...similar(o.g, 7)].map(g => btn("", g.genre, () => openPage(g))))); } }
+  else mount = albumHost(pg, r.slug)(body, cur);
+  stay(head, pageTabs([["albums", "Albums"], ["story", "Story"], ["similar", "Similar"]], cur, k => toTab(pg, k)), body);
+  if (mount) mount();
+}
+
+// ---- an artist, an album, a place
+let allOf = new Set(), allFor = null; // the lists of the open page shown whole
+function part(name, list, n, make, wrap) { // a titled list, its first n until asked for all
+  if (allFor !== pageNow()) { allFor = pageNow(); allOf = new Set(); }
+  if (!list.length) return null;
+  const all = allOf.has(name), more = list.length > n ? btn("link", all ? "Show fewer" : `All ${num(list.length)}`, () => { all ? allOf.delete(name) : allOf.add(name); renderPage(); }) : null;
+  return el("section", {}, el("div", { className: "foot" }, el("h3", { textContent: name }), more), el("div", { className: wrap || "" }, ...(all ? list.slice(0, 300) : list.slice(0, n)).map(x => make(x))));
+}
+const pillFor = (title, small, fn) => { const b = el("button", {}, title, small ? el("span", { className: "n", textContent: small }) : null); b.onclick = fn; return b; };
+const byThem = f => IX && hasRym() ? IX.albums.filter(a => a.fa === f || a.fa.includes(f) && a.fa.split(/ (?:&|and|with|feat\.?|x) | \/ |, /).includes(f)) : []; // the index has the best known first
+function whoPage(pg) {
+  const a = findArtist(pg.id), f = fold(pg.id), name = a ? a.n : pg.id, only = isRym(), gs = a && !only ? [...a.set].map(i => G[i]) : [], albums = byThem(f), g0 = gs[0];
+  const h = HIS && gs.map(g => (hisOf(g).h || []).find(x => fold(x[0]) === f)).find(Boolean), rg = [...new Map(albums.flatMap(x => x.at.map(y => [y.g.slug, y]))).values()].sort((x, y) => x.rank - y.rank);
+  if (g0 && !pg.songs) { pg.songs = []; const got = l => { pg.songs = l; pg.found = true; if (pageNow() === pg) renderPage(); }; artistSongs(g0, name).then(l => got(l.filter(canHear)), () => got([])); } // their songs, from the first genre they are in
+  const sub = plus(h ? "Started in " + h[1] : "", gs.length ? plural(gs.length, "genre") : "", albums.length ? `${plural(albums.length, "album")} on RYM` : ""), first = albums.find(x => x.play), q = encodeURIComponent(name), on = x => playing === g0 && !rymOn() && !soundsOn() && sameSong(x, g0);
+  return { what: "Artist", title: name, sub: [sub || (IX && AL.length ? "Nothing more is known about them here" : "Looking them up…")], color: g0 ? g0.color : albums[0] ? rymColor(albums[0].at[0].g.slug) : "",
+    play: g0 ? () => { setNext("artist"); playArtist(g0, name); } : first ? albumHit(first).play : null,
+    menu: [a && isExplore() && opt("filter", "Show only their genres", "", () => { closeSheet(); pickArtist(a); }), opt("search", "Look for them on Spotify", "", () => openOut("https://open.spotify.com/search/" + q + "/artists")), opt("search", "Look for them on RYM", "", () => openOut("https://rateyourmusic.com/search?searchtype=a&searchterm=" + q))].filter(Boolean),
+    body: [g0 && !pg.songs.length ? el("section", {}, el("h3", { textContent: "Songs" }), el("p", { className: "quiet", textContent: pg.found ? "No song of theirs could be found to play here." : "Finding their songs…" })) : part("Songs", pg.songs || [], 6, x => hitRow({ icon: "play", color: g0.color, title: x.track, sub: plus(x.album || (Apple.norm(x.artist) !== Apple.norm(name) ? "with " + x.artist : ""), x.via) || name, play: () => on(x) ? play(g0) : loadSongs(g0).then(() => playBy(g0, { ...x, of: name })), on: () => on(x), heart: songHeart({ ...songOf(x), g: g0.slug }) })),
+      part("Albums", albums, 6, x => hitRow(albumHit(x, plus(x.fa === f ? "" : x.artist, x.year) || "Album"))),
+      only ? part("Where they rank", rg, 12, y => pillFor(y.g.name, "#" + y.rank, () => openRym(y.g.slug)), "pills") : part("Genres", gs, 16, g => pillFor(g.genre, "", () => openPage(g)), "pills")] };
+}
+function albumPage(pg) {
+  const f = fold(pg.id), fa = fold(pg.by), x = IX && (IX.albums.find(a => a.f === f && a.fa === fa) || IX.albums.find(a => a.f === f && (!fa || a.fa.includes(fa)))), who = pg.by ? btn("nameLink", pg.by, () => openPage({ k: "who", id: pg.by })) : "";
+  if (!x) return { what: "Album", title: pg.id, say: "it", sub: [who], body: [el("p", { className: "quiet", textContent: IX ? "This album isn't in RYM's archive." : "Loading the album…" })] };
+  const top = x.at[0].g, key = albumKey(top.slug, x), ready = hasRym() && RYMMode.loaded() && rymAt.size, info = ready && RYMMode.about(top.slug, key);
+  if (ready && !info && !pg.asked) { pg.asked = true; RYMMode.full(top.slug).then(() => { if (pageNow() === pg) renderPage(); }, () => {}); }
+  const ranks = x.at.slice().sort((a, b) => a.rank - b.rank), best0 = ranks[0], more = byThem(x.fa).filter(a => a !== x), near = IX.albums.map(a => a !== x && a.fa !== x.fa && [a, a.at.find(y => y.g === best0.g)]).filter(y => y && y[1]).sort((a, b) => a[1].rank - b[1].rank);
+  const on = rymOn() && RYMMode.now().album === x.album;
+  return { what: "Album", title: x.album, say: "it", sub: ["By ", who, ...(x.year ? [" · " + x.year] : [])], color: rymColor(top.slug), on: on && RYMMode.now().playing, play: x.play ? () => { on ? toggle() : playRym(top.slug, key); setTimeout(renderPage, 100); } : null, heart: info ? info.star : null,
+    body: [info ? info.box : null, part("Where it ranks on RYM", ranks, 12, y => pillFor(y.g.name, "#" + y.rank, () => openRym(y.g.slug, albumKey(y.g.slug, x))), "pills"),
+      part("More by " + x.artist, more, 4, a => hitRow(albumHit(a, a.year || "Album"))), part("Also at the top of " + best0.g.name, near.slice(0, 40), 5, ([a, y]) => hitRow(albumHit(a, plus(a.artist, "#" + y.rank)))),
+      el("p", { className: "note", textContent: "Ranks and ratings from RateYourMusic, as the Wayback Machine archived its charts." })] };
+}
+function placePage(pg) {
+  const n = pg.id, only = isRym(), born = bornIn(n).filter(g => !only || twins.has(g.i)), known = born.slice().sort((a, b) => a.rank - b.rank), g0 = known[0];
+  const inOrder = born.map(g => [g, hisOf(g).y || 0]).sort((a, b) => (a[1] || 9999) - (b[1] || 9999) || a[0].rank - b[0].rank);
+  const here = IX && !only ? IX.sounds.filter(s => s.country === n) : [], of = r => here.filter(s => s.realm === r), radio = of("places"), slugs = new Set(born.map(g => twins.get(g.i)).filter(Boolean).map(x => x.slug)), seen = new Set();
+  const albums = IX && hasRym() ? IX.albums.filter(a => a.at.filter(y => slugs.has(y.g.slug)).length * 2 >= a.at.length && !seen.has(a.fa) && seen.add(a.fa)).slice(0, 60) : [], first = albums.find(a => a.play);
+  const says = new Map(); for (const s of radio) for (const l of s.says) says.set(l, (says.get(l) || 0) + 1);
+  const langs = IX ? [...says].sort((a, b) => b[1] - a[1]).map(([l]) => IX.sounds.find(s => s.realm === "languages" && s.name === l)).filter(Boolean) : [], sound = s => hitRow({ ...soundHit(s), sub: s.realm === "places" ? plus("Radio", s.alt) : plus(s.top, s.realm === "instruments" ? s.alt : "") });
+  const sub = plus(born.length ? plural(born.length, "genre") : "", radio.length ? plural(radio.length, "station") : "", of("instruments").length ? plural(of("instruments").length, "instrument") : "", of("earth").length ? plural(of("earth").length, "recording") : "");
+  return { what: "Place", title: n, sub: [sub || (HIS && WMAP && IX ? "Nothing from here yet" : "Looking around…")], color: g0 ? g0.color : REALM_TINT.places,
+    play: only ? (first ? albumHit(first).play : null) : g0 ? () => { startGenre(g0); setNext("place", { place: n }); } : radio[0] ? () => Sounds.playNode("places", radio[0].id) : null,
+    body: [part("Genres that began here", inOrder, 12, ([g, y]) => pillFor(g.genre, y || "", () => only ? openRym(twins.get(g.i).slug) : openPage(g)), "pills"), part("Albums from those genres", albums, 4, a => hitRow(albumHit(a, plus(a.artist, a.year)))),
+      part("On the radio", radio, 4, sound), part("Languages on its radio", langs, 12, s => pillFor(s.name, "", () => Sounds.openFav({ r: s.realm, node: s.id })), "pills"), part("Instruments from here", of("instruments"), 4, sound), part("Recorded here", of("earth"), 4, sound),
+      el("p", { className: "note", textContent: "Where genres began is from Wikidata, for the genres it knows a country for." })] };
+}
+
+// ---- a genre's songs: one artist a row, the ones Every Noise puts first at the top
+function songsTab(g, body) {
+  if (!isExplore() && !isRym()) {
+    const to = stepOf(g), [t, icon, none] = STEP[S.mode], go = btn("btn wide", to ? `${t}: ${to.genre}` : none, () => { startGenre(to); openPage(to); }, icon); go.disabled = !to; body.append(go);
   }
   const box = el("div"); body.append(box);
-  if (!g.songs || !HIS) { box.append(el("p", { className: "quiet", textContent: "Loading its artists…" })); Promise.all([loadSongs(g), loadHistory().catch(() => {})]).then(() => { if (pageStack[pageStack.length - 1] === g) renderPage(); }); }
-  else artistList(g, box);
+  if (!g.songs || !HIS) { box.append(el("p", { className: "quiet", textContent: "Loading its songs…" })); Promise.all([loadSongs(g), loadHistory().catch(() => {})]).then(() => { const p = pageNow(); if (p && p.g === g) renderPage(); }); }
+  else songList(g, box);
   const free = el("details", {}, el("summary", {}, el("h3", { textContent: "Free full releases" })), el("div", { className: "freeBody" }));
   free.open = freeOpen; free.ontoggle = () => { freeOpen = free.open; if (free.open) fillFree(g, free.lastChild); };
   body.append(free); if (freeOpen) fillFree(g, free.lastChild);
@@ -1342,27 +1719,29 @@ function artistRows(g) {
   for (const a of [...(g.keys || []), ...(g.others || [])]) add(a, null);
   return [...rows.values()];
 }
-function artistList(g, box) {
+const songHeart = s => heartBtn(() => isFavS(s), `“${s.t}”`, () => likeSong(s));
+function songList(g, box) {
   const rows = artistRows(g), dated = rows.filter(r => r.year).length, old = artistSort === "old" && dated >= 3, cur = playing === g ? Apple.norm(artistOf(g)) : "";
   if (old) rows.sort((x, y) => (x.year || 1e4) - (y.year || 1e4));
   if (artistFor !== g) { artistFor = g; artistN = 0; } // another genre starts short again
-  const at = rows.findIndex(r => Apple.norm(r.a) === cur), first = Math.max(12, at + 1), some = rows.slice(0, Math.max(first, artistN)), left = rows.length - some.length;
-  box.append(el("div", { className: "foot" }, el("h3", { textContent: `Artists (${rows.length})` }), dated >= 3 ? seg([["known", "Best known"], ["old", "Oldest"]], artistSort, v => { artistSort = v; store.set("en-asort", v); renderPage(); }) : null));
+  const at = rows.findIndex(r => Apple.norm(r.a) === cur), first = Math.max(12, at + 1), some = rows.slice(0, Math.max(first, artistN)), left = rows.length - some.length, live = playing === g && !rymOn() && !soundsOn();
+  if (dated >= 3) box.append(el("div", { className: "foot" }, el("small", { className: "quiet", textContent: plural(rows.length, "artist") }), seg([["known", "Best known"], ["old", "Oldest"]], artistSort, v => { artistSort = v; store.set("en-asort", v); renderPage(); })));
   const mine = !!story && story.g === g;
-  if (rows.length > 1) box.append(btn("btn wide", mine ? "Stop going down the list" : old ? "Play its history, oldest first" : "Play one song by each", () => { if (mine) { story = null; renderPage(); } else startStory(g, rows.map(r => r.a)); }, mine ? "x" : old ? "clock" : "play"));
+  if (rows.length > 1) box.append(btn("btn wide", mine ? "Stop going down the list" : old ? "Play its history, oldest first" : "Play one song by each", () => { if (mine) { story = null; renderPage(); renderNow(); } else startStory(g, rows.map(r => r.a)); }, mine ? "x" : old ? "clock" : "play"));
   const ul = el("ul", { className: "list" });
   for (const r of some) {
-    const me = Apple.norm(r.a) === cur, li = el("li", { className: (me ? "on" : "") + (r.key ? " key" : "") });
-    const meta = [r.year ? "from " + r.year : "", r.song ? r.song.track : "a song is found when you play it"].filter(Boolean).join(" · ");
-    const b = el("button", { className: "main" }, el("i", { className: "pi" }, ic(me && !isPaused() ? "pause" : "play")), el("span", {}, el("b", { textContent: r.a }), el("small", { textContent: meta })));
-    b.onclick = () => { if (me) play(g); else { if (story && story.g === g) story = null; playArtist(g, r.a); } };
-    const more = el("button", { className: "tog", ariaLabel: "Songs by " + r.a }, ic("more")); more.onclick = () => artistSheet(g, r.a);
-    li.append(b, more); ul.append(li);
+    const song = live && Apple.norm(r.a) === cur ? { ...songNowOf(g) } : r.song, me = live && Apple.norm(r.a) === cur, li = el("li", { className: me ? "on" : "" }), s = song && { ...songOf(song), g: g.slug };
+    const b = el("button", { className: "main" }, el("i", { className: "pi" }, ic(me && !isPaused() ? "pause" : "play")), el("span", {}, el("b", { textContent: song ? song.track : r.a }), el("small", { textContent: plus(song ? r.a : "a song is found when you play it", old && r.year ? r.year : "") })));
+    const start = () => { if (story && story.g === g) story = null; const n = r.song ? g.songs.indexOf(r.song) : -1; ctx = null; n >= 0 && canHear(r.song) ? playSong(g, n) : playArtist(g, r.a); };
+    b.onclick = () => me ? play(g) : start();
+    const h = { title: song ? song.track : r.a, sub: r.a, play: start, more: () => [...(s ? [keepRow(() => isFavS(s), `“${s.t}”`, () => likeSong(s))] : []), opt("person", r.a, "The artist's page: songs, albums and genres", () => openPage({ k: "who", id: r.a })), opt("next", "Stay with them", "More of their songs follow", () => { closeSheet(); setNext("artist"); if (!me) playArtist(g, r.a); })] };
+    li._hold = () => h; const more = el("button", { className: "tog", ariaLabel: "More: " + h.title }, ic("more")); more.onclick = () => rowSheet(h);
+    li.append(b, ...(s ? [songHeart(s)] : []), more); ul.append(li);
   }
   box.append(ul);
-  if (left > 0 || some.length > first) box.append(el("div", { className: "foot" }, ...(left > 0 ? [btn("link", `Show ${Math.min(12, left)} more`, () => { artistN = some.length + 12; renderPage(); })] : []), ...(some.length > first ? [btn("link", "Show fewer", () => { artistN = 0; renderPage(); })] : [])));
-  if (old) box.append(el("p", { className: "note", textContent: "Start years of key artists, from Wikidata. A song can be from later in their career." }));
+  if (left > 0 || some.length > first) box.append(el("div", { className: "foot" }, left > 0 ? btn("link", `Show ${Math.min(20, left)} more`, () => { artistN = some.length + 20; renderPage(); }) : null, some.length > first ? btn("link", "Show fewer", () => { artistN = 0; renderPage(); }) : null));
 }
+const songNowOf = g => ({ track: g.track, artist: g.artist, track_id: g.track_id, preview: g.preview, url: g.url, via: g.via });
 function fillFree(g, box) {
   box.replaceChildren(el("p", { className: "quiet", textContent: "Looking on the Internet Archive…" }));
   Archive.releases(g.genre).then(({ list }) => {
@@ -1387,7 +1766,7 @@ function storyTab(g, body) {
   if (x.p) about.push(el("p", {}, ...linked(`A kind of ${names(x.p)}.`, g)));
   if (about.length) body.append(el("h3", { textContent: "About it" }), el("div", { className: "about" }, ...about));
   const tree = el("div"); body.append(tree);
-  if (!HIS) { loadHistory().then(() => { if (pageStack[pageStack.length - 1] === g && pageTab === "story") renderPage(); }, () => {}); }
+  if (!HIS) { loadHistory().then(() => { const p = pageNow(); if (p && p.g === g && p.tab === "story") renderPage(); }, () => {}); }
   else {
     const item = v => typeof v !== "number" ? el("span", { textContent: v }) : btn("", G[v].genre, () => goTo(G[v]));
     const row = (label, list) => list && list.length ? [el("dt", { textContent: label }), el("dd", { className: "pills" }, ...list.map(item))] : [];
@@ -1403,123 +1782,105 @@ function similarTab(g, body) {
   body.append(el("h3", { textContent: "How it sounds, 0 to 100" }), ...DIMS.map(d => meter(d.name, g[d.k], `${d.lo} – ${d.hi}`)));
   if (isExplore()) body.append(btn("btn wide", "Show only genres like this", () => {
     for (const d of SOUND) S.range[d] = [Math.max(0, Math.floor(g[d] - stats[d].sd * .5)), Math.min(100, Math.ceil(g[d] + stats[d].sd * .5))];
-    S.like = g.genre; applyFilters(); closePage(true); show("explore"); LW.scrollTop = 0; renderList();
+    S.like = g.genre; world = "music"; applyFilters(); show("explore"); LW.scrollTop = 0;
   }));
   const pills = (title, list) => list.length ? [el("h3", { textContent: title }), el("div", { className: "pills" }, ...list.map(o => btn("", o.genre, () => goTo(o))))] : [];
   body.append(...pills("Sounds closest", similar(g, 10)));
   const x = extra(g);
   body.append(...pills("Related on Every Noise", (x.s || []).map(i => G[i])), ...pills("Its opposite", (x.x || []).map(i => G[i])));
   const tags = [...g.families.map(f => [f, () => { S.fam.clear(); S.famX.clear(); S.fam.add(f); }]), ...g.regions.map(r => [r, () => { S.reg.clear(); S.regX.clear(); S.reg.add(r); }])];
-  if (tags.length) body.append(el("h3", { textContent: "Its tags" }), el("div", { className: "pills" }, ...tags.map(([t, fn]) => btn("", t, () => { if (!isExplore()) setMode("explore"); S.artist = null; fn(); applyFilters(); closePage(true); show("explore"); LW.scrollTop = 0; renderList(); }))));
+  if (tags.length) body.append(el("h3", { textContent: "Its tags" }), el("div", { className: "pills" }, ...tags.map(([t, fn]) => btn("", t, () => { if (!isExplore()) setMode("explore"); clearFilters(); fn(); applyFilters(); world = "music"; if (exView === "places") exView = "list"; show("explore"); LW.scrollTop = 0; }))));
 }
 
-// ---------- library: one Favorites list (genres, songs, RYM's genres and albums, and sounds, with a filter and a search)
-// and what you've heard. RYM's favorites are kept by lib/rym.js ("en-rym-favs"), the sounds' by sounds.js ("en-realm-favs").
-let libTab = "favs", libKind = "all", libQ = "";
-for (const k of ["favs", "history"]) $("lib-" + k).onclick = () => { libTab = k; renderLibrary(); };
-const LIB_KINDS = [["all", "All"], ["genres", "Genres"], ["songs", "Songs"], ["rym", "RYM"], ["sounds", "Sounds"]];
-const REALM_NAME = { animals: ["Animals", "#3f8f5a"], languages: ["Languages and voices", "#7a4fc2"], earth: ["Earth", "#2f8f9a"], places: ["Radio", "#2f6fb5"], instruments: ["Instruments", "#b5862f"] };
+// ---------- the Library: everything you kept, whatever it is, as one list with a kind and a search; what you heard, day by
+// day; and genres you haven't heard that sound like them. RYM's are kept by lib/rym.js ("en-rym-favs"), the sounds' by
+// sounds.js ("en-realm-favs"), artists and places here ("en-fav-pages", as on the website)
+let libTab = "saved", libKind = "all", libQ = "", histN = 60;
+for (const k of ["saved", "history", "foryou"]) $("lib-" + k).onclick = () => { libTab = k; histN = 60; renderLibrary(); $("libBody").scrollTop = 0; };
+const LIB_KINDS = [["all", "Everything"], ["songs", "Songs"], ["genres", "Genres"], ["albums", "Albums"], ["artists", "Artists"], ["sounds", "Sounds"], ["places", "Places"]];
 const libFold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
-function dropKept(key, k) { store.set(key, store.get(key, []).filter(f => f.k !== k)); GistSync.changed(); dispatchEvent(new CustomEvent("en-favs", { detail: { from: "library" } })); renderLibList(); }
-addEventListener("en-favs", e => { if (view === "library" && !(e.detail && e.detail.from === "library")) renderLibrary(); });
-function openRymFav(f) { // its genre's page in RYM mode, and the album if it was one
-  if (!window.RYMMode) return toast("RYM is not installed in this build.");
-  setMode("rym"); show("explore");
-  RYMMode.want(f.slug, f.album != null ? f.k : null); // after the tab, which closes any page open
+let favP = store.get("en-fav-pages", []); // artists and places: { k: "who|name" or "in|name", n: name }
+const pageKey = (k, n) => k + "|" + fold(n), isFavP = (k, n) => favP.some(f => f.k === pageKey(k, n));
+function favPage(k, n) {
+  const on = isFavP(k, n), key = pageKey(k, n); favP = on ? favP.filter(f => f.k !== key) : [{ k: key, n }, ...favP]; store.set("en-fav-pages", favP);
+  GistSync.changed(); toast(on ? `Took ${n} out of your Library` : `Kept ${n} in your Library`); renderLibList();
 }
-function openSoundFav(f) { show("sounds"); if (window.Sounds && Sounds.openFav) Sounds.openFav(f); }
+const rymTail = k => k[0] === "a" ? "a|" + k.split("|").slice(2).join("|") : k; // one heart an album, whichever genre's chart it was kept from
+const keptIn = (key, f) => store.get(key, []).some(x => rymTail(x.k) === rymTail(f.k));
+function keepIn(key, f, name) { // a RYM or Sounds favorite in or out, and its own code told
+  const l = store.get(key, []), on = keptIn(key, f); store.set(key, on ? l.filter(x => rymTail(x.k) !== rymTail(f.k)) : [f, ...l]);
+  GistSync.changed(); dispatchEvent(new CustomEvent("en-favs", { detail: { from: "library" } })); toast(on ? `Took ${name} out of your Library` : `Kept ${name} in your Library`); renderLibList(); renderNow();
+}
+const isFavRym = slug => { const o = rymAt.get(slug); return o && twins.get(o.g.i) === o.r ? isFavG(o.g.slug) : keptIn("en-rym-favs", { k: "g|" + slug }); };
+const rymGenreFav = slug => { const o = rymAt.get(slug), r = rymOf(slug); o && twins.get(o.g.i) === o.r ? starGenre(o.g) : r && keepIn("en-rym-favs", { k: "g|" + slug, slug, name: r.name }, r.name); };
+addEventListener("en-favs", e => { if (view === "library" && !(e.detail && e.detail.from === "library")) renderLibList(); });
 const dayName = t => { const d = new Date(t), now = new Date(), day = 864e5, z = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), n = Math.round((z(now) - z(d)) / day); return n === 0 ? "Today" : n === 1 ? "Yesterday" : n < 7 ? d.toLocaleDateString("en", { weekday: "long" }) : d.toLocaleDateString("en", { day: "numeric", month: "long", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" }); };
-function songRow(s, onPlay, tog) {
-  const g = bySlug.get(s.g), on = !!playing && songKey(songOf(playing)) === songKey(s);
-  const main = el("button", { className: "main" }, el("i", { className: "pi" }, ic(on && !isPaused() ? "pause" : "play")), el("span", {}, el("b", { textContent: s.t }), el("small", { textContent: [s.a, g && g.genre].filter(Boolean).join(" · ") })));
-  main.onclick = () => on ? play(playing) : onPlay();
-  return el("li", { className: on ? "on" : "" }, main, tog);
+const songLib = (s, down) => { const g = bySlug.get(s.g), on = () => !!playing && !rymOn() && !soundsOn() && songKey(songOf(playing)) === songKey(s); // down: plays on down the list it is in
+  return { kind: "songs", icon: "wave", color: g ? g.color : "", title: s.t, sub: plus("Song", s.a), find: g ? g.genre : "", play: () => on() ? play(playing) : down ? down() : playStored(s), on, heart: songHeart(s), s, more: () => [opt("person", s.a, "The artist's page", () => openPage({ k: "who", id: s.a })), ...(g ? [opt("map", g.genre, "The genre's page", () => openPage(g))] : [])] }; };
+const albumLib = f => { const a = IX && IX.albums.find(x => x.f === fold(f.album) && x.fa === fold(f.artist || "")), k = f.k && f.k[0] === "a" ? f.k : albumKey(f.slug, f);
+  return { kind: "albums", icon: "disc", color: rymColor(f.slug), title: f.album || "Untitled", sub: plus("Album", f.artist), find: f.name, open: a ? () => openPage({ k: "album", id: a.album, by: a.artist }) : () => openRym(f.slug, k), play: () => playRym(f.slug, k), on: () => rymOn() && rymTail(RYMMode.favKey()) === rymTail(k), heart: heartBtn(() => keptIn("en-rym-favs", { k }), f.album || "it", () => keepIn("en-rym-favs", { k, slug: f.slug, name: f.name, album: f.album || "", artist: f.artist || "", year: f.year || "", art: f.art || "" }, `“${f.album || "Untitled"}”`)) }; };
+const soundLib = f => ({ kind: "sounds", icon: REALM_SAY[f.r] ? f.r : "wave", color: REALM_TINT[f.r], title: f.title || "Untitled", sub: plus(REALM_SAY[f.r] || f.r, f.play ? f.by : "a whole group"), open: () => Sounds.openFav({ ...f, play: "" }), play: () => f.play ? Sounds.playFav(f) : Sounds.playNode(f.r, f.node), on: () => soundsOn() && Sounds.now().key === f.k, heart: heartBtn(() => keptIn("en-realm-favs", f), f.title || "it", () => keepIn("en-realm-favs", f, f.title || "it")) });
+function savedRows() { // every kept thing as a row, newest first in its kind
+  const rym = store.get("en-rym-favs", []), both = new Set(favG);
+  const gs = favG.map(k => bySlug.get(k)).filter(Boolean).map(g => ({ ...genreHit(g), kind: "genres", sub: plus("Genre", g.families[0]), find: [...g.families, ...g.regions].join(" "), heart: heartBtn(() => isFavG(g.slug), g.genre, () => starGenre(g)) }));
+  const rg = rym.filter(f => f.album == null).filter(f => { const o = rymAt.get(f.slug); return !(o && twins.get(o.g.i) === o.r && both.has(o.g.slug)); }).map(f => ({ kind: "genres", icon: "disc", color: rymColor(f.slug), title: f.name, sub: "Genre · RYM", open: () => openRym(f.slug), play: () => playRym(f.slug, null), heart: heartBtn(() => keptIn("en-rym-favs", f), f.name, () => keepIn("en-rym-favs", f, f.name)) }));
+  const pages = (k, kind, icon, color, sub) => favP.filter(f => f.k.startsWith(k + "|")).map(f => ({ kind, icon, color, title: f.n, sub, open: () => openPage({ k, id: f.n }), play: () => playPage(k, f.n), heart: heartBtn(() => isFavP(k, f.n), f.n, () => favPage(k, f.n)) }));
+  return { songs: favS.map((s, n) => songLib(s, () => playList("Saved songs", favS.slice(), n))), genres: [...gs, ...rg], albums: rym.filter(f => f.album != null).map(albumLib), artists: pages("who", "artists", "person", "#7a5283", "Artist"), sounds: store.get("en-realm-favs", []).map(soundLib), places: pages("in", "places", "pin", "#5f640c", "Place") };
 }
-let rymMore = false;
+function playPage(k, n) { // an artist or a place, without opening its page
+  Promise.all(pageNeeds(k)).then(() => { const d = { who: whoPage, in: placePage }[k]({ k, id: n, songs: [] }); d.play ? d.play() : toast(`Nothing of ${n} plays here yet.`); }, () => toast("Couldn't load that. Try again in a moment."));
+}
+function mixed(lists) { const out = []; for (let i = 0; lists.some(l => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]); return out; } // a bit of each kind in turn
+function playSaved() { // one after another, in a new order each time
+  const rows = savedRows(), list = [...rows.songs.map(x => ({ ...x, play: () => playStored(x.s) })), ...rows.genres, ...rows.albums, ...rows.artists, ...rows.places].filter(x => x.play).sort(() => Math.random() - .5); // a sound plays on by itself: those come last
+  queue = [...list, ...rows.sounds].map(x => ({ title: x.title, sub: x.kind === "songs" ? x.s.a : x.sub.split(" · ")[0], run: x.play })); if (!keep) setKeep(true); runQueue(); show("now");
+}
 function renderLibrary() {
-  for (const k of ["favs", "history"]) $("lib-" + k).setAttribute("aria-pressed", k === libTab);
+  for (const k of ["saved", "history", "foryou"]) $("lib-" + k).setAttribute("aria-pressed", k === libTab);
   const box = $("libBody"), y = box.scrollTop;
-  if (libTab === "favs") {
-    const q = el("input", { type: "search", placeholder: "Search your Library", value: libQ, autocomplete: "off", enterkeyhint: "search" });
-    q.oninput = () => { libQ = q.value; renderLibList(); };
-    box.replaceChildren(el("label", { className: "find libFind" }, ic("search"), q), el("div", { id: "libKinds", className: "pills libKinds" }), el("div", { id: "libList" }),
-      btn("link", "Bring your Library over from the website", importSheet));
+  if (hasRym() && !rymIx) rymIndex().catch(() => {}); if (!IX) loadIndex().then(() => { if (view === "library") renderLibList(); }, () => {});
+  if (libTab === "saved") {
+    const q = el("input", { type: "search", placeholder: "Search your Library", value: libQ, autocomplete: "off", enterkeyhint: "search" }); q.oninput = () => { libQ = q.value; renderLibList(); };
+    box.replaceChildren(el("div", { id: "libKinds", className: "chips libKinds" }), btn("btn primary wide", "Play everything saved", playSaved, "play"), el("label", { className: "find libFind" }, ic("search"), q), el("div", { id: "libList" }), btn("link", "Bring your Library over from the website", importSheet));
     renderLibList();
-    box.scrollTop = y;
-    return;
-  }
-  const ul = el("ul", { className: "list" }); box.replaceChildren();
-  if (rymHist.length) { // RYM albums, newest first: one tap plays it again
-    const n = Math.min(rymHist.length, rymMore ? 50 : 5), list = el("ul", { className: "list" }, ...rymHist.slice(0, n).map(h => {
-      const en = window.EN_GENRES && EN_GENRES.byName && EN_GENRES.byName(h.name), on = rymOn() && RYMMode.favKey() === h.k;
-      const main = el("button", { className: "main" }, el("i", { className: "dot" }), el("span", {}, el("b", { textContent: h.album || h.name }), el("small", { textContent: [h.artist, h.name, dayName(h.at)].filter(Boolean).join(" · ") })));
-      main.firstChild.style.background = en ? en.color : "var(--accent)"; main.onclick = () => { playRym(h.slug, h.k); show("now"); };
-      return el("li", { className: on ? "on" : "" }, main);
-    }));
-    box.append(el("h3", { textContent: "RYM albums" }), list);
-    if (rymHist.length > 5) box.append(btn("link", rymMore ? "Show fewer" : `Show ${Math.min(45, rymHist.length - 5)} more`, () => { rymMore = !rymMore; renderLibrary(); }));
-  }
-  if (!hist.length) box.append(el("p", { className: "empty", textContent: rymHist.length ? "No Every Noise songs yet." : "Nothing yet. Songs show up here after five seconds of playing, RYM albums once they start." }));
-  else {
-    const count = new Map(); for (const h of hist) count.set(h.g, (count.get(h.g) || 0) + 1);
-    const most = [...count].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => bySlug.get(k)).filter(Boolean);
-    box.append(el("h3", { textContent: "Heard most" }), el("div", { className: "pills" }, ...most.map(g => btn("", `${g.genre} ${count.get(g.slug)}`, () => openPage(g)))));
-    let day = "";
-    hist.slice(0, 300).forEach((s, n) => {
-      const d = dayName(s.at); if (d !== day) { day = d; ul.append(el("li", { className: "head", textContent: d })); }
-      const t = el("button", { className: "tog", ariaLabel: isFavS(s) ? "In your songs" : "Save this song" }, ic("heart")); t.setAttribute("aria-pressed", isFavS(s));
-      t.onclick = () => { const { at, ...song } = s; likeSong(song); renderLibrary(); };
-      ul.append(songRow(s, () => playList("History", hist.slice(n).map(({ at, ...x }) => x), 0), t));
-    });
-  }
-  box.append(ul);
-  if (libTab === "history" && (hist.length || rymHist.length)) box.append(btn("link", "Clear the history", () => sheet("Clear the history?", b => b.append(el("p", { className: "quiet", textContent: `Forgets all ${plural(hist.length, "song")}${rymHist.length ? ` and ${plural(rymHist.length, "RYM album")}` : ""} heard. What you saved stays.` }), el("div", { className: "pair" }, btn("btn", "Keep it", closeSheet), btn("btn primary", "Clear it", () => { hist = []; rymHist = []; store.set("en-hist", hist); store.set("en-rym-hist", rymHist); closeSheet(); renderLibrary(); }))))));
-  box.scrollTop = y;
+  } else if (libTab === "history") renderHistory(box); else renderFor(box);
+  box.scrollTop = y; markRows();
 }
 function renderLibList() {
-  const box = $("libList"), kinds = $("libKinds"); if (!box) return;
-  const t = libFold(libQ.trim()), hit = (...s) => !t || libFold(s.join(" ")).includes(t);
-  const mine = favGenres(), rym = store.get("en-rym-favs", []), snd = store.get("en-realm-favs", []);
-  const all = { genres: mine.length, songs: favS.length, rym: rym.length, sounds: snd.length };
-  kinds.replaceChildren(...LIB_KINDS.map(([k, name]) => {
-    const b = el("button", {}, name, el("span", { className: "n", textContent: num(k === "all" ? Object.values(all).reduce((a, b) => a + b, 0) : all[k]) }));
-    b.setAttribute("aria-pressed", libKind === k); b.onclick = () => { libKind = k; renderLibList(); }; return b;
-  }));
-  const out = [], want = k => libKind === "all" || libKind === k;
-  const section = (k, title, rows, none, extra) => {
-    if (!want(k)) return;
-    if (libKind === "all" && !rows.length && (t || !all[k])) return; // All: only the kinds with something to show
-    out.push(el("h3", { className: "libHead", textContent: `${title} (${num(rows.length)})` }));
-    if (extra && rows.length && !t) out.push(extra);
-    out.push(rows.length ? el("ul", { className: "list" }, ...rows) : el("p", { className: "empty", textContent: t ? "None match." : none }));
-  };
-  const star = (label, fn) => { const b = el("button", { className: "tog", ariaLabel: label }, ic("star")); b.setAttribute("aria-pressed", "true"); b.onclick = fn; return b; };
-  section("genres", "Genres", mine.filter(g => hit(g.genre, ...g.families)).map(g => {
-    const on = playing === g, main = el("button", { className: "main" }, el("i", { className: "dot" }), el("span", {}, el("b", { textContent: g.genre }), el("small", { textContent: g.families.join(", ") || "Number " + num(g.rank) })));
-    main.firstChild.style.background = g.color; main.onclick = () => openPage(g);
-    const p = el("button", { className: "tog", ariaLabel: "Play " + g.genre }, ic(on && !isPaused() ? "pause" : "play")); p.onclick = () => { on ? play(g) : startGenre(g); renderLibList(); };
-    return el("li", { className: on ? "on" : "" }, main, p);
-  }), "No genres yet. Press the star while one plays, or on a genre's page.", libKind === "genres" ? btn("big slim", "Shuffle what I saved", () => { setPF("favs", "all"); shuffle(); show("now"); }, "shuffle") : null);
-  const songs = favS.map((s, n) => [s, n]).filter(([s]) => hit(s.t, s.a, (bySlug.get(s.g) || {}).genre));
-  section("songs", "Songs", songs.map(([s, n]) => {
-    const tg = el("button", { className: "tog", ariaLabel: `Take “${s.t}” out` }, ic("heart")); tg.setAttribute("aria-pressed", "true"); tg.onclick = () => { likeSong(s); renderLibList(); };
-    return songRow(s, () => playList("My songs", favS.slice(), n), tg);
-  }), "No songs yet. Press the heart while one plays.", libKind === "songs" ? btn("big slim", "Shuffle my songs", () => { playList("My songs", favS.slice().sort(() => Math.random() - .5), 0); show("now"); }, "shuffle") : null);
-  section("rym", "RYM", rym.filter(f => hit(f.name, f.album, f.artist)).map(f => {
-    const album = f.album != null, en = window.EN_GENRES && EN_GENRES.byName(f.name);
-    const main = el("button", { className: "main" }, el("i", { className: "dot" }), el("span", {}, el("b", { textContent: album ? f.album || "Untitled" : f.name }),
-      el("small", { textContent: album ? [f.artist, f.year, f.name].filter(Boolean).join(" · ") : "RYM genre" })));
-    main.firstChild.style.background = en ? en.color : "var(--accent)"; main.onclick = () => openRymFav(f);
-    return el("li", {}, main, star(`Take ${album ? "“" + (f.album || "Untitled") + "”" : f.name} out of your Library`, () => dropKept("en-rym-favs", f.k)));
-  }), "Nothing from RYM yet. Press the star on a RYM genre or album.");
-  section("sounds", "Sounds", snd.filter(f => hit(f.title, f.by, (REALM_NAME[f.r] || [])[0])).map(f => {
-    const [rn, rc] = REALM_NAME[f.r] || [f.r, "var(--accent)"];
-    const main = el("button", { className: "main" }, el("i", { className: "dot" }), el("span", {}, el("b", { textContent: f.title || "Untitled" }), el("small", { textContent: [rn, f.play ? f.by : "A whole group"].filter(Boolean).join(" · ") })));
-    main.firstChild.style.background = rc; main.onclick = () => openSoundFav(f);
-    return el("li", {}, main, star(`Take ${f.title || "it"} out of your Library`, () => dropKept("en-realm-favs", f.k)));
-  }), "No sounds yet. Press the star next to a sound or a group in Sounds.");
-  if (!out.length) out.push(el("p", { className: "empty", textContent: t ? "Nothing saved matches." : "Nothing kept yet. Press a star or a heart anywhere to keep it here." }));
+  const box = $("libList"), kinds = $("libKinds"); if (!box || view !== "library" || libTab !== "saved") return;
+  const rows = savedRows(), t = libFold(libQ.trim()), n = k => k === "all" ? Object.values(rows).reduce((a, l) => a + l.length, 0) : rows[k].length, x = kinds.scrollLeft;
+  kinds.replaceChildren(...LIB_KINDS.map(([k, name]) => { const b = el("button", {}, name, n(k) ? el("span", { className: "n", textContent: num(n(k)) }) : null); b.setAttribute("aria-pressed", libKind === k); b.onclick = () => { libKind = k; renderLibList(); }; return b; })); kinds.scrollLeft = x;
+  kinds.nextSibling.hidden = !n("all");
+  const list = (libKind === "all" ? mixed(Object.values(rows)) : rows[libKind]).filter(x => !t || libFold(x.title + " " + x.sub + " " + (x.find || "")).includes(t));
+  box.replaceChildren(...(list.length ? list.slice(0, 400).map(hitRow) : [el("p", { className: "empty", textContent: t ? "Nothing in your Library matches." : n("all") ? "None yet. Press the heart on one to keep it here." : "Nothing kept yet. Press a heart anywhere, on a song, a genre, an album, an artist, a sound or a place, to keep it here." })]));
+  markRows();
+}
+function renderHistory(box) {
+  const songs = hist.map(({ at, ...s }) => s), all = [...hist.map((h, i) => ({ at: h.at, row: () => songLib(songs[i], () => playList("Your history", songs.slice(i, i + 300), 0)) })), ...rymHist.map(h => ({ at: h.at, row: () => albumLib(h) })), ...sndHist.map(h => ({ at: h.at, row: () => soundLib(h) }))].sort((a, b) => b.at - a.at);
+  if (!all.length) return box.replaceChildren(el("p", { className: "empty", textContent: "Nothing yet. What you hear shows up here after five seconds." }));
+  const count = new Map(); for (const h of hist) count.set(h.g, (count.get(h.g) || 0) + 1);
+  const most = [...count].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => bySlug.get(k)).filter(Boolean), out = most.length > 2 ? [el("h3", { textContent: "Heard most" }), el("div", { className: "pills" }, ...most.map(g => pillFor(g.genre, count.get(g.slug), () => openPage(g))))] : [];
+  let day = ""; for (const h of all.slice(0, histN)) { const d = dayName(h.at); if (d !== day) { day = d; out.push(el("h3", { textContent: d })); } out.push(hitRow(h.row())); }
+  if (all.length > histN) out.push(btn("btn wide", "Show more", () => { histN += 100; renderLibrary(); }));
+  out.push(btn("link", "Clear the history", () => sheet("Clear the history?", b => b.append(el("p", { className: "quiet", textContent: `Forgets everything heard: ${plural(hist.length, "song")}, ${plural(rymHist.length, "album")} and ${plural(sndHist.length, "sound")}. What you saved stays.` }), el("div", { className: "pair" }, btn("btn", "Keep it", closeSheet), btn("btn primary", "Clear it", () => { hist = []; rymHist = []; sndHist = []; store.set("en-hist", hist); store.set("en-rym-hist", rymHist); store.set("en-sound-hist", sndHist); closeSheet(); renderLibrary(); }))))));
   box.replaceChildren(...out);
+}
+function forYou() { // genres you haven't heard that sound like the ones you keep, save songs from and play most
+  ensureMetrics();
+  const seeds = new Map(), add = (slug, w) => { const g = bySlug.get(slug); if (g) seeds.set(g, (seeds.get(g) || 0) + w); }, plays = new Map();
+  for (const k of favG) add(k, 4); for (const s of favS) if (s.g) add(s.g, 2); for (const h of hist) plays.set(h.g, (plays.get(h.g) || 0) + 1); for (const [k, n] of plays) add(k, Math.min(4, n * .5));
+  const top = [...seeds].sort((a, b) => b[1] - a[1]).slice(0, 40), score = new Map(), from = new Map();
+  for (const [seed, w] of top) closest(seed, 25).forEach((g, r) => {
+    if (seeds.has(g) || heard.has(g.slug) || favG.includes(g.slug)) return;
+    const v = w / (1 + r * .15); score.set(g, (score.get(g) || 0) + v); const f = from.get(g); if (!f || v > f[1]) from.set(g, [seed, v]);
+  });
+  return [...score].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([g]) => ({ g, like: from.get(g)[0] }));
+}
+function renderFor(box) {
+  const picks = forYou();
+  if (!picks.length) return box.replaceChildren(el("p", { className: "empty", textContent: "Keep a few genres or songs, or just listen for a while: genres you haven't heard that sound like them show up here." }));
+  box.replaceChildren(el("p", { className: "quiet sIntro", textContent: "Genres you haven't heard yet that sound closest to what you keep and play most. It changes as you listen." }), btn("btn primary wide", "Play one for me", () => { startGenre(picks[Math.floor(Math.random() * Math.min(8, picks.length))].g); show("now"); }, "play"),
+    ...picks.map(({ g, like }) => hitRow({ ...genreHit(g), sub: "Sounds like " + like.genre, heart: heartBtn(() => isFavG(g.slug), g.genre, () => starGenre(g)) })));
 }
 function importSheet() {
   sheet("Bring your Library over", body => {
@@ -1543,12 +1904,12 @@ $("importBtn").onclick = importSheet;
 // the realms' saved sounds are kept aside, so they stay in the gist for the website.
 const SONG = ["t", "a", "p", "u", "i", "g"], playableHere = s => (s.p || s.u || s.i) && s.t && bySlug.has(s.g);
 GistSync.setup({
-  read: () => ({ genres: favG.concat(store.get("en-sync-genres", [])), songs: favS.concat(store.get("en-sync-songs", [])), sounds: store.get("en-realm-favs", []), rym: store.get("en-rym-favs", []), rymAdded: store.get("en-rym-added", []) }),
+  read: () => ({ genres: favG.concat(store.get("en-sync-genres", [])), songs: favS.concat(store.get("en-sync-songs", [])), sounds: store.get("en-realm-favs", []), rym: store.get("en-rym-favs", []), rymAdded: store.get("en-rym-added", []), pages: favP.slice() }),
   write(d) { // the website's extra song fields stay in the gist: the merge keeps them
     const songs = d.songs.map(o => Object.fromEntries(SONG.map(k => [k, o[k] || ""])));
     favG = d.genres.filter(k => bySlug.has(k)); store.set("en-sync-genres", d.genres.filter(k => !bySlug.has(k)));
     favS = songs.filter(playableHere); store.set("en-sync-songs", songs.filter(o => !playableHere(o)));
-    store.set("en-favG", favG); store.set("en-favS", favS); store.set("en-realm-favs", d.sounds); store.set("en-rym-favs", d.rym || []); store.set("en-rym-added", d.rymAdded || []);
+    store.set("en-favG", favG); store.set("en-favS", favS); store.set("en-realm-favs", d.sounds); store.set("en-rym-favs", d.rym || []); store.set("en-rym-added", d.rymAdded || []); favP = (d.pages || []).slice(); store.set("en-fav-pages", favP);
     dispatchEvent(new Event("en-synced")); // lib/rym.js and sounds.js read their favorites again
     renderNow(); if (view === "library") renderLibrary();
   },
@@ -1562,7 +1923,7 @@ function renderSync() {
       st.error ? el("p", { className: "err", textContent: st.error }) : null,
       el("div", { className: "pair" }, btn("btn", st.busy ? "Syncing…" : "Sync now", () => GistSync.sync()), btn("btn", "Stop syncing", () => { GistSync.unlink(); renderSync(); }))].filter(Boolean));
   } else {
-    const b = el("button", { className: "rowBtn" }, el("span", {}, el("b", { textContent: "Sync with the website" }), el("small", { textContent: "Starred genres and saved songs stay the same on both, through a private gist on GitHub" })));
+    const b = el("button", { className: "rowBtn" }, el("span", {}, el("b", { textContent: "Sync with the website" }), el("small", { textContent: "What you keep with a heart stays the same on both, through a private gist on GitHub" })));
     b.onclick = syncSheet; box.replaceChildren(b);
   }
 }
@@ -1581,13 +1942,9 @@ function syncSheet() {
 
 // ---------- settings
 $("keep").checked = keep; $("keep").onchange = e => setKeep(e.target.checked);
-$("stay").checked = stay; $("stay").onchange = e => setStay(e.target.checked);
-$("auto").checked = auto; $("auto").onchange = e => { auto = e.target.checked; store.set("en-auto", auto); if (auto && !keep) setKeep(true); renderSettings(); queueNext(); };
 function renderSettings() {
-  $("autoN").replaceChildren(...seg([[1, "1"], [3, "3"], [5, "5"], [10, "10"]], autoN, v => { autoN = v; store.set("en-auto-n", v); renderSettings(); queueNext(); }).childNodes);
-  $("autoN").parentNode.hidden = !auto;
   const size = store.get("en-size", "m");
-  $("sizeSeg").replaceChildren(...seg([["s", "Small"], ["m", "Medium"], ["l", "Large"]], size, v => { store.set("en-size", v); $("vp").setAttribute("content", `width=${{ s: 240, m: 216, l: 196 }[v]}, user-scalable=no`); renderSettings(); setTimeout(renderList, 50); }, "seg").childNodes);
+  $("sizeSeg").replaceChildren(...seg([["s", "Small"], ["m", "Medium"], ["l", "Large"]], size, v => { store.set("en-size", v); $("vp").setAttribute("content", `width=${{ s: 240, m: 216, l: 196 }[v]}, user-scalable=no`); renderSettings(); setTimeout(renderNow, 50); }, "seg").childNodes);
   renderSync();
   const st = Sp.status(), box = $("spBody");
   if (st.linked) {
@@ -1616,30 +1973,26 @@ function renderSettings() {
 // ---------- Android's back button: close what's open, then go back to Now; false lets the app go to the background
 window.goBack = () => {
   if (!$("sheet").hidden) { closeSheet(); return true; }
-  if (!$("hits").hidden) { $("hits").hidden = true; return true; }
   if (!$("page").hidden) { closePage(); return true; }
-  if (view === "sounds" && window.Sounds && Sounds.back()) return true;
+  if (view === "explore" && !$("hits").hidden) { hideHits(); return true; }
+  if (view === "explore" && world !== "music") { if (!Sounds.back()) setWorld("music"); return true; }
+  if (view === "explore" && MAP.sel && exView === "map") { MAP.sel = null; mapCard(); drawMap(); return true; }
   if (view !== "now") { show("now"); return true; }
   return false;
 };
 
 // ---------- start
-document.body.dataset.mode = S.mode === "rym" ? "explore" : S.mode;
+document.body.dataset.mode = S.mode;
 const begin = () => {
   if (window.RYMMode) RYMMode.setHost($("rymNow"));
-  applyFilters(); renderExSel(); renderPF(); pfCounted();
-  const lr = store.get("en-last-src", "en") === "rym" && hasRym() && store.get("en-last-rym");
-  if (lr && lr.name) { renderNow(); $("gName").textContent = lr.name; $("sTitle").textContent = lr.album; $("sArtist").textContent = lr.artist; $("fWhere").textContent = "RYM · Press play to go on"; renderSettings(); $("boot").remove(); return; }
-  const last = store.get("en-last"), g = last && bySlug.get(last.g);
-  if (g) { playing = null; PAL(g.color); $("gName").textContent = g.genre; $("sTitle").textContent = last.s ? last.s.t : g.track; $("sArtist").textContent = last.s ? last.s.a : g.artist; $("fWhere").textContent = "Press play to go on"; }
-  renderNow(); if (g) { $("fOpen").hidden = true; }
-  renderSettings();
+  if (isRym()) { rymOnly(); RYMMode.open({ q: "" }); } applyFilters();
+  renderShow(); renderNow(); renderSettings();
   $("boot").remove();
 };
 // what the first search and the Weird and Underground filters need, worked out while the phone is idle, so those taps don't wait
-setTimeout(() => { const jobs = [() => loadArtists().catch(() => {}), ensureMetrics, ensureUnder, ensureWorld], idle = window.requestIdleCallback || (f => setTimeout(f, 200));
-  const go = () => idle(() => { if (document.hidden) return setTimeout(go, 5000); const j = jobs.shift(); if (!j) return; try { j(); } catch {} setTimeout(go, 600); }); go(); }, 8000);
+setTimeout(() => { const jobs = [() => hasRym() && rymIndex().catch(() => {}), () => loadArtists().catch(() => {}), () => loadIndex().catch(() => {}), () => loadHistory().catch(() => {}), ensureMetrics, ensureUnder, ensureWorld], idle = window.requestIdleCallback || (f => setTimeout(f, 200));
+  const go = () => idle(() => { if (document.hidden) return setTimeout(go, 5000); const j = jobs.shift(); if (!j) return; try { j(); } catch {} setTimeout(go, 600); }); go(); }, 4000);
 setTimeout(() => { try { begin(); } catch (e) { $("boot").querySelector("small").textContent = "Something went wrong: " + e.message; throw e; } }, S.mode === "explore" || S.mode === "world" ? 0 : 30);
-window.__app = { G, S, results: () => results, playing: () => playing, startGenre, setMode, openPage, show,
-  kit: { el, ic, toast, sheet, closeSheet, opt, btn, openOut, store, quietMusic, renderNow, show, keep: () => keep } }; // what sounds.js shares
+window.__app = { G, S, results: () => results, playing: () => playing, startGenre, setMode, openPage, show, queue: () => queue, setNext, nowIs, MAP,
+  kit: { el, ic, toast, btn, openOut, store, quietMusic: quietAll, renderNow, keep: () => keep, heardSound, queue: { any: () => queue.length > 0, run: runQueue }, sounds: k => { world = k; if (view !== "explore" || !$("page").hidden) show("explore"); else { hideHits(); renderExplore(); } } } }; // what sounds.js shares
 })();

@@ -37,86 +37,90 @@
   <symbol id="i-no" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="9" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="9" cy="15" r="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="6" cy="8" r="2.200"/><circle cx="13" cy="5" r="1.500"/><circle cx="18" cy="11" r="2.800"/><circle cx="10" cy="15" r="3.200"/><circle cx="18.500" cy="18.500" r="1.500"/><circle cx="4.500" cy="18" r="1.400"/></g></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.500-6-6.500-11a6.500 6.500 0 0 1 13 0c0 5-6.500 11-6.500 11z"/><circle cx="12" cy="10" r="2.300"/></symbol>
+  <symbol id="i-disc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="2.500"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-axes" viewBox="0 0 24 24"><path d="M5 4v15h15M5 4 2.800 6.500M5 4l2.200 2.500M20 19l-2.500-2.200M20 19l-2.500 2.200"/><circle cx="12" cy="11" r="1.600" fill="currentColor"/><circle cx="16.500" cy="7.500" r="1.200" fill="currentColor"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M9.500 6l6 6-6 6"/></symbol>
+  <symbol id="i-animals" viewBox="0 0 24 24"><path d="M3.500 12c2.800-4 6.300-5.700 10-5 2.600.500 4.500 2.400 5.500 5-1 2.600-2.900 4.500-5.500 5-3.700.700-7.200-1-10-5zM19 12l2.500-3.500M19 12l2.500 3.500"/><circle cx="8" cy="11.200" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-languages" viewBox="0 0 24 24"><path d="M4 5.500h16v10.500H11l-4.500 4V16H4z"/><path d="M8 9.500h8M8 12.500h5"/></symbol>
+  <symbol id="i-earth" viewBox="0 0 24 24"><path d="M2.500 18.500l6-10 4 6 2.500-3.500 6.500 7.500z"/><circle cx="17" cy="6.500" r="1.800"/></symbol>
+  <symbol id="i-places" viewBox="0 0 24 24"><rect x="3.500" y="9" width="17" height="11" rx="2"/><circle cx="8.500" cy="14.500" r="2.300"/><path d="M14 13h3.500M14 16.500h3.500M6.500 9l10-5"/></symbol>
+  <symbol id="i-instruments" viewBox="0 0 24 24"><circle cx="7.500" cy="17" r="3"/><circle cx="17" cy="15" r="3"/><path d="M10.500 17V6.500l9.500-2V15"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><path d="M9.200 9a2.900 2.900 0 1 1 4.200 2.600c-.9.500-1.400 1.100-1.400 2.200M12 17.500v.2"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
   <symbol id="i-loop" viewBox="0 0 24 24"><path d="M4 11V9.500a3.500 3.500 0 0 1 3.500-3.500H19"/><path d="M16 3l3 3-3 3"/><path d="M20 13v1.500a3.500 3.500 0 0 1-3.500 3.500H5"/><path d="M8 15l-3 3 3 3"/></symbol>
 </svg>
 
 <main>
-  <!-- Now playing -->
+  <!-- Now playing: songs, RYM albums and sounds, all on the one screen (paintNow in app.js) -->
   <section id="v-now" class="view now" aria-label="Now playing">
-    <div id="face">
-      <div class="faceTop"><span id="fWhere">Nothing playing yet</span><button id="fOpen" class="chip">Genre page</button></div>
-      <button id="gName" class="gName">Every Noise</button>
-      <p id="sTitle">Press Shuffle to start</p>
-      <button id="sArtist" class="sArtist">6,291 genres, one song at a time</button>
+    <div class="nTop">
+      <button id="gear" class="iconBtn" aria-label="Settings"><svg class="ic"><use href="#i-gear"/></svg></button>
+      <button id="nPage" class="nChip"><span id="gName">Every Noise</span><svg class="ic"><use href="#i-fwd"/></svg></button>
+      <button id="nowMore" class="iconBtn" aria-label="More"><svg class="ic"><use href="#i-more"/></svg></button>
     </div>
+    <button id="face" aria-label="Its page"><svg id="glyph" viewBox="-50 -50 100 100" aria-hidden="true"></svg><span id="fWhere"></span></button>
     <div id="ytCard" hidden aria-label="YouTube player"><div class="yt"></div></div>
     <div id="rymNow" class="rymNow" hidden aria-label="RYM album player"></div>
-    <p id="ytLine" hidden><span id="ytSong"></span> <button id="ytToPreview" class="link">Preview instead</button></p>
-    <div class="seek"><span id="tPos">0:00</span><div class="scrub" id="seekZone"><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position in the song"></div><span id="tDur">0:00</span></div>
+    <div class="nLine">
+      <div><p id="sTitle">Press play to start</p><button id="sArtist" class="sArtist">6,291 genres, one song at a time</button></div>
+      <button id="like" class="iconBtn heart" aria-label="Keep it in your Library" aria-pressed="false"><svg class="ic"><use href="#i-heart"/></svg></button>
+    </div>
+    <div class="seek" id="seekRow"><span id="tPos">0:00</span><div class="scrub" id="seekZone"><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position in the song"></div><span id="tDur">0:00</span></div>
     <div class="ctl">
-      <button id="likeSong" class="sm" aria-label="Save this song" aria-pressed="false"><svg class="ic"><use href="#i-heart"/></svg></button>
       <button id="prev" class="sm" aria-label="Back"><svg class="ic"><use href="#i-prev"/></svg></button>
       <button id="toggle" class="go" aria-label="Play"><svg class="ic"><use href="#i-play"/></svg></button>
       <button id="next" class="sm" aria-label="Next song"><svg class="ic"><use href="#i-next"/></svg></button>
-      <button id="likeGenre" class="sm" aria-label="Star this genre" aria-pressed="false"><svg class="ic"><use href="#i-star"/></svg></button>
     </div>
-    <button id="upNext" class="upNext" hidden aria-label="Up next. Play it now"><small>Up next</small><span id="upTxt"></span></button>
-    <div class="acts">
-      <button id="shuffle" class="big"><svg class="ic"><use href="#i-shuffle"/></svg><span><b>Shuffle</b><small id="pfLbl">Spotify</small></span></button>
-      <button id="byNext" class="round" aria-label="Another song by this artist"><svg class="ic"><use href="#i-person"/></svg></button>
-      <button id="nowMore" class="round" aria-label="This song elsewhere"><svg class="ic"><use href="#i-more"/></svg></button>
-    </div>
-    <button id="pfBtn" class="pfBtn"><span><small>Shuffle picks from</small><b id="pfName">Every Noise</b></span><em>Change</em></button>
-    <div class="ways">
-      <button id="keepBtn" aria-pressed="false"><svg class="ic"><use href="#i-loop"/></svg><span>Keep playing</span></button>
-      <button id="stayBtn" aria-pressed="false"><svg class="ic"><use href="#i-person"/></svg><span>Same artist</span></button>
-    </div>
+    <button id="upNext" class="nextCard"><span><small id="upTxt">What plays next</small><b id="upHow"></b></span><svg class="ic"><use href="#i-down"/></svg></button>
   </section>
 
-  <!-- Explore: the four modes, search, filters and the list -->
+  <!-- Explore: one search over everything, then music (as a map, a list or places) or a world of sounds -->
   <section id="v-explore" class="view" aria-label="Explore" hidden>
-    <div class="bar">
-      <div id="exSrc" class="seg exSrc" role="group" aria-label="Which genres"></div>
-      <button id="sortBtn" class="iconBtn" aria-label="Sort"><svg class="ic"><use href="#i-sort"/></svg></button>
-      <button id="filterBtn" class="iconBtn" aria-label="Filters"><svg class="ic"><use href="#i-filter"/></svg><i id="fBadge" hidden></i></button>
+    <label class="find"><svg class="ic"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search everything" autocomplete="off" enterkeyhint="search"><button id="qClear" class="clr" aria-label="Clear" hidden><svg class="ic"><use href="#i-x"/></svg></button></label>
+    <div id="worlds" class="chips worlds" role="group" aria-label="What to explore"></div>
+    <div id="music" class="music">
+      <div class="exBar">
+        <button id="showBtn" class="showBtn"><span><span class="pre">Show: </span><b id="showLbl">all genres</b></span><svg class="ic"><use href="#i-down"/></svg></button>
+        <div id="views" class="views" role="group" aria-label="See them as">
+          <button id="vMap" aria-label="Map"><svg class="ic"><use href="#i-map"/></svg></button><button id="vList" aria-label="List"><svg class="ic"><use href="#i-list"/></svg></button><button id="vPlaces" aria-label="Places"><svg class="ic"><use href="#i-pin"/></svg></button>
+        </div>
+        <button id="filterBtn" class="iconBtn" aria-label="Filters"><svg class="ic"><use href="#i-filter"/></svg><i id="fBadge" hidden></i></button>
+      </div>
+      <div id="chips" class="chips" hidden></div>
+      <div id="mapWrap" class="mapWrap"><canvas id="map" aria-label="Map of the genres. The list has the same ones"></canvas><button id="mapFit" class="iconBtn mapFit" aria-label="Show the whole map" hidden><svg class="ic"><use href="#i-fit"/></svg></button><div id="mapCard" class="mapCard" hidden></div></div>
+      <div id="listHead" class="listHead"><small id="count" class="count"></small><button id="sortBtn" class="link"></button></div>
+      <div id="listWrap" class="vlist"><div id="space"></div></div>
+      <p id="empty" class="empty" hidden>Nothing matches. Loosen the filters or the search.</p>
+      <section id="rymWrap" class="rymHost" aria-label="RateYourMusic archive" hidden></section>
+      <div id="placeWrap" class="scroll" hidden></div>
     </div>
-    <div class="exRow"><div id="exFlt" class="pfFlt exFlt" role="group" aria-label="Narrow to"></div></div>
-    <small id="count" class="count exCount"></small>
-    <label class="find"><svg class="ic"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Genres or artists" autocomplete="off" enterkeyhint="search"><button id="qClear" class="clr" aria-label="Clear" hidden><svg class="ic"><use href="#i-x"/></svg></button></label>
-    <div id="chips" class="chips" hidden></div>
+    <div id="sounds" class="music" hidden>
+      <div class="listHead"><small id="sCount" class="count"></small><button id="sDice" class="link">Play one at random</button></div>
+      <div id="sBody" class="scroll"></div>
+    </div>
     <div id="hits" class="hits" hidden></div>
-    <div id="listWrap" class="vlist"><div id="space"></div></div>
-    <p id="empty" class="empty" hidden>Nothing matches. Loosen the filters or the search.</p>
-    <section id="rymWrap" class="rymHost" aria-label="RateYourMusic archive" hidden></section>
   </section>
 
-  <!-- Sounds: the website's realms, as lists (sounds.js; the data comes from the website) -->
-  <section id="v-sounds" class="view" aria-label="Sounds" hidden>
-    <div class="bar">
-      <button id="sRealm" class="modeBtn"><span class="ml"><span id="sRealmLbl">Animals</span><svg class="ic"><use href="#i-down"/></svg></span><small id="sCount" class="count"></small></button>
-      <button id="sDice" class="iconBtn" aria-label="A sound at random"><svg class="ic"><use href="#i-dice"/></svg></button>
-    </div>
-    <label class="find"><svg class="ic"><use href="#i-search"/></svg><input id="sq" type="search" placeholder="Search these sounds" autocomplete="off" enterkeyhint="search"><button id="sqClear" class="clr" aria-label="Clear" hidden><svg class="ic"><use href="#i-x"/></svg></button></label>
-    <div id="sBody" class="scroll"></div>
-  </section>
-
-  <!-- Library: favorites and history -->
+  <!-- Library: everything kept, what was heard, and what might fit -->
   <section id="v-library" class="view" aria-label="Library" hidden>
-    <div class="seg" role="group" aria-label="Show">
-      <button id="lib-favs" aria-pressed="true">Saved</button><button id="lib-history" aria-pressed="false">History</button>
+    <div class="libTabs" role="group" aria-label="Show">
+      <button id="lib-saved" aria-pressed="true">Saved</button><button id="lib-history" aria-pressed="false">History</button><button id="lib-foryou" aria-pressed="false">For you</button>
     </div>
     <div id="libBody" class="scroll"></div>
   </section>
 
   <!-- Settings -->
   <section id="v-more" class="view" aria-label="Settings" hidden>
+    <div class="bar"><button id="moreBack" class="iconBtn" aria-label="Back"><svg class="ic"><use href="#i-back"/></svg></button><b class="barTitle">Settings</b></div>
     <div class="scroll" id="moreBody">
       <h2>Playing</h2>
       <div class="card">
-        <label class="sw"><span><b>Keep playing</b><small>More songs follow when one ends</small></span><input id="keep" type="checkbox" role="switch"></label>
-        <label class="sw"><span><b>Stay with the artist</b><small>Next plays their other songs</small></span><input id="stay" type="checkbox" role="switch"></label>
-        <label class="sw"><span><b>Move on by itself</b><small id="autoSub">To another genre, when Shuffle picks from Weird, World or Underground</small></span><input id="auto" type="checkbox" role="switch"></label>
-        <div class="row2"><span>After</span><div class="seg mini" id="autoN"></div><span>songs</span></div>
+        <button id="setNext" class="rowBtn"><span><b>What plays next</b><small id="setNextSub"></small></span></button>
+        <label class="sw"><span><b>Keep playing</b><small>More follows when a song or an album ends</small></span><input id="keep" type="checkbox" role="switch"></label>
       </div>
       <h2>Whole songs</h2>
       <p class="quiet">Songs play as 30-second previews. Link Spotify (Premium) or YouTube to hear them whole.</p>
@@ -135,13 +139,13 @@
     </div>
   </section>
 
-  <!-- a genre's page, over the views -->
-  <section id="page" class="page" aria-label="Genre" hidden></section>
+  <!-- the page of a genre, an artist, an album or a place, over the views -->
+  <section id="page" class="page" aria-label="Page" hidden></section>
 </main>
 
 <div id="mini" hidden>
   <div id="miniVid"></div>
-  <button id="miniOpen" class="miniOpen"><i id="miniDot"></i><span><b id="miniTitle"></b><small id="miniSub"></small></span></button>
+  <button id="miniOpen" class="miniOpen"><i id="miniDot" class="letter"></i><span><b id="miniTitle"></b><small id="miniSub"></small></span></button>
   <button id="miniFold" class="miniBtn" aria-label="Fold the video away" hidden><svg class="ic"><use href="#i-down"/></svg></button>
   <button id="miniToggle" class="miniBtn" aria-label="Play"><svg class="ic"><use href="#i-play"/></svg></button>
   <button id="miniNext" class="miniBtn" aria-label="Next song"><svg class="ic"><use href="#i-next"/></svg></button>
@@ -151,9 +155,7 @@
 <nav>
   <button id="t-now" aria-pressed="true"><svg class="ic"><use href="#i-wave"/></svg><span>Now</span></button>
   <button id="t-explore" aria-pressed="false"><svg class="ic"><use href="#i-compass"/></svg><span>Explore</span></button>
-  <button id="t-sounds" aria-pressed="false"><svg class="ic"><use href="#i-globe"/></svg><span>Sounds</span></button>
   <button id="t-library" aria-pressed="false"><svg class="ic"><use href="#i-library"/></svg><span>Library</span></button>
-  <button id="t-more" aria-pressed="false"><svg class="ic"><use href="#i-gear"/></svg><span>Settings</span></button>
 </nav>
 
 <div id="shade" hidden></div>
@@ -172,6 +174,7 @@
 <script src="lib/yt.js"></script>
 <script src="lib/sync.js"></script>
 <script src="lib/genre-links.js"></script>
+<script src="lib/places.js"></script>
 <script src="sp.js"></script>
 <script src="lib/rym.js"></script>
 <script src="app.js"></script>

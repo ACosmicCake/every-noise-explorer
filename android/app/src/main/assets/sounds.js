@@ -1,12 +1,12 @@
 "use strict";
 /* Sounds: the website's realms on the phone (Animals, Languages and voices, Earth, Radio, Instruments), as lists
-   instead of maps. None of their data is in the app: it comes from the website when the tab is opened (the same
+   instead of maps, in Explore next to Music. None of their data is in the app: it comes from the website when one is opened (the same
    data/realms/ files realms.js reads), and every sound streams from where it lives (Commons, xeno-canto, iNaturalist,
    the Internet Archive, the radio station). Sounds play on the phone's own player (window.Android) like the songs do;
-   one or the other plays, never both. app.js shares its helpers in window.__app.kit and calls Sounds.on(), ev(),
-   quit(), mini(), bar(), back(), reveal(), render(). */
+   one or the other plays, never both. app.js shares its helpers in window.__app.kit, draws what plays on the Now screen
+   (Sounds.now()), and calls the rest of window.Sounds at the end of this file. */
 (() => {
-const K = window.__app.kit, { el, ic, toast, sheet, closeSheet, opt, openOut, store, btn } = K;
+const K = window.__app.kit, { el, ic, toast, openOut, store, btn } = K;
 const $ = id => document.getElementById(id);
 const NATIVE = window.Android || null;
 const SITE = "https://acosmiccake.github.io/every-noise-explorer/", V = "20261207h"; // V: the data version, as in realms.js
@@ -40,7 +40,7 @@ function keep(k, make) {
   dispatchEvent(new CustomEvent("en-favs", { detail: { from: "sounds" } }));
 }
 function starOf(k, label, make) {
-  const b = el("button", { className: "tog sStar" }, ic("star"));
+  const b = el("button", { className: "tog heart sStar" }, ic("heart"));
   const sync = () => { const on = isKept(k); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? label + ": in your Library" : "Keep " + label + " in your Library"); };
   b.onclick = e => { e.stopPropagation(); keep(k, make); sync(); };
   b._sync = sync; sync(); return b;
@@ -124,7 +124,7 @@ const groupList = async n => (await Promise.all(kidsOf(n).map(itemsOf))).flat();
 // =====================================================================
 // THE SCREEN
 // =====================================================================
-let realm = REALMS[store.get("en-sRealm")] ? store.get("en-sRealm") : "animals";
+let realm = "animals";
 const paths = {}; // realm: the nodes open, from the top
 let q = "", shown = 0;
 const path = () => paths[realm] || (paths[realm] = []);
@@ -132,7 +132,6 @@ const here = () => path()[path().length - 1] || R[realm].root;
 
 function render(keepScroll) {
   const box = $("sBody"), r = REALMS[realm], y = box.scrollTop;
-  $("sRealmLbl").textContent = r.name; $("sq").value = q; $("sqClear").hidden = !q;
   const d = R[realm];
   if (!d) {
     $("sCount").textContent = "";
@@ -140,7 +139,7 @@ function render(keepScroll) {
     const k = realm;
     realmData(k).then(() => { if (realm === k) render(); }, () => {
       if (realm !== k) return;
-      box.replaceChildren(el("p", { className: "empty", textContent: "Can't reach the website for these sounds. Check the internet connection." }), btn("big slim", "Try again", () => render(), "loop"));
+      box.replaceChildren(el("p", { className: "empty", textContent: "Can't reach the website for these sounds. Check the internet connection." }), btn("btn wide", "Try again", () => render(), "loop"));
     });
     return;
   }
@@ -155,7 +154,7 @@ function render(keepScroll) {
       trail.length ? el("small", { textContent: trail.join(" › ") }) : null, el("b", { textContent: n.name }),
       n.alt && !/^(family|isolates)$/.test(n.alt) ? el("em", { textContent: n.alt }) : null,
       el("small", { textContent: n.total ? `${num(n.total)} to hear` + (n.items && n.items !== n.total ? `, ${num(n.items)} here` : "") : "" })),
-      starOf(nodeKey(n), n.name, () => ({ k: nodeKey(n), r: n.realm, node: n.id, title: n.name }))));
+      playAll(n), starOf(nodeKey(n), n.name, () => ({ k: nodeKey(n), r: n.realm, node: n.id, title: n.name }))));
   } else parts.push(el("p", { className: "quiet sIntro", textContent: r.what }));
   const kids = kidsOf(n), flat = isFlat(n);
   if (kids.length && !flat) {
@@ -178,6 +177,7 @@ function render(keepScroll) {
   box.replaceChildren(...parts);
   box.scrollTop = keepScroll ? y : 0;
 }
+const playAll = n => { const b = el("button", { className: "tog", ariaLabel: "Play " + n.name }, ic("play")); b.onclick = () => playNode(n.realm, n.id); return b; };
 function nodeRow(n) {
   const sub = n.alt && !/^(family|isolates)$/.test(n.alt) ? n.alt : n.note && n.note !== n.up?.name && n.note !== "family" ? n.note : "";
   const main = el("button", { className: "main" }, el("i", { className: "dot" }), el("span", {}, el("b", { textContent: n.name }), sub ? el("small", { textContent: sub }) : null));
@@ -188,7 +188,7 @@ function hits(box, d) {
   const t = fold(q.trim()), starts = [], has = [];
   for (const n of d.nodes) { if (!n.total || n === d.root) continue; const i = n.text.indexOf(t); if (i === 0 || n.text.includes(" " + t)) starts.push(n); else if (i > 0) has.push(n); if (starts.length >= 80) break; }
   const l = [...starts, ...has].slice(0, 80);
-  box.replaceChildren(l.length ? el("ul", { className: "list sList" }, ...l.map(n => {
+  box.replaceChildren(btn("link", `“${q.trim()}” in ${REALMS[realm].name}. Show everything again`, () => { q = ""; render(); }), l.length ? el("ul", { className: "list sList" }, ...l.map(n => {
     const li = nodeRow(n), small = li.querySelector("small"), up = n.up && n.up !== d.root ? n.up.name : "";
     if (up) { if (small) small.textContent += " · " + up; else li.querySelector(".main span").append(el("small", { textContent: up })); }
     return li;
@@ -196,6 +196,7 @@ function hits(box, d) {
   box.scrollTop = 0;
 }
 function open(n) {
+  K.sounds(n.realm);
   const d = R[n.realm], p = []; for (let x = n; x && x !== d.root; x = x.up) p.unshift(x);
   realm = n.realm; paths[realm] = p; q = ""; render();
 }
@@ -204,7 +205,7 @@ function itemList(l) {
   const ul = el("ul", { className: "list sList" }), add = from => { for (const it of l.slice(from, from + LIMIT)) ul.append(itemRow(it, l)); };
   add(0);
   if (l.length <= LIMIT) return ul;
-  let at = LIMIT; const more = btn("big slim ghost", `Show ${num(l.length - at)} more`, () => { add(at); at += LIMIT; paint(); if (at >= l.length) more.remove(); else more.lastChild.textContent = `Show ${num(l.length - at)} more`; });
+  let at = LIMIT; const more = btn("btn wide", `Show ${num(l.length - at)} more`, () => { add(at); at += LIMIT; paint(); if (at >= l.length) more.remove(); else more.lastChild.textContent = `Show ${num(l.length - at)} more`; });
   return el("div", {}, ul, more);
 }
 function itemRow(it, l) {
@@ -212,7 +213,7 @@ function itemRow(it, l) {
   const meta = [it.x.q ? "Quality " + it.x.q : "", ...(lists ? [where(it), it.by] : [it.by, where(it)]), KINDS[it.kind] || "", licCode(it.license) === "embed" ? "" : licName(it.license), h.site].filter(Boolean).join(" · ");
   const main = el("button", { className: "main" }, el("i", { className: "pi" }, ic(ok ? "play" : "globe")), el("span", {}, el("b", { textContent: it.title }), el("small", { textContent: meta })));
   main.onclick = () => { if (cur === it && on) toggle(); else playItem(it, l); };
-  const li = el("li", { className: "it" }, main, starOf(favKey(it), "“" + it.title + "”", () => ({ k: favKey(it), r: it.node.realm, node: it.node.id, play: it.play, title: it.title, by: it.by }))); li._it = it;
+  const li = el("li", { className: "it" }, main, starOf(favKey(it), "“" + it.title + "”", () => ({ k: favKey(it), r: it.node.realm, node: it.node.id, play: it.play, title: it.title, by: it.by }))); li._it = it; if (ok) li._hold = () => ({ title: it.title, sub: it.by || it.node.name, icon: it.node.realm, play: () => playItem(it, l), queue: true });
   return li;
 }
 function paint() { // which row is playing, without building the list again
@@ -277,11 +278,12 @@ const audio = NATIVE ? null : new Audio();
 let on = false, cur = null, list = [], queued = null, misses = 0, turn = 0;
 const playingNow = () => on && (NATIVE ? NATIVE.isPlaying() : !audio.paused);
 if (audio) { audio.onended = () => ev("ended"); audio.onerror = () => { if (audio.src) ev("error"); }; audio.onplaying = () => ev("playing"); audio.onpause = () => ev("state"); }
+const favOf = it => ({ k: favKey(it), r: it.node.realm, node: it.node.id, play: it.play, title: it.title, by: it.by });
 const toPlayer = it => [how(it).audio, it.title || "", it.by || "", it.node.name];
 function playItem(it, l) {
   const h = how(it);
   if (!canPlay(it)) { if (h && h.src) { if (h.kind === "yt") toast("Opens on YouTube"); openOut(h.src); } else toast("This one can't be played here."); return; }
-  turn++; K.quietMusic(); on = true; cur = it; list = l || [it]; queued = null;
+  turn++; K.quietMusic(); on = true; cur = it; list = l || [it]; queued = null; K.heardSound(favOf(it));
   if (NATIVE) { NATIVE.queue(null, "", "", ""); NATIVE.play(...toPlayer(it)); queueNext(); }
   else { audio.src = h.audio; audio.play().catch(() => {}); }
   paint(); K.renderNow();
@@ -293,7 +295,7 @@ function nextIn(it, live) { // the next one in the list that can play here
 }
 function queueNext() {
   if (!NATIVE) return;
-  queued = how(cur).live ? null : nextIn(cur);
+  queued = how(cur).live || K.queue.any() || !K.keep() ? null : nextIn(cur); // what you queued comes first, chosen when this ends
   if (queued) NATIVE.queue(...toPlayer(queued)); else NATIVE.queue(null, "", "", "");
 }
 async function neighbour() { // Keep playing, at the end of a list: a sound from somewhere nearby
@@ -306,13 +308,15 @@ async function neighbour() { // Keep playing, at the end of a list: a sound from
   }
 }
 function goOn() {
+  if (K.queue.any()) return K.queue.run();
+  if (!K.keep()) { paint(); return K.renderNow(); }
   const nx = nextIn(cur, how(cur).live);
   if (nx) return playItem(nx, list);
-  if (K.keep() && !how(cur).live) return neighbour();
+  if (!how(cur).live) return neighbour();
   paint(); K.renderNow();
 }
 function ev(e) {
-  if (e === "advanced") { if (queued) cur = queued; misses = 0; queueNext(); }
+  if (e === "advanced") { if (queued) cur = queued; misses = 0; queueNext(); K.heardSound(favOf(cur)); }
   else if (e === "ended") return goOn();
   else if (e === "error") {
     if (how(cur).live) { toast("That station isn't answering right now."); }
@@ -330,7 +334,7 @@ function toggle() {
   if (NATIVE) NATIVE.toggle(); else if (audio.paused) audio.play().catch(() => {}); else audio.pause();
   setTimeout(() => { paint(); K.renderNow(); }, 150);
 }
-function next() { if (!on) return; const nx = nextIn(cur, true); if (nx) return playItem(nx, list); if (!how(cur).live) neighbour(); }
+function next() { if (!on) return; if (K.queue.any()) return K.queue.run(); const nx = nextIn(cur, true); if (nx) return playItem(nx, list); if (!how(cur).live) neighbour(); }
 function prev() {
   if (!on) return;
   const i = list.indexOf(cur);
@@ -343,25 +347,20 @@ function quit() { // the songs take over
   if (NATIVE) { NATIVE.queue(null, "", "", ""); NATIVE.stop(); } else audio.pause();
   paint();
 }
-function mini() { // the small player under the screens shows the sound while one is on
-  $("miniVid").style.display = on ? "none" : "";
-  if (!on || !cur) return;
-  const m = $("mini"); m.hidden = false; document.body.classList.add("mini");
-  m.classList.remove("vid", "folded"); document.body.classList.remove("minivid", "minifold"); $("miniFold").hidden = true;
-  $("miniTitle").textContent = cur.title; $("miniSub").textContent = [cur.by, cur.node.name].filter(Boolean).join(" · ");
-  $("miniDot").style.background = cur.node.color || REALMS[cur.node.realm].color;
-  const p = playingNow(); setIc($("miniToggle"), p ? "pause" : "play"); $("miniToggle").setAttribute("aria-label", p ? "Pause" : "Play");
-  $("miniNext").setAttribute("aria-label", "Next sound");
+const secs = () => { const d = NATIVE ? NATIVE.duration() / 1000 : audio.duration; return on && d > 0 && isFinite(d) && !how(cur).live ? d : 0; };
+const at = () => on ? NATIVE ? NATIVE.position() / 1000 : audio.currentTime : 0;
+const seek = s => { if (NATIVE) NATIVE.seek(Math.round(s * 1000)); else audio.currentTime = s; };
+// what the Now screen and the small player show while a sound is on
+function now() {
+  if (!on || !cur) return null;
+  const n = cur.node, h = how(cur) || {}, nx = nextIn(cur, !!h.live);
+  return { key: favKey(cur), title: cur.title || n.name, by: cur.by || where(cur), group: n.name, realm: n.realm, color: n.color || REALMS[n.realm].color, where: [REALMS[n.realm].name, where(cur), KINDS[cur.kind] || (h.live ? "Live" : "")].filter(Boolean).join(" · "),
+    playing: playingNow(), live: !!h.live, kept: isKept(favKey(cur)), next: nx ? nx.title : "", src: h.src || "", site: h.site || "Its source" };
 }
-function bar() { // how far through, 0 to 100, for the small player's line
-  if (!on) return 0;
-  const d = NATIVE ? NATIVE.duration() / 1000 : audio.duration, p = NATIVE ? NATIVE.position() / 1000 : audio.currentTime;
-  return d > 0 && isFinite(d) ? Math.min(100, p / d * 100) : 0;
-}
+const heart = () => { if (cur) { keep(favKey(cur), () => favOf(cur)); restar(); } };
 function reveal() { // from the small player: the list the sound is in
   if (!cur) return;
   const n = cur.node, up = n.up;
-  K.show("sounds");
   open(REALMS[n.realm].lists && up && isFlat(up) && list.length > 1 && list.every(o => o.node.up === up) ? up : n);
   requestAnimationFrame(() => { const li = [...$("sBody").querySelectorAll("li.on")][0]; if (li) li.scrollIntoView({ block: "center" }); });
 }
@@ -370,7 +369,7 @@ function back() { // Android's back button on this screen
   if (R[realm] && path().length) { path().pop(); render(); return true; }
   return false;
 }
-async function dice() {
+async function dice() { // a sound at random, from the world on the screen
   const k = realm, d = R[k] || await realmData(k).catch(() => null);
   if (!d) return toast("Can't reach the website for these sounds.");
   const pool = d.nodes.filter(n => n.items);
@@ -382,16 +381,23 @@ async function dice() {
   toast("Nothing played. Try again.");
 }
 
-// ---------- the controls on the screen
-$("sRealm").onclick = () => sheet("Sounds", b => b.append(...Object.entries(REALMS).map(([k, r]) => opt(null, r.name, r.what, () => { realm = k; store.set("en-sRealm", k); q = ""; closeSheet(); render(); }, k === realm))));
 $("sDice").onclick = dice;
-let qt = 0;
-$("sq").oninput = () => { clearTimeout(qt); qt = setTimeout(() => { q = $("sq").value; if (R[realm]) render(); else $("sqClear").hidden = !q; }, 180); };
-$("sqClear").onclick = () => { q = ""; render(); $("sq").focus(); };
+function set(k) { if (REALMS[k] && k !== realm) { realm = k; q = ""; } }
+function search(k, t) { set(k); q = t; render(); }
+async function playNode(k, id) { // a group from a search or a page: one of its own sounds first, then any of those under it
+  const d = await realmData(k).catch(() => null), n = d && d.byId.get(id); if (!n) return toast("Can't reach the website for these sounds.");
+  const under = x => [x, ...(d.kids.get(x.id) || []).flatMap(under)], all = under(n).filter(x => x.items), rest = all.filter(x => x !== n).sort(() => Math.random() - .5);
+  for (const x of (n.items ? [n, ...rest] : rest).slice(0, 12)) { const l = await itemsOf(x).catch(() => []), it = l.find(canPlay); if (it) return playItem(it, l); }
+  toast(`Nothing of ${n.name} plays here yet.`);
+}
+async function playFav(f) { // a kept recording, without opening its page
+  const d = await realmData(f.r).catch(() => null), n = d && d.byId.get(f.node); if (!n) return toast(d ? "That one isn't in Sounds any more." : "Can't reach the website for these sounds.");
+  const l = await itemsOf(n).catch(() => []), it = l.find(x => x.play === f.play); if (it) playItem(it, l); else toast("That recording isn't in Sounds any more.");
+}
 
-async function openFav(f) { // from Library's Favorites: the group, and the sound if it was one
+async function openFav(f) { // from the Library, a search or a page: the group, and the sound if it was one
   if (!REALMS[f.r]) return;
-  realm = f.r; store.set("en-sRealm", realm); render();
+  q = ""; K.sounds(f.r); set(f.r); render();
   const d = await realmData(f.r).catch(() => null); if (!d) return;
   const n = d.byId.get(f.node); if (!n) return toast("That one isn't in Sounds any more.");
   open(n);
@@ -405,5 +411,5 @@ async function openFav(f) { // from Library's Favorites: the group, and the soun
     await new Promise(r => setTimeout(r, 100));
   }
 }
-window.Sounds = { on: () => on, ev, quit, mini, bar, back, reveal, render, toggle, next, openFav };
+window.Sounds = { on: () => on, now, ev, quit, back, reveal, render, set, search, toggle, next, prev, heart, openFav, playFav, playNode, dur: secs, pos: at, seek, requeue: () => { if (on) queueNext(); }, keepOf: k => REALMS[k] };
 })();
