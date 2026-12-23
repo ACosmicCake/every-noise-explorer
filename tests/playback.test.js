@@ -36,12 +36,12 @@ async function page(browser, { storage = {}, spotify = "fail" } = {}) {
   const p = await ctx.newPage(), errors = [];
   p.on("pageerror", e => errors.push(e.message));
   await p.goto(BASE, { waitUntil: "load" });
-  await p.waitForFunction(() => document.querySelectorAll("#random").length && window.SpotifyLink);
+  await p.waitForFunction(() => window.SpotifyLink && /genres/.test(document.querySelector("#count").textContent));
   return { p, ctx, errors };
 }
 // a genre whose first song Spotify could play (a Spotify id and a preview, no video found ahead), the only result of
 // its search, so these checks don't depend on which genre Shuffle picks
-const playSpotifySong = async p => { await p.goto(BASE + "#q=madchester", { waitUntil: "load" }); await p.waitForFunction(() => window.SpotifyLink); await p.click("#random"); await p.waitForFunction(() => document.querySelector("#dGenre").textContent === "madchester", null, { timeout: 5000 }); };
+const playSpotifySong = async p => { await p.goto(BASE + "#q=madchester", { waitUntil: "load" }); await p.waitForFunction(() => window.SpotifyLink); await p.keyboard.press("n"); await p.waitForFunction(() => document.querySelector("#dGenre").textContent === "madchester", null, { timeout: 5000 }); };
 const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].length || true).then(() => p.evaluate(() => !document.querySelector("#dPlay").getAttribute("aria-label").startsWith("Play")));
 
 (async () => {
@@ -52,7 +52,6 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
     await check("the page loads without script errors, and the Play from menu is gone", async () => {
       const { p, ctx, errors } = await page(browser);
       expect(!(await p.$("#pfBtn")), "the Play from button is still there");
-      expect(/from the results/.test(await p.getAttribute("#random", "title")), "Shuffle doesn't say it picks from the results");
       await p.waitForTimeout(500); expect(!errors.length, errors.join("; "));
       await ctx.close();
     });
@@ -67,10 +66,12 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
-    await check("in Weird mode Shuffle says it picks from Weird's results", async () => {
+    await check("in Weird, what plays next goes weirder by itself, and back in All genres it stays in the genre", async () => {
       const { p, ctx } = await page(browser);
+      await p.keyboard.press("w"); await p.keyboard.press("n");
+      await p.waitForFunction(() => /weirder/i.test(document.querySelector("#upHow").textContent), null, { timeout: 5000 });
       await p.keyboard.press("w");
-      await p.waitForFunction(() => /Weird's results/.test(document.querySelector("#random").title), null, { timeout: 5000 });
+      await p.waitForFunction(() => /Staying in/.test(document.querySelector("#upHow").textContent), null, { timeout: 5000 });
       await ctx.close();
     });
 
@@ -109,7 +110,8 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
 
     await check("sync keeps a genre starred while GitHub was answering", async () => {
       const remote = { v: 1, at: 1, genres: ["rock"], songs: [], sounds: [], rym: [], rymAdded: [] };
-      const { p, ctx, errors } = await page(browser, { storage: { "en-sync-token": JSON.stringify("ghp_" + "a".repeat(36)), "en-sync-gist": JSON.stringify("abc123"), "en-fav-genres": JSON.stringify(["jazz"]) } });
+      const { p, ctx, errors } = await page(browser, { storage: { "en-sync-token": JSON.stringify("ghp_" + "a".repeat(36)), "en-sync-gist": JSON.stringify("abc123"), "en-fav-genres": JSON.stringify(["jazz"]),
+        "en-fav-pages": JSON.stringify([{ k: "who|radiohead", n: "Radiohead" }]), "en-sync-base": JSON.stringify({ genres: [], pages: ["who|radiohead"] }) } }); // an older phone app wrote the gist last, and doesn't know artists
       await ctx.route(/^https:\/\/api\.github\.com\/gists\/abc123/, async r => {
         if (r.request().method() === "PATCH") { // a slow answer: the star goes on meanwhile
           Object.assign(remote, JSON.parse(JSON.parse(r.request().postData()).files["every-noise-favorites.json"].content));
@@ -119,11 +121,12 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       });
       await p.goto(BASE + "#q=madchester", { waitUntil: "load" }); await p.waitForFunction(() => window.GistSync);
       await p.evaluate(() => { GistSync.sync(); }); await p.waitForTimeout(400); // writing rock and jazz to the gist, slowly
-      await p.click("#random"); await p.waitForSelector("#gFav"); await p.click("#gFav"); // a star pressed meanwhile
+      await p.keyboard.press("n"); await p.waitForSelector("#gFav"); await p.click("#gFav"); // a star pressed meanwhile
       await p.waitForFunction(() => !GistSync.status().busy, null, { timeout: 10000 }); await p.waitForTimeout(2500); // and the sync after it
       await p.waitForFunction(() => !GistSync.status().busy, null, { timeout: 10000 });
       const here = await p.evaluate(() => JSON.parse(localStorage.getItem("en-fav-genres") || "[]"));
       expect(["madchester", "rock", "jazz"].every(k => here.includes(k)), "favorites here after sync: " + JSON.stringify(here));
+      expect((await p.evaluate(() => localStorage.getItem("en-fav-pages"))).includes("Radiohead") && remote.pages.length === 1, "sync lost the artist kept here");
       expect(["madchester", "rock", "jazz"].every(k => remote.genres.includes(k)), "favorites in the gist: " + JSON.stringify(remote.genres));
       expect(!errors.length, errors.join("; "));
       await ctx.close();
@@ -192,7 +195,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
 
     await check("RYM: when a Spotify album ends, the genre's next album follows, and Keep playing shows in the bar", async () => {
       const { p, ctx } = await rymAlbum(true);
-      expect(await p.isVisible("#keep"), "no Keep playing button in the RYM bar");
+      await p.waitForFunction(() => /^Next: \S/.test(document.querySelector("#upTxt").textContent) && /Staying in/.test(document.querySelector("#upHow").textContent), null, { timeout: 5000 });
       const first = await p.evaluate(() => RYMMode.now().album);
       const more = await p.evaluate(() => RYMMode.now().next);
       await p.evaluate(() => { __L.playback_update({ data: { isPaused: false, position: 199500, duration: 200000 } }); __L.playback_update({ data: { isPaused: true, position: 0, duration: 200000 } }); });
@@ -218,7 +221,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
 
     await check("the browser's media controls know the song", async () => {
       const { p, ctx } = await page(browser);
-      await p.click("#random");
+      await p.keyboard.press("n");
       await p.waitForFunction(() => navigator.mediaSession.metadata && navigator.mediaSession.metadata.title && navigator.mediaSession.playbackState === "playing", null, { timeout: 8000 });
       await ctx.close();
     });
@@ -226,7 +229,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
     await check("For you lists unheard genres that sound like a starred one", async () => {
       const { p, ctx } = await page(browser, { storage: { "en-fav-genres": JSON.stringify(["shoegaze", "dream-pop"]) } });
       await p.evaluate(() => document.querySelector("#forBtn").click());
-      const n = await p.$$eval("#forBody li", x => x.length);
+      const n = await p.$$eval("#forBody .hrow", x => x.length);
       expect(n >= 10, `only ${n} suggestions`);
       expect(/Sounds like/.test(await p.textContent("#forBody")), "no reasons given");
       await ctx.close();
@@ -236,8 +239,8 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       const { p, ctx } = await page(browser);
       await p.setViewportSize({ width: 1440, height: 900 });
       await p.waitForTimeout(300);
-      const [keep, dock] = await p.evaluate(() => [document.querySelector("#keep").getBoundingClientRect().bottom, document.querySelector("#dock").getBoundingClientRect().bottom]);
-      expect(keep <= dock, `Keep playing is below the bar (${keep} > ${dock})`);
+      const [keep, dock] = await p.evaluate(() => [document.querySelector("#upNext").getBoundingClientRect().bottom, document.querySelector("#dock").getBoundingClientRect().bottom]);
+      expect(keep <= dock, `What plays next is below the bar (${keep} > ${dock})`);
       await ctx.close();
     });
 
@@ -303,10 +306,10 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.click("#mode");
       await p.waitForFunction(() => document.body.dataset.mode === "weird" && document.body.dataset.filters === "open", null, { timeout: 5000 });
       await p.click("#favBtn");
-      expect(await p.evaluate(() => document.querySelector("#libDialog").open && !document.querySelector("#favBody").hidden), "the Library didn't open on Saved");
+      expect(await p.evaluate(() => !document.querySelector("#libWrap").hidden && !document.querySelector("#favBody").hidden), "the Library didn't open on Saved");
       await p.click("#histBtn");
       expect(await p.evaluate(() => document.querySelector("#favBody").hidden && !document.querySelector("#histBody").hidden), "History didn't show");
-      await p.click("#libClose"); await p.click("#spBtn");
+      await p.click("#favBtn"); expect(await p.isHidden("#libWrap"), "the Library button did not close it"); await p.click("#spBtn");
       expect(/Sync with your phone/.test(await p.textContent("#syncHost")), "sync isn't in Settings");
       expect(!errors.length, errors.join("; "));
       await ctx.close();
@@ -329,7 +332,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       const { p, ctx, errors } = await page(browser);
       await p.goto(BASE + "#genre=shoegaze", { waitUntil: "load" });
       await p.waitForSelector("#tab-albums", { timeout: 8000 });
-      await p.click("#favBox .save");
+      await p.click("#dSave");
       await p.waitForFunction(() => document.querySelector("#dSave").getAttribute("aria-pressed") === "true" && /When the Sun Hits/.test(localStorage.getItem("en-fav-songs")), null, { timeout: 5000 });
       await p.click("#tab-albums");
       await p.waitForSelector("#pane-albums .rymAlbum", { timeout: 10000 });
@@ -385,6 +388,29 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
+    await check("the Library holds every kind of thing under one heart, opens pages beside it, and plays it all", async () => {
+      const { p, ctx, errors } = await page(browser, { storage: { "en-fav-genres": JSON.stringify(["shoegaze"]),
+        "en-fav-songs": JSON.stringify([{ id: "x1", track: "Alison", artist: "Slowdive", track_id: "x1", url: "", preview: "https://p.scdn.co/mp3-preview/x", g: "shoegaze", genre: "shoegaze" }]),
+        "en-rym-favs": JSON.stringify([{ k: "g|shoegaze", slug: "shoegaze", name: "Shoegaze" }, { k: "a|shoegaze|my bloody valentine|loveless", slug: "shoegaze", name: "Shoegaze", album: "Loveless", artist: "My Bloody Valentine", year: 1991 }]),
+        "en-realm-favs": JSON.stringify([{ k: "n|animals|caves", r: "animals", node: "caves", title: "Birds" }]) } });
+      await p.goto(BASE + "#in=Jamaica", { waitUntil: "load" }); await p.click("#detail .acts .fav");
+      await p.goto(BASE + "#who=Radiohead", { waitUntil: "load" }); await p.waitForFunction(() => /Radiohead/.test(document.querySelector("#detail h2").textContent)); await p.click("#detail .acts .fav");
+      await p.click("#favBtn");
+      await p.waitForFunction(() => document.querySelectorAll("#favList .hrow").length === 6, null, { timeout: 10000 }); // shoegaze once, though it was kept twice
+      const kinds = await p.$$eval("#favKinds button", x => x.map(b => b.textContent).join());
+      expect(kinds === "Everything6,Songs1,Genres1,Albums1,Artists1,Sounds1,Places1", "the kinds are " + kinds);
+      await p.locator("#favList .hit", { hasText: "Loveless" }).click();
+      await p.waitForFunction(() => document.querySelector("#detail h2").textContent === "Loveless" && !document.querySelector("#libWrap").hidden && /library=saved/.test(location.hash), null, { timeout: 8000 });
+      expect(await p.getAttribute("#detail .acts .fav", "aria-pressed") === "true", "the album's page doesn't show it is kept");
+      await p.click("#detail .acts .fav"); await p.waitForFunction(() => document.querySelectorAll("#favList .hrow").length === 5, null, { timeout: 5000 });
+      await p.click("#favPlay");
+      await p.waitForFunction(() => /in the queue/.test(document.querySelector("#upHow").textContent) || document.body.dataset.bar === "sound", null, { timeout: 8000 });
+      await p.reload(); await p.waitForFunction(() => !document.querySelector("#libWrap").hidden && document.querySelectorAll("#favList .hrow").length === 5, null, { timeout: 8000 });
+      await p.click("#nHome"); expect(await p.isHidden("#libWrap") && !/library/.test(await p.evaluate(() => location.hash)), "the logo didn't leave the Library");
+      expect(!errors.length, errors.join("; "));
+      await ctx.close();
+    });
+
     await check("one bar everywhere: a song plays on in RYM and in Sounds, a sound plays on over the music map, and Space acts on it", async () => {
       const { p, ctx, errors } = await page(browser);
       await ctx.route(/^https:/, r => r.request().resourceType() === "media" ? r.fulfill({ status: 200, contentType: "audio/wav", headers: { "access-control-allow-origin": "*" }, body: AUDIO }) : r.fallback());
@@ -430,18 +456,21 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       const row = (kind, o) => ({ t: Date.now(), kind, k: kind, name: "Shoegaze", ...o });
       const { p, ctx } = await page(browser, { storage: { "en-history": JSON.stringify([row("rym", { slug: "shoegaze", album: "Loveless", artist: "My Bloody Valentine" }), row("sound", { r: "earth", node: "x", play: "url:x", title: "Rain on a roof", by: "Someone" }), { t: Date.now(), track: "Alison", artist: "Slowdive", track_id: "x", g: "shoegaze", genre: "shoegaze" }]) } });
       await p.click("#favBtn"); await p.click("#histBtn");
-      const rows = await p.$$eval("#histBody .favs strong", x => x.map(e => e.textContent));
+      const rows = await p.$$eval("#histBody .hit strong", x => x.map(e => e.textContent));
       expect(rows.join() === "Loveless,Rain on a roof,Alison", "history shows " + rows.join());
       await ctx.close();
     });
 
-    await check("the bar says what plays next, and Keep playing off says nothing follows", async () => {
+    await check("the bar says what plays next, and its menu changes it", async () => {
       const { p, ctx } = await page(browser);
       await p.setViewportSize({ width: 1440, height: 900 });
       await playSpotifySong(p);
       await p.waitForFunction(() => !document.querySelector("#upNext").hidden && document.querySelector("#upTxt").textContent.length > 3, null, { timeout: 8000 });
-      await p.click("#keep");
-      await p.waitForFunction(() => /Keep playing is off/.test(document.querySelector("#upTxt").textContent), null, { timeout: 3000 });
+      await p.click("#upNext"); await p.waitForSelector("#nextMenu [role=menuitemradio]");
+      await p.click("#nextMenu [data-k=similar]"); await p.waitForFunction(() => /Drifting/.test(document.querySelector("#upHow").textContent), null, { timeout: 3000 });
+      await p.click("#nextMenu [data-k=off]"); await p.waitForFunction(() => /Nothing/.test(document.querySelector("#upTxt").textContent) && /Stopping/.test(document.querySelector("#upHow").textContent), null, { timeout: 3000 });
+      await p.click("#nextMenu [data-k=genre]"); await p.waitForFunction(() => /Staying in madchester/.test(document.querySelector("#upHow").textContent), null, { timeout: 3000 });
+      await p.keyboard.press("Escape"); expect(await p.isHidden("#nextMenu"), "Escape didn't close the menu");
       await ctx.close();
     });
 

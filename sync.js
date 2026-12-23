@@ -3,7 +3,7 @@
    Each device holds a GitHub token that may only touch gists (the "gist" scope). The token stays in this browser
    or app and is sent only to api.github.com. The gist holds one file, every-noise-favorites.json:
      { v: 1, at: <ms>, genres: [slug], songs: [song], sounds: [realm favorite], rym: [RYM genre or album],
-       rymAdded: [a RYM genre filled in with Fetch from RYM: { slug, at, url, desc, albums }],
+       rymAdded: [a RYM genre filled in with Fetch from RYM: { slug, at, url, desc, albums }], pages: [artist or place],
        ytIds: [the YouTube video found for a song: { k: artist|title, v: video id or "" }] }
      song: { t: title, a: artist, g: genre slug, p: preview url, u: url, i: Spotify id, ...anything else the site keeps }
    A sync reads the gist, merges it with this device's favorites and writes both back. The merge is three-way, against
@@ -22,6 +22,7 @@ const LISTS = {
   sounds: f => String(f.k),
   rym: f => String(f.k),
   rymAdded: r => String(r.slug),
+  pages: f => String(f.k), // artists and places: { k: "who|name" or "in|name", n: name }
   ytIds: x => String(x.k), // the YouTube video found for a song ({ k: artist|title, v: video id, or "" for none }), so no device searches for it twice
 };
 // the YouTube videos yt.js has found are kept by sync itself, so the site and the phone app share them whatever their pages read
@@ -35,8 +36,9 @@ let page = null, busy = false, again = false, error = "", timer = 0;
 function merge(local, remote, base) { // three lists of one kind -> the merged list; base is the keys the last sync left
   const out = {};
   for (const [name, key] of Object.entries(LISTS)) {
+    if (!local[name]) { if (remote[name]) out[name] = remote[name]; continue; } // a kind this device doesn't know: left as it is
     const L = (local[name] || []).filter(x => x != null), R = (remote[name] || []).filter(x => x != null);
-    const lk = new Map(L.map(x => [key(x), x])), rk = new Map(R.map(x => [key(x), x])), had = new Set(base ? base[name] || [] : []);
+    const lk = new Map(L.map(x => [key(x), x])), rk = new Map(R.map(x => [key(x), x])), had = new Set(base && remote[name] ? base[name] || [] : []); // a kind missing there was dropped by an older app, not emptied by you
     const list = [], seen = new Set();
     const add = (k, x) => { if (seen.has(k)) return; seen.add(k); list.push(x); };
     for (const x of R) { const k = key(x); if (!lk.has(k) && !had.has(k)) add(k, x); } // added on the other device since

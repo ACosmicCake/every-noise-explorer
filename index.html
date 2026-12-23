@@ -9,7 +9,7 @@
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#faf8f7"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://p.scdn.co" crossorigin><link rel="preconnect" href="https://open.spotify.com"><link rel="dns-prefetch" href="https://api.spotify.com"><link rel="dns-prefetch" href="https://www.youtube.com"><link rel="dns-prefetch" href="https://www.googleapis.com"><!-- songs start sooner: the connections are ready before the first click -->
-<link rel="stylesheet" href="style.css?v=20261223e">
+<link rel="stylesheet" href="style.css?v=20261223f">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -84,7 +84,7 @@
     <input id="q" type="search" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits" aria-label="Search genres, artists, albums, sounds and places" placeholder="Search genres, artists, albums, sounds and places" title="Search everything (/)">
     <div id="hits" hidden></div>
   </div>
-  <button id="favBtn" class="btn" title="What you saved, what you heard, and picks for you"><svg class="ic"><use href="#i-lib"/></svg><span class="lbl">Library</span></button>
+  <button id="favBtn" class="btn" aria-pressed="false" title="What you saved, what you heard, and picks for you"><svg class="ic"><use href="#i-lib"/></svg><span class="lbl">Library</span></button>
   <button id="spBtn" class="btn icon bare" title="Settings: Spotify, YouTube, sync, look and help"><svg class="ic"><use href="#i-gear"/></svg><span id="spLabel" hidden>Settings</span></button>
 </header>
 <!-- ground: the map, or the list -->
@@ -99,6 +99,12 @@
   <div id="listWrap" hidden tabindex="0" aria-label="Genre list"></div>
   <div id="timeWrap" class="vpanel" hidden tabindex="0" aria-label="Timeline of when genres began"></div>
   <div id="placeWrap" class="vpanel" hidden aria-label="Map of where genres began"></div>
+  <div id="libWrap" role="region" aria-label="Library" hidden>
+    <div class="libHead"><div class="libTabs" role="tablist" aria-label="Library"><button role="tab" id="libSaved" aria-selected="true" aria-controls="favBody">Saved</button><button role="tab" id="histBtn" aria-selected="false" aria-controls="histBody">History</button><button role="tab" id="forBtn" aria-selected="false" aria-controls="forBody">For you</button></div><div id="libPlay"></div></div>
+    <div id="favBody" role="tabpanel" aria-labelledby="libSaved"></div>
+    <div id="histBody" role="tabpanel" aria-labelledby="histBtn" hidden></div>
+    <div id="forBody" role="tabpanel" aria-labelledby="forBtn" hidden></div>
+  </div>
   <div id="rymWrap" class="vpanel" role="region" aria-label="RYM genres" hidden></div>
   <div id="empty" hidden><p>Nothing here. Loosen a filter and it fills back up.</p><button class="btn solid" id="clear2">Clear all filters</button></div>
 </main>
@@ -130,7 +136,6 @@
     <div id="weirdPanel" hidden>
       <p class="lead">Ignores what a genre is. Ranks how badly it fits in.</p>
       <button id="dig" class="btn solid big" title="A random pick from the results, unplayed first (N)"><svg class="ic"><use href="#i-dig"/></svg>Dig something up</button>
-      <div class="autoHost"></div>
       <div class="sechead"><h3>What kind of weird</h3><button class="link" id="wReset">Reset</button></div>
       <div id="presets"></div>
       <label class="slide"><span class="lab"><span>How many</span><b id="wNv"></b></span><input id="wN" type="range" min="25" max="1500" step="25"></label>
@@ -151,7 +156,6 @@
     <div id="underPanel" hidden>
       <p class="lead">Takes out music made to sell. Lets in what shows signs of being made for its own sake.</p>
       <button id="uDig" class="btn solid big" title="A random pick from the results, unplayed first (N)"><svg class="ic"><use href="#i-dig"/></svg>Dig something up</button>
-      <div class="autoHost"></div>
       <div id="funnel" aria-label="How many genres each step leaves"></div>
       <div class="sechead"><h3>Take out</h3><button class="link" id="uReset">Reset</button></div>
       <p class="hint">How many genres each one covers. Open one to see its exact words.</p>
@@ -178,7 +182,6 @@
     <div id="worldPanel" hidden>
       <p class="lead">Music that belongs to a place.</p>
       <button id="gDig" class="btn solid big" title="A random pick from the results, unplayed first (N)"><svg class="ic"><use href="#i-dig"/></svg>Dig something up</button>
-      <div class="autoHost"></div>
       <div class="sechead"><h3>What kind</h3><button class="link" id="gReset">Reset</button></div>
       <div id="gKinds" class="grps"></div>
       <h3>Where</h3>
@@ -223,21 +226,19 @@
     <button id="dSave" class="btn icon bare" aria-label="Save to Spotify" title="Save to Spotify (S)" aria-pressed="false"><svg class="ic"><use href="#i-heart"/></svg></button>
   </div>
   <div class="ctl">
-    <button id="random" class="btn icon bare" aria-label="Shuffle" title="Shuffle: a random genre from the current results (N)"><svg class="ic"><use id="nextIc" href="#i-next"/></svg></button>
     <button id="prev" class="btn icon bare" aria-label="Previous" title="Previous (P)" disabled><svg class="ic"><use href="#i-prev"/></svg></button>
     <button id="sPrev" class="btn icon bare" aria-label="Previous song in this album" title="Previous song in this album (,)" hidden><svg class="ic"><use href="#i-sback"/></svg></button>
     <button id="dPlay" class="go" aria-label="Play" title="Play or pause (Space)"><svg class="ic"><use id="dPlayIc" href="#i-play"/></svg></button>
     <button id="sNext" class="btn icon bare" aria-label="Next song in this album" title="Next song in this album (.)" hidden><svg class="ic"><use href="#i-sfwd"/></svg></button>
     <button id="skip" class="btn icon bare" aria-label="Next song in this genre" title="Next song in this genre (J)" disabled><svg class="ic"><use href="#i-skip"/></svg></button>
-    <button id="dBy" class="btn icon bare" aria-label="Another song by this artist" title="Another song by this artist (A)" disabled><svg class="ic"><use href="#i-byartist"/></svg></button>
   </div>
   <div class="wave"><span id="tPos"></span><span class="line"><canvas id="wave" aria-hidden="true"></canvas><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"></span><span id="time"></span></div>
   <p id="ytNote">Playing from YouTube. <button id="ytToPreview" class="link">Play the preview instead</button></p>
   <div id="spCard"></div>
   <div id="rymCard"></div>
   <div class="side">
-    <button id="upNext" class="upNext" hidden title="Play it now (J)"><small>Up next</small><span id="upTxt"></span></button>
-    <button id="keep" class="btn icon bare" aria-pressed="true" aria-label="Keep playing" title="More songs will follow (R)"><svg class="ic"><use href="#i-loop"/></svg></button>
+    <div id="nextMenu" role="menu" aria-label="What plays next" hidden></div>
+    <button id="upNext" class="upNext" aria-haspopup="menu" aria-expanded="false" aria-controls="nextMenu" title="What plays next"><span><small id="upTxt">What plays next</small><strong id="upHow"></strong></span><svg class="ic"><use href="#i-chev"/></svg></button>
     <button id="ytFold" class="btn icon bare" aria-label="Fold the video away" title="Fold the video away" hidden><svg class="ic"><use href="#i-chev"/></svg></button>
     <label class="vol" title="Volume"><svg class="ic"><use href="#i-vol"/></svg><input type="range" id="vol" min="0" max="100" aria-label="Volume"></label>
   </div>
@@ -258,25 +259,18 @@
     <button id="export" class="btn"><svg class="ic"><use href="#i-down"/></svg><span class="lbl">Download these results (CSV)</span></button>
   </div>
 </dialog>
-<dialog id="libDialog" class="dlgWide" aria-labelledby="libTitle">
-  <div class="ttl"><h2 id="libTitle">Library</h2><button id="libClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
-  <div class="libTabs" role="tablist" aria-label="Library"><button role="tab" id="libSaved" aria-selected="true" aria-controls="favBody">Saved</button><button role="tab" id="histBtn" aria-selected="false" aria-controls="histBody">History</button><button role="tab" id="forBtn" aria-selected="false" aria-controls="forBody">For you</button></div>
-  <div id="favBody" role="tabpanel" aria-labelledby="libSaved"></div>
-  <div id="histBody" role="tabpanel" aria-labelledby="histBtn" hidden></div>
-  <div id="forBody" role="tabpanel" aria-labelledby="forBtn" hidden></div>
-</dialog>
 <dialog id="aboutDialog" aria-labelledby="abTitle">
   <div class="ttl"><h2 id="abTitle">How this works</h2><button id="abClose" class="btn icon bare" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
   <p>Every dot is a genre. Click one to hear it. Its place, its colour and its five-petal shape all come from how it sounds.</p>
   <dl class="keys">
-    <dt><kbd>Space</kbd></dt><dd>Play or pause</dd><dt><kbd>N</kbd></dt><dd>Random genre from the results</dd><dt><kbd>J</kbd></dt><dd>Next song in this genre</dd><dt><kbd>A</kbd></dt><dd>Another song by this artist</dd><dt><kbd>R</kbd></dt><dd>Keep playing, on or off</dd><dt><kbd>P</kbd></dt><dd>Back to the last one</dd><dt><kbd>S</kbd></dt><dd>Save the song (to Spotify, or to your Library here if it isn't on Spotify)</dd>
+    <dt><kbd>Space</kbd></dt><dd>Play or pause</dd><dt><kbd>N</kbd></dt><dd>Random genre from the results</dd><dt><kbd>J</kbd></dt><dd>Next song in this genre</dd><dt><kbd>A</kbd></dt><dd>Another song by this artist</dd><dt><kbd>R</kbd></dt><dd>Stop after this one, or go on</dd><dt><kbd>P</kbd></dt><dd>Back to the last one</dd><dt><kbd>S</kbd></dt><dd>Save the song (to Spotify, or to your Library here if it isn't on Spotify)</dd>
     <dt><kbd>/</kbd></dt><dd>Search</dd><dt><kbd>F</kbd></dt><dd>Tune</dd><dt><kbd>Y</kbd></dt><dd>Only RYM</dd><dt><kbd>Q</kbd></dt><dd>Only names with</dd><dt><kbd>W</kbd></dt><dd>Weird</dd><dt><kbd>U</kbd></dt><dd>Underground</dd><dt><kbd>G</kbd></dt><dd>World music</dd><dt><kbd>Esc</kbd></dt><dd>Close</dd>
   </dl>
   <p>The search box at the top finds everything: genres, albums, artists, and the sounds of animals, languages, the Earth, radio stations and instruments. Its play buttons play without leaving the page you are on. Pick an artist to see every genre they are in. In Weird, Underground and World, playing moves on by itself after a few songs: stranger, less known, or to another place. Switch that off below the Dig button.</p>
   <p>A genre's page has four tabs: Songs (its artists and songs), Albums (RateYourMusic's top albums), Story (where it came from and its family tree) and Similar (what sounds like it). The rings on the map are genres only RateYourMusic has: they have albums and no songs. Its artist list can play the genre's history in songs, one key artist after another in the order they started out. Artists, albums and countries have pages too: press their name, or search for them. The last two view buttons show every genre on a timeline of when it began, and on a world map of where, with a dot for each.</p>
   <p>The top bar has the worlds (Music, Animals, Languages, Earth, Radio and Instruments), the search, your Library and Settings. Over the map, Show picks which genres you see, and Only RYM keeps everything to RateYourMusic's; Tune has the finer dials. The heart on a genre's page keeps the genre in your Library; the heart in the player keeps the song playing there, and also in Spotify's Liked Songs once Spotify is linked. A song that isn't on Spotify gets links to look for it on YouTube and Spotify. With the Audio Grabber extension, the YouTube link finds and downloads the song to Music Library.</p>
-  <p>The Library has three tabs: Saved, History (every song you heard for at least 5 seconds, newest first, and the genres you hear most) and For you. It stays in this browser, and goes to the phone app too once sync is on in Settings.</p>
-  <p>The artist playing opens up in the artist list to show their other songs. Switch on Stay with this artist to keep hearing only them. The player's buttons also play another song by this artist and switch Keep playing on and off (the loop, lit while on).</p>
+  <p>The Library has three tabs: Saved, History (every song you heard for at least 5 seconds, newest first, and the genres you hear most) and For you. One heart keeps anything in it: genres, songs, albums, artists, sounds and places. It stays in this browser, and goes to the phone app too once sync is on in Settings.</p>
+  <p>The artist playing opens up in the artist list to show their other songs. The card at the right of the player says what plays next. Press it to stay in the genre, keep to the artist, drift to similar genres, go weirder or deeper, travel, or stop after this one, and to see your queue.</p>
   <p>In Tune, under Only names with, a space means and, <code>|</code> means or, <code>-word</code> excludes and <code>"word"</code> matches whole words. Hold Shift and drag on the map to filter by a rectangle. The address bar always holds your current view, so you can bookmark or share it.</p>
   <p>Whole songs: Spotify plays them if you link a Premium account or are logged in to Spotify in this browser. Otherwise, with a free YouTube key of your own, they play from YouTube in a small video window, and the preview is the last resort. Set both up under Settings, at the top right.</p>
   <p>Spotify, in Settings, connects your account. Anyone can play through Spotify's own player with the login already in their browser, and save with its +. Linking your account instead gives this page its own player and save button. <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
@@ -286,7 +280,7 @@
 <div id="toast" role="status" hidden></div>
 
 <script src="embed.js?v=20261213b"></script>
-<script src="spotify.js?v=20261223e"></script>
+<script src="spotify.js?v=20261223f"></script>
 <script src="yt.js?v=20261214m"></script>
 <script src="data/genres.js?v=20261205a"></script>
 <script src="data/extra.js?v=20261205a"></script>
@@ -296,9 +290,9 @@
 <script src="archive.js?v=20261205a"></script>
 <script src="apple.js?v=20261205a"></script>
 <script src="audio-grabber.js?v=20261205a"></script>
-<script src="sync.js?v=20261217a"></script>
+<script src="sync.js?v=20261223f"></script>
 <script src="genre-links.js?v=20261211a"></script>
-<script src="app.js?v=20261223e"></script>
+<script src="app.js?v=20261223f"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {})); // sw.js: opens fast, works offline, installable</script>
 </body>
 </html>

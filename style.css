@@ -121,8 +121,6 @@ button:disabled { opacity: .38; cursor: default; }
 .hplay { margin-right: 8px; } .hplay .ic { width: 18px; height: 18px; }
 .hfoot { margin: 10px 12px 0; padding-top: 8px; border-top: 1px solid var(--line); }
 #hits > .quiet { padding: 6px 12px; }
-.autoHost { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-top: 8px; font-size: 14px; }
-.autoHost select { height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel0); color: inherit; font-size: 14px; }
 #gPlaces summary b { margin-left: auto; font-weight: 400; font-size: 13px; color: var(--ink2); } #gPlaces summary b.on { color: var(--ink); font-weight: 600; } #gPlaces summary::after { margin-left: 8px; }
 #gPlaces .link { margin-bottom: 8px; } .facet label.zero { opacity: .5; }
 .search:focus-within { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
@@ -372,7 +370,7 @@ body[data-card] #spCard { display: block; }
 body[data-card] :is(#dock .wave, #dock .vol, #dSave) { display: none; }
 @media (min-width: 761px) { body[data-card][data-splinked] #dSave { display: inline-flex; } } /* linked: the heart saves through the account, whatever the card is logged in as */
 body[data-card] #dock { grid-template: "now ctl card side" auto / minmax(200px, .9fr) auto minmax(300px, 1.6fr) auto; } #spCard { grid-area: card; }
-#keep[aria-pressed=true], #rKeep[aria-pressed=true] { background: var(--wash); color: var(--ink); border-color: transparent; }
+#rKeep[aria-pressed=true] { background: var(--wash); color: var(--ink); border-color: transparent; }
 
 
 /* list */
@@ -473,13 +471,13 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
 @keyframes pop { from { opacity: 0; transform: translate(-50%, 10px); } }
 
 @media (max-width: 1360px) { .vol, #tools .btn .lbl { display: none; } #realmMenu button { padding: 0 10px; } #top { gap: 12px; } }
-@media (max-width: 1240px) { #strip #count { display: none; } #top > .btn .lbl { display: none; } #top > #favBtn { width: 44px; padding: 0; } .upNext { width: 170px; } }
+@media (max-width: 1240px) { #strip #count { display: none; } #top > .btn .lbl { display: none; } #top > #favBtn { width: 44px; padding: 0; } .upNext { width: 200px; } }
 @media (max-width: 1100px) { /* the worlds fold into one button */
   body { --page: 360px; }
   #realmBtn { display: inline-flex; font-weight: 600; padding: 0 10px 0 16px; gap: 4px; }
   #realmMenu { position: absolute; min-width: 220px; padding: 6px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 14px 36px rgb(0 0 0 / .28); display: grid !important; } #realmMenu[hidden] { display: none !important; }
   #realmMenu button { width: 100%; min-height: 44px; border-radius: 15px; }
-  .bar { gap: 2px 14px; } #random, #dBy { display: none; }
+  .bar { gap: 2px 14px; } 
 }
 @media (max-width: 900px) {
   body { --gap: 10px; --top: 60px; --dock: 76px; --l: 0px !important; --r: 0px !important; --under: calc(var(--top) + 62px); }
@@ -509,7 +507,7 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
 }
 @media (max-width: 720px) { .logo { display: none; } }
 @media (max-width: 560px) {
-  #prev, #dSave, #dTile, #spCard ~ .side #upNext { display: none; }
+  #prev, #dSave, #dTile { display: none; }
   .bar :is(.ctl, .side) .btn.icon { width: 38px; } .bar .go { width: 46px; height: 46px; }
   .keys { grid-template-columns: auto 1fr; }
   .spRow { flex-wrap: wrap; } .spRow input { flex: 1 0 100%; }
@@ -538,28 +536,40 @@ button.gLink:hover { color: var(--accent); }
 
 /* the Library and Settings: one wide page each */
 dialog.dlgWide { width: min(760px, calc(100vw - 24px)); }
-.libTabs { display: flex; gap: 4px; margin: 14px 0 6px; border-bottom: 1px solid var(--line); }
-.libTabs button { border: 0; background: none; padding: 10px 16px; font-weight: 600; color: var(--ink2); border-bottom: 3px solid transparent; }
-.libTabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--accent); }
+/* the Library: a page where the map is, with the thing you open beside it */
+#libWrap { position: absolute; z-index: 4; left: 0; right: var(--r); top: var(--top); bottom: var(--dock); overflow: auto; padding: 24px 40px 32px; background: var(--base); animation: viewIn .22s ease-out; scrollbar-width: thin; scrollbar-color: var(--rest) transparent; }
+body[data-lib] :is(#tools, #rail, #legend, #chips, #filters) { display: none; } body[data-lib] #favBtn { background: var(--ink); color: var(--base); border-color: transparent; } body[data-lib] #realmMenu [aria-pressed=true] { background: none; color: inherit; }
+.libHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 18px; } .libTabs { display: flex; gap: 28px; } .libPhone { margin-top: 18px; }
+.libTabs button { border: 0; background: none; padding: 0 0 6px; font-size: 30px; font-weight: 700; letter-spacing: -.02em; color: var(--ink2); border-bottom: 3px solid transparent; }
+.libTabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--ink); }
+.libBar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 14px; } .libBar .favKinds { flex: 1 1 auto; margin: 0; } .libBar .favKinds .on { background: var(--ink); color: var(--base); } .libBar .favKinds .on small { color: inherit; } .libBar .favQ { width: 220px; margin: 0; } .libBar p { flex: 1 1 300px; margin: 0; } .libBar .btn, #libPlay .btn { gap: 8px; padding: 0 18px; --accent: var(--ink); --on: var(--base); }
+.librows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); column-gap: 28px; } .librows .hrow { border-bottom: 1px solid var(--line); border-radius: 0; } .librows .hit { padding: 12px 0; border-radius: 0; } .librows .hrow:is(:hover, :focus-within) { background: var(--wash); } .librows .hit i { width: 46px; height: 46px; }
+#histBody h3 { margin: 24px 0 4px; } .hrow .fav[aria-pressed=true] { background: none; color: var(--accent); } .hrow .fav[aria-pressed=true] .ic { fill: currentColor; } .librows .fav[aria-pressed=true] { color: var(--ink); } .hget .ic { width: 18px; height: 18px; color: var(--ink2); } .hrow .hplay { margin-right: 0; } .hrow > .btn:last-child { margin-right: 6px; }
+@media (max-width: 1019px) { #libWrap { padding: 16px 16px 24px; } .libTabs { gap: 20px; } .libTabs button { font-size: 22px; } .libBar .favQ { flex: 1 1 160px; } .favKinds { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; } .libBar .favKinds { flex: 1 1 100%; min-width: 0; } .favKinds button { flex: none; } }
+@media (hover: hover) { .pgIn .hget { opacity: 0; } .pgIn .hrow:is(:hover, :focus-within) .hget { opacity: 1; } }
 .setHead { margin: 26px 0 6px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
 #spDialog .setHead:first-of-type { margin-top: 16px; }
 .setRow { display: flex; flex-wrap: wrap; gap: 8px; }
 #syncHost h4 { margin: 0; font-size: 15px; }
-/* the same genre on the other side: Every Noise's from RYM's page, RYM's from Every Noise's */
-#favBox .save.saved .ic { fill: currentColor; }
-/* Up next: what Keep playing will play when this song ends; press it to play it now */
-.upNext { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 230px; height: 56px; justify-content: center; padding: 0 16px; border: 1px solid var(--line); border-radius: 18px; background: none; text-align: left; }
-.upNext:hover:not(:disabled) { background: var(--wash); }
-.upNext small { font-size: 13px; color: var(--ink2); }
-.upNext span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: 600; }
-@media (max-width: 1100px) { .upNext { display: none !important; } }
-body:is([data-card], [data-yt]:not([data-ytfold])) .upNext { display: none !important; }
+/* What plays next: the card says what follows and why, and opens the one menu for it */
+.upNext { display: flex; align-items: center; gap: 10px; width: 250px; height: 56px; padding: 0 14px 0 16px; border: 1px solid var(--line); border-radius: 18px; background: none; text-align: left; }
+.upNext:hover:not(:disabled) { background: var(--wash); } .upNext[aria-expanded=true] { border: 2px solid var(--ink); padding: 0 13px 0 15px; } .upNext:disabled { opacity: .6; cursor: default; }
+.upNext span { flex: 1; } .upNext :is(small, strong) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .upNext small { font-size: 13px; color: var(--ink2); } .upNext strong { font-size: 14px; font-weight: 600; } .upNext .ic { flex: none; width: 18px; height: 18px; transform: rotate(180deg); }
+#nextMenu { position: fixed; z-index: 14; right: 20px; bottom: calc(var(--dock) + 12px); width: 350px; max-height: calc(100dvh - var(--dock) - var(--top) - 24px); overflow: auto; padding: 16px 10px 12px; border: 1px solid var(--line); border-radius: 22px; background: var(--panel); box-shadow: 0 14px 36px rgb(0 0 0 / .28); animation: dlgIn .18s ease-out; }
+#nextMenu h3 { margin: 0 14px 8px; font-size: 18px; } #nextMenu h4 { margin: 0; font-size: 13px; font-weight: 500; color: var(--ink2); }
+#nextMenu [role=menuitemradio] { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 50px; padding: 6px 14px; border: 0; border-radius: 14px; background: none; text-align: left; line-height: 1.3; }
+#nextMenu :is([role=menuitemradio], .qrow):is(:hover, :focus-visible), #nextMenu [aria-checked=true] { background: var(--wash); }
+#nextMenu span { flex: 1; } #nextMenu :is(strong, span small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #nextMenu strong { font-weight: 600; font-size: 15px; } #nextMenu small { font-size: 13px; color: var(--ink2); } #nextMenu .ic { flex: none; width: 19px; height: 19px; }
+#nextMenu .after { display: flex; align-items: center; justify-content: space-between; margin: 6px 14px 0; font-size: 14px; } #nextMenu select { height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 17px; background: var(--panel); color: inherit; font: inherit; }
+.qhead { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 14px 4px; padding-top: 12px; border-top: 1px solid var(--line); } .qhead .link { font-size: 13px; }
+.qline { display: flex; align-items: center; } .qrow { display: flex; flex: 1; padding: 6px 14px; border: 0; border-radius: 12px; background: none; text-align: left; line-height: 1.3; }
+@media (max-width: 1100px) { .upNext { width: 44px; height: 44px; padding: 0; justify-content: center; } .upNext span { display: none; } .upNext[aria-expanded=true] { padding: 0; } }
+body:is([data-card], [data-yt]:not([data-ytfold])) .upNext { width: 44px; height: 44px; padding: 0; justify-content: center; } body:is([data-card], [data-yt]:not([data-ytfold])) .upNext span { display: none; }
 /* smoother: the views, the Library and Settings, and the Library's tabs ease in instead of popping up */
 #listWrap, .vpanel, #stage { animation: viewIn .22s ease-out; }
 @keyframes viewIn { from { opacity: 0; } }
 dialog[open] { animation: dlgIn .22s cubic-bezier(.2,.8,.2,1); } dialog[open]::backdrop { animation: viewIn .22s ease-out; }
 @keyframes dlgIn { from { opacity: 0; transform: translateY(10px) scale(.98); } }
 :is(#favBody, #histBody, #forBody):not([hidden]) { animation: viewIn .18s ease-out; }
-.upNext span { transition: opacity .2s; }
 #rail, #legend { transition: opacity .2s, left .3s, right .3s; }
 :is(#listWrap, .vpanel, #detail, #filters, dialog) { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }

@@ -60,7 +60,8 @@
   const favLoad = () => { try { const v = JSON.parse(localStorage.getItem(FAV)); return Array.isArray(v) ? v : []; } catch { return []; } };
   let favs = favLoad();
   const keyG = g => "g|" + g.slug, keyA = (g, a) => "a|" + g.slug + "|" + fold(a.artist) + "|" + fold(a.album);
-  const isFav = k => favs.some(f => f.k === k);
+  const tail = k => k[0] === "a" ? "a|" + k.split("|").slice(2).join("|") : k; // one heart an album, whichever genre's chart it was kept from
+  const isFav = k => favs.some(f => tail(f.k) === tail(k));
   // albums Find on Spotify matched, so they play from Spotify next time too: "artist|album" -> { id, playable }
   const FOUND = "en-rym-found";
   const found = (() => { try { const v = JSON.parse(localStorage.getItem(FOUND)); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } })();
@@ -71,19 +72,20 @@
     try { localStorage.setItem(FOUND, JSON.stringify(found)); } catch {}
   }
   function toggleFav(k, make) {
-    const i = favs.findIndex(f => f.k === k), on = i < 0;
-    if (on) favs.unshift(make()); else favs.splice(i, 1);
+    const on = !isFav(k);
+    if (on) favs.unshift(make()); else favs = favs.filter(f => tail(f.k) !== tail(k));
     try { localStorage.setItem(FAV, JSON.stringify(favs)); } catch {}
     if (window.GistSync) window.GistSync.changed();
     dispatchEvent(new CustomEvent("en-favs", { detail: { from: "rym" } }));
     refreshStars(); if (state.player || state.last) announce(); // the album's star in the list and the bar's heart agree
     return on;
   }
-  const favG = g => toggleFav(keyG(g), () => ({ k: keyG(g), slug: g.slug, name: g.name }));
+  const twin = g => !PHONE && window.EN_GENRES ? window.EN_GENRES.same(g) : null; // Every Noise's, when it is the same genre
+  const favG = g => twin(g) ? window.EN_GENRES.heart(twin(g)) : toggleFav(keyG(g), () => ({ k: keyG(g), slug: g.slug, name: g.name }));
   const favA = (g, a) => toggleFav(keyA(g, a), () => ({ k: keyA(g, a), slug: g.slug, name: g.name, album: a.album || "", artist: a.artist || "", year: a.year || "", art: a.art || "" }));
-  function starBtn(k, label, cls, fn) { // the star: pressed when kept
+  function starBtn(k, label, cls, fn, kept) { // the star: pressed when kept
     const b = el("button", { class: cls, type: "button" }, ic(PHONE ? "star" : "heart"));
-    const sync = () => { const on = isFav(k); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? label + ": in your Library" : "Add " + label + " to your Library"); b.title = on ? "In your favorites. Press to take it out" : "Add to your Library"; };
+    const sync = () => { const on = kept ? kept() : isFav(k); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? label + ": in your Library" : "Add " + label + " to your Library"); b.title = on ? "In your Library. Press to take it out" : "Add to your Library"; };
     b.addEventListener("click", e => { e.stopPropagation(); fn(); sync(); });
     b._sync = sync; sync();
     return b;
@@ -1075,7 +1077,7 @@
   function announce() { // tells the player bar (app.js) and the genre's panel what is playing
     const p = state.player, l = p || state.last, g = l && l.g, list = playableIn(g), i = l ? list.indexOf(l.a) : -1;
     const now = l && l.g ? { slug: g.slug, genre: g.name, album: l.a.album || "", artist: l.a.artist || "", type: l.type, playing: !!(p && p.playing), msg: (p && p.msg) || state.flash || "",
-      color: (enGenre(g) || {}).color || "", prev: i > 0, next: i >= 0 && (i < list.length - 1 || othersTo(g).length > 0), song: p ? songNow(p) : null, heart: heart() } : null;
+      color: (enGenre(g) || {}).color || "", prev: i > 0, next: i >= 0 && (i < list.length - 1 || !!state.onNext || othersTo(g).length > 0), song: p ? songNow(p) : null, heart: heart() } : null;
     state.now = now;
     dispatchEvent(new CustomEvent("rym-now", { detail: now }));
     if (PHONE) markList();
@@ -1099,34 +1101,29 @@
   function heart() { // what the bar's heart shows: { on, title }
     const p = state.player || state.last; if (!p) return { on: false, title: "Nothing playing", off: true };
     const u = saveUriOf(p), what = u.includes(":track:") ? "the song playing to your Liked Songs" : "this album to Your Library (Albums)";
-    if (u && spLinked()) {
-      if (saving.has(u)) return { on: false, title: "Saving…", off: true };
-      return SL().savedUri(u) ? { on: true, title: "In your Spotify library" } : { on: false, title: "Save " + what + " (S)" };
-    }
+    if (u && spLinked() && saving.has(u)) return { on: isFav(keyA(p.g, p.a)), title: "Saving…", off: true };
     const kept = isFav(keyA(p.g, p.a));
-    return { on: kept, title: kept ? "In your favorites (press to take it out)" : "Keep this album in your Library (S)" };
+    return { on: kept, title: kept ? "In your Library. Press to take it out" : "Keep this album in your Library" + (u && spLinked() ? ", and save " + what : "") + " (S)" };
   }
   const saving = new Set();
   async function saveNow(onlyAdd) { // onlyAdd: the S key, which never takes anything out
     const p = state.player || state.last; if (!p) return;
     const S = SL(), u = saveUriOf(p), toast = (m, bad) => S && S.toast ? S.toast(m, bad) : null;
-    if (u && spLinked()) {
-      if (saving.has(u)) return;
-      if (S.savedUri(u)) return toast("Already in your Spotify library.");
+    const was = isFav(keyA(p.g, p.a)); if (was && onlyAdd) return toast("Already in your Library."); favA(p.g, p.a);
+    if (!was && u && spLinked() && !saving.has(u) && !S.savedUri(u)) {
       const song = p.songs && p.songs.find(t => t.uri === u);
       saving.add(u); announce();
       try {
         await S.saveUri(u);
-        toast(u.includes(":track:") ? "Saved " + (song ? "“" + song.name + "”" : "the song playing") + " to your Liked Songs"
-          : "Saved the album “" + (p.a.album || "Untitled") + "” to Your Library, under Albums. Spotify didn't say which song was playing, so none went to Liked Songs.");
+        toast(u.includes(":track:") ? "Kept in your Library, and saved " + (song ? "“" + song.name + "”" : "the song playing") + " to your Liked Songs"
+          : "Kept in your Library, and saved the album “" + (p.a.album || "Untitled") + "” in Spotify. Spotify didn't say which song was playing, so none went to Liked Songs.");
       }
-      catch (e) { toast((e && e.message) || "Spotify didn't save it.", true); }
+      catch (e) { toast((e && e.message) || "Kept in your Library, but Spotify didn't save it.", true); }
       saving.delete(u); announce();
       return;
     }
-    const was = isFav(keyA(p.g, p.a)); if (was && onlyAdd) return toast("Already in your Library."); favA(p.g, p.a);
     if (was) return toast("Taken out of your Library.");
-    if (p.type !== "spotify") return toast("Kept in your Library.");
+    if (p.type !== "spotify" || spLinked()) return toast("Kept in your Library.");
     toast(p.preview
       ? "Kept in your Library. Spotify plays only previews here, so its card isn't logged in and its + can't save. Log in to Spotify in this browser, or link your account in Settings so this heart saves to Spotify."
       : "Kept in your Library. To save to Spotify from this heart, link your account in Settings; the + on the Spotify card saves only when it is logged in.");
@@ -1252,6 +1249,7 @@
   function albumOver(p) { // an album played to its end: with Keep playing on (the bar's setting, R), the genre's next album
     if (state.player !== p || p.over) return; p.over = true;
     let keep = true; try { keep = localStorage.getItem("en-keep") !== "0"; } catch {}
+    if (keep && state.onNext && state.onNext(p.g, p.a)) return; // the website's What plays next
     const list = playableIn(p.g), a = list[list.indexOf(p.a) + 1];
     if (keep && !a && moveOn(p.g)) return; // the genre's last album: on to another RYM genre
     if (!keep || !a) { p.playing = false; note(p, a ? "Album over. Keep playing is off (R)" : "That was the genre's last album here"); return; }
@@ -1328,6 +1326,7 @@
   }
   function step(d) { // the previous or next album in the genre that plays here
     const l = state.player || state.last; if (!l) return;
+    if (d > 0 && state.onNext && state.onNext(l.g, l.a)) return;
     const list = playableIn(l.g), a = list[list.indexOf(l.a) + d];
     if (a) { nowNext = !!(state.player ? state.onNow : l.onNow); play(l.g, a); }
     else if (d > 0) moveOn(l.g); // past the genre's last album: another RYM genre
@@ -1407,7 +1406,7 @@
     }
     const d = $("detail"), same = !d.hidden && d.dataset.rym === g.slug, top = same ? d.scrollTop : 0; // drawn again: where you were
     d.replaceChildren(el("div", { class: "face" }, window.EN_MUSIC.faceNav(closeGenre), el("p", { class: "what" }, "Genre"), el("h2", {}, g.name), el("p", { class: "born" }, sub),
-      el("div", { class: "acts" }, go, starBtn(keyG(g), g.name, "btn icon bare fav rymFav", () => favG(g))), song), tabs, el("div", { class: "in rymIn" }, panes.albums, panes.story, panes.similar));
+      el("div", { class: "acts" }, go, starBtn(keyG(g), g.name, "btn icon bare fav rymFav", () => favG(g), () => twin(g) ? window.EN_GENRES.kept(twin(g)) : isFav(keyG(g)))), song), tabs, el("div", { class: "in rymIn" }, panes.albums, panes.story, panes.similar));
     d.hidden = false; d.dataset.rym = g.slug;
     document.body.dataset.detail = "";
     showTab(); syncFace(); d.scrollTop = top;
@@ -1758,6 +1757,8 @@
     stepKey: d => { const l = state.player || state.last; if (!l) return null; const list = playableIn(l.g), a = list[list.indexOf(l.a) + d]; return a ? keyA(l.g, a) : null; }, // the album d on in the genre that plays
     shuffleList: () => { state.want = { list: true }; if (state.pack && state.open) doWant(); },
     wantPlay: (slug, key) => { state.want = { slug, key: key || null, play: true }; if (state.pack && state.open) doWant(); },
+    onNext: fn => { state.onNext = fn; }, // (genre, album) -> true when it plays what follows itself
+    ahead: n => { const l = state.player || state.last; if (!l) return []; const list = playableIn(l.g), at = list.indexOf(l.a); return list.slice(at + 1, at + 1 + n).map(a => ({ album: a.album || "Untitled", artist: a.artist || "", key: keyA(l.g, a) })); },
     onGenreEnd: fn => { state.genreEnd = fn || null; },
     setOnly: fn => { state.only = fn || null; if (state.pack && state.open) { renderList(); if (state.mount) state.mount.list.scrollTop = 0; } },
     load: () => loadPack().then(p => p.genres), playOn, setHost: el => { nowBox = el; }, onNow: () => !!(state.onNow && (state.player || state.last)),

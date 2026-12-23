@@ -280,6 +280,7 @@ function toggle() {
 function pause() { if (!cur) return; held = true; audio.pause(); if (ytp && ytp.pauseVideo) ytp.pauseVideo(); if (frame) { stopAll(); cur = null; } sync(); }
 async function next(auto) { // the next item in the node, then a node not heard yet
   if (!auto) misses = 0;
+  if (EN_MUSIC.next()) return; // what you queued comes first
   const pool = list.filter(x => canPlay(x) && itemOk(x));
   const fresh = pool.filter(x => !heard.has(x.key)), idx = list.indexOf(cur);
   let n = null;
@@ -371,6 +372,10 @@ async function openFav(f) {
   const d = R[f.r], n = d && d.byId.get(f.node); if (!n) return toast("That one isn't in the realm any more.", true);
   select(n); centre(n);
   if (f.play) { const l = await itemsOf(n), it = l.find(x => x.play === f.play); if (it) playItem(it, l); else toast("That recording isn't in the realm any more.", true); }
+}
+async function playFav(f) { // a kept recording, without opening its page: from the Library
+  build(); const d = await realmData(f.r), n = d.byId.get(f.node); if (!n) return toast("That one isn't in the realm any more.", true);
+  const l = await itemsOf(n), it = l.find(x => x.play === f.play); if (it) playItem(it, l); else toast("That recording isn't in the realm any more.", true);
 }
 function showFavs() {
   panelFor = "favs"; const p = $("rPanel"); p.hidden = false; document.body.setAttribute("data-rpanel", "");
@@ -820,7 +825,7 @@ function close() { // back to music: what plays here goes on until music starts
   realm = ""; sel = null; delete document.body.dataset.realm; document.body.style.removeProperty("--realm");
   $("rPanel") && ($("rPanel").hidden = true); document.body.removeAttribute("data-rpanel"); hideFilters();
 }
-window.EN_REALM = { open, close, pause, REALMS, openFav, playNode, key, showKeep, now: () => nowIs(), playing: () => !!cur && !isPaused(),
+window.EN_REALM = { open, close, pause, REALMS, openFav, playFav, playNode, key, showKeep, now: () => nowIs(), playing: () => !!cur && !isPaused(),
   seek: s => { if (cur && how(cur).audio && isFinite(audio.duration)) audio.currentTime = s; },
   go: id => { const n = id && R[realm] && R[realm].byId.get(id); select(n || null); if (n) centre(n); } };
 })();
