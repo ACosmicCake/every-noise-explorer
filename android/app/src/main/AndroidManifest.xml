@@ -32,6 +32,11 @@
                 <data android:scheme="everynoise" android:host="spotify" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".WakeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
         <service
             android:name=".FollowService"
             android:exported="false"
