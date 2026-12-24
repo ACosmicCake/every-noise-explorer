@@ -141,7 +141,7 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
           return json(200);
         }
         if (/\/me\/player$/.test(u.pathname)) {
-          f.asked++; if (!f.open) return json(204); const t = f.foreign || (f.album ? { id: "a".repeat(22), name: "Album song", album: { id: f.album.slice(14), name: "x" } } : { id: f.list[f.at], name: "own" });
+          f.asked++; if (f.hang) return; if (!f.open) return json(204); const t = f.foreign || (f.album ? { id: "a".repeat(22), name: "Album song", album: { id: f.album.slice(14), name: "x" } } : { id: f.list[f.at], name: "own", ...((f.other || {})[f.list[f.at]] || {}) });
           return json(200, { is_playing: f.on, progress_ms: f.pos * 1000, context: f.album && !f.foreign ? { uri: f.album } : null, device: { id: f.dev, type: "Smartphone" }, item: { artists: [{ name: "Someone" }], track_number: 1, duration_ms: f.dur * 1000, ...t } });
         }
         return json(200, {});
@@ -284,6 +284,19 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       await p.click("#toggle"); for (let i = 0; i < 40 && !f.on; i++) await p.waitForTimeout(200); expect(f.on, "no album started");
       await p.evaluate(g => { const o = __app.G.find(x => x.slug === g); o.songs = o.songs || [{ track: "Only here", artist: "Someone", track_id: "p:x", preview: "x", url: "", page: "", via: "" }]; __app.startGenre(o); }, G.slug); await p.waitForFunction(() => __player.playing, null, { timeout: 6000 }); await p.waitForTimeout(500);
       expect(!f.on, "the album plays on under it"); await ctx.close();
+    });
+
+    await check("a song that Spotify plays under another id is still the app's own, and the next ones follow", async () => {
+      const f = spotify(), { p, ctx, errors } = await page(browser, { storage: SP, routes: c => f.routes(c) }); await spGenre(p); await p.waitForTimeout(1500);
+      const songs = await p.evaluate(ids => ids.map(id => __app.playing().songs.find(s => s.track_id === id)).map(s => ({ id: s.track_id, t: s.track, a: s.artist })), f.list.slice(0, 3)), n = f.plays.length;
+      f.other = Object.fromEntries(songs.map((s, i) => [s.id, { id: "L" + i + "x".repeat(20), name: s.t + (i ? " - 2011 Remaster" : ""), artists: s.a.split(", ").map(name => ({ name })) }]));
+      for (const i of [1, 2]) { f.at = i; await p.waitForFunction(id => __app.playing().track_id === id, songs[i].id, { timeout: 6000 }); }
+      expect(await p.evaluate(() => __app.nowIs().src) === "song", "shown as a song from outside"); expect(f.plays.length === n, "the song was started over"); await isOn(p); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("a request that hung while the phone slept doesn't hold up the next look at Spotify", async () => {
+      const f = spotify(); f.hang = true; const { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) });
+      f.foreign = RADIO; f.on = true; await p.waitForTimeout(3000); f.hang = false; await reopen(p); await showsRadio(p, 5000); await ctx.close();
     });
   } finally { await browser.close(); server.kill(); }
   console.log(failures ? `${failures} failed` : "all passed"); process.exit(failures ? 1 : 0);

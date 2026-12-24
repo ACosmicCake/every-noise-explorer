@@ -942,10 +942,17 @@ function leaveOutside(quiet) { const was = outside; outside = null; outAt++; if 
 function lookIn() { // Spotify had let go of the song here: what does it play now?
   Sp.remote.now().then(async x => { const free = () => playing && full && eng === SPP && !SPP.current() && !outside; if (free() && await ownAgain(x)) return; if (free() && x && x.on && x.here) goOutside(x); else renderNow(); }, () => renderNow());
 }
+const songName = s => fold(s || "").replace(/\s*[-([][^-)\]]*\b(remaster(ed)?|mono|stereo|album version|single version|deluxe|feat\.?|with)\b.*$/, "").replace(/[^\p{L}\p{N}]+/gu, "") || fold(s || "");
+const sameSpSong = (s, x) => songName(s.track) === songName(x.title) && fold(x.artist).split(", ").some(a => a && fold(s.artist || "").includes(a));
+const mySong = (list, x) => { // the id here of the song Spotify plays: it can go by another one there
+  list = (list || []).filter(s => !s.want && spId(s.track_id));
+  const s = list.find(s => s.track_id === x.id) || x.alt && list.find(s => s.track_id === x.alt) || list.find(s => sameSpSong(s, x)); return s ? s.track_id : "";
+};
+Sp.sameSong = (id, x) => { const s = playing && (playing.track_id === id ? playing : (playing.songs || []).find(s => s.track_id === id)) || ctx && ctx.list.map(songFrom).find(s => s.track_id === id); return !!s && sameSpSong(s, x); };
 async function ownAgain(x) { // Spotify is on a song of the genre playing here: followed as before
-  if (!x || !x.on || rymOn() || !playing || !(playing.songs || []).some(s => s.track_id === x.id)) return false;
-  const t = turn; if (!await SPP.join(id => id === x.id) || t !== turn) return false;
-  outside = null; outAt++; full = true; eng = SPP; spTake(x.id); return true;
+  if (!x || !x.on || rymOn() || !playing || !mySong(playing.songs, x)) return false;
+  const t = turn, list = playing.songs, id = await SPP.join(s => mySong(list, s)); if (!id || t !== turn) return false;
+  outside = null; outAt++; full = true; eng = SPP; spTake(id); return true;
 }
 // Every time the app is opened, and while it stays on screen with nothing playing in it: is Spotify playing something?
 // So the screen is right whatever was missed, also when the phone had closed the app or its network wasn't back yet
@@ -955,7 +962,7 @@ function glance(wait) {
     if (!seen || document.hidden) return; // visibility() starts it again
     let ok = true;
     if (!anyOn()) ok = await pickUp();
-    else if (SPP.on() && !outside && !spAlbum() && (soundsOn() || !(full && eng === SPP && SPP.current())) && !nowIs().on) { // something of the app's own is paused, not just starting
+    else if (SPP.on() && !outside && !spAlbum() && (soundsOn() || rymOn() || !(full && eng === SPP && SPP.current())) && !nowIs().on) { // something of the app's own is paused, not just starting
       const t = turn; if (quietFor === t) ok = await overPaused(t); else ok = false; quietFor = t;
     } else quietFor = -1;
     if (SPP.on()) glance(ok ? 8000 : 2000);
@@ -980,9 +987,10 @@ function outsideCheck(wait) {
 }
 function outsideToggle() { const x = outside, on = !x.on; outside = { ...x, on, pos: spPos(x), at: Date.now() }; renderNow(); (on ? Sp.remote.resume() : Sp.remote.pause()).then(() => outsideCheck(1500), e => { toast(e.message || "Spotify didn't answer."); outsideCheck(0); }); }
 Sp.onresumed = () => { if (outside) outsideCheck(700); else if (spAlbum()) spSongCheck(700); };
-Sp.remote.again = () => { // for Play after the phone closed Spotify: the same song, where it was
+Sp.remote.again = (d = 0) => { // for Play after the phone closed Spotify: the same song, where it was
   const x = outside || spAlbum() && spAlb, album = !outside && spAlbum() && RYMMode.spotifyId(), from = album ? "spotify:album:" + album : outside && /^spotify:(album|playlist):/.test(outside.from) ? outside.from : "";
   const at = x && { position_ms: Math.round(spPos(x) * 1000) }, uri = x && x.id && "spotify:track:" + x.id;
+  if (d && album && x && x.n) return { context_uri: from, offset: { position: Math.max(0, x.n - 1 + d) }, position_ms: 0 }; // d: a song on or back in the album
   return from ? { context_uri: from, ...(uri ? { offset: { uri }, ...at } : {}) } : uri ? { uris: [uri], ...at } : null;
 };
 const stoppedAt = x => { const p = spPos(x); return { ...x, on: false, pos: p < (x.dur || 0) - 3 ? p : x.pos }; }; // Spotify was closed on it, some time since it was last seen
@@ -2182,13 +2190,13 @@ async function pickUp() {
     const x = await Sp.remote.now(); if (!x || !free()) return true;
     const r = store.get("en-last-src", "en") === "rym" && hasRym() && store.get("en-last-rym");
     if (!x.on) { // paused there, on a later song of the genre than this app saw: that is where you left off
-      if (g && !r && x.id !== l.s.i) { const o = (await loadSongs(g)).find(o => o.track_id === x.id); if (o && free()) { store.set("en-last", { g: g.slug, s: { t: o.track, a: o.artist, p: o.preview || "", u: o.url || "", i: o.track_id, g: g.slug, v: o.via || "" } }); renderNow(); } }
+      if (g && !r && x.id !== l.s.i) { const list = await loadSongs(g), id = mySong(list, x), o = id && id !== l.s.i && list.find(o => o.track_id === id); if (o && free()) { store.set("en-last", { g: g.slug, s: { t: o.track, a: o.artist, p: o.preview || "", u: o.url || "", i: o.track_id, g: g.slug, v: o.via || "" } }); renderNow(); } }
       return true;
     }
     if (r && r.name && (r.sp && x.from === "spotify:album:" + r.sp || !!r.album && fold(x.album) === fold(r.album))) { playRym(r.slug, r.key, true, true); return true; }
     if (g && !r) {
       await loadSongs(g); adopt(g, songFrom(l.s)); if (!free()) return true;
-      const id = await SPP.join(k => g.songs.some(o => o.track_id === k)); if (id) { go(g.songs.findIndex(o => o.track_id === id), () => { full = true; eng = SPP; }); return true; }
+      const id = await SPP.join(s => mySong(g.songs, s)); if (id) { go(g.songs.findIndex(o => o.track_id === id), () => { full = true; eng = SPP; }); return true; }
     }
     if (x.here && free()) goOutside(x);
     return true;

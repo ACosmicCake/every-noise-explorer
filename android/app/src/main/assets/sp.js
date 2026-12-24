@@ -32,10 +32,8 @@ async function link(id) {
   openOut(AUTH + "?" + new URLSearchParams({ client_id: id, response_type: "code", redirect_uri: REDIRECT, state, scope: SCOPES, code_challenge_method: "S256", code_challenge: await challenge(verifier) }));
 }
 async function tokenRequest(body) {
-  let r;
-  try { r = await fetch(TOKEN, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body), credentials: "omit" }); }
-  catch { throw new SpErr("Couldn't reach Spotify. Check the internet connection.", "network"); }
-  const d = await r.json().catch(() => ({}));
+  const r = await answer(TOKEN, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body) }, 30000);
+  const d = parsed(r.text) || {};
   if (!r.ok) throw new SpErr(d.error === "invalid_client" ? "Spotify doesn't recognise that Client ID." : d.error === "invalid_grant" ? "The Spotify link has expired. Link it again." : `Spotify sign-in failed (${d.error || r.status}).`, d.error || "http");
   return d;
 }
@@ -71,21 +69,28 @@ async function access(force) {
     return token.access;
   })().finally(() => { refreshing = null; });
 }
+// With the phone asleep a request can hang without an answer or an error, and hold up all after it: given up after 15 seconds
+const asking = new Set(); // requests on their way
+const dropStale = () => { for (const a of asking) if (a.look && Date.now() - a.at > 2500) a.stop.abort(); }; // asked before the phone slept: asked again instead
+async function answer(url, o, wait = 15000) { // -> { status, ok, text }
+  const ask = { stop: new AbortController(), at: Date.now(), look: o.method === "GET" }, late = setTimeout(() => ask.stop.abort(), wait); asking.add(ask);
+  try { const r = await fetch(url, { ...o, signal: ask.stop.signal, credentials: "omit" }); return { status: r.status, ok: r.ok, text: await r.text() }; }
+  catch { throw new SpErr("Couldn't reach Spotify. Check the internet connection.", "network"); }
+  finally { clearTimeout(late); asking.delete(ask); }
+}
+const parsed = t => { try { return t ? JSON.parse(t) : null; } catch { return null; } };
 async function api(method, path, body, retried) {
   const t = await access(retried);
-  let r;
-  try { r = await fetch(API + path, { method, headers: { Authorization: "Bearer " + t, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), credentials: "omit" }); }
-  catch { throw new SpErr("Couldn't reach Spotify. Check the internet connection.", "network"); }
+  const r = await answer(API + path, { method, headers: { Authorization: "Bearer " + t, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   if (r.status === 401 && !retried) return api(method, path, body, true);
   if (!r.ok) {
-    const d = await r.json().catch(() => ({})), why = (d.error && (d.error.reason || d.error.message)) || "";
+    const d = parsed(r.text) || {}, why = (d.error && (d.error.reason || d.error.message)) || "";
     throw new SpErr(r.status === 404 && path.startsWith("/me/player") ? "Spotify didn't answer. Open it once, then try again." :
       r.status === 403 && path.startsWith("/me/player") ? (why === "PREMIUM_REQUIRED" ? "Playing whole songs here needs Spotify Premium." : "Spotify won't play that song here.") :
       r.status === 403 ? "Spotify refused. Your account must be listed under User Management in your app's Spotify dashboard." :
       r.status === 429 ? "Too many requests to Spotify. Wait a moment." : `Spotify error ${r.status}.`, r.status);
   }
-  const text = await r.text();
-  try { return text ? JSON.parse(text) : null; } catch { return null; }
+  return parsed(r.text);
 }
 
 // ---------- library
@@ -186,12 +191,18 @@ function setNext(next) { // the songs after changed: start again from where this
 }
 function stopWatch() { clearTimeout(watch); watch = 0; }
 function poll(ms) { stopWatch(); if (cur) watch = setTimeout(check, ms); } 
+// Spotify can play a song under another id than it was asked for (another release of it, where the first isn't available)
+const songOf = t => ({ id: t.id || "", alt: (t.linked_from && t.linked_from.id) || "", title: t.name || "", artist: (t.artists || []).map(x => x.name).join(", ") });
+function ourId(t) {
+  const s = songOf(t), all = [cur, ...ahead].filter(Boolean);
+  return all.includes(s.id) ? s.id : all.includes(s.alt) ? s.alt : all.find(id => S.sameSong && S.sameSong(id, s)) || s.id;
+}
 async function check() { // what the Spotify app is doing
   watch = 0; if (!cur) return;
   const g0 = gen, want = cur, left = st.dur - st.pos - (Date.now() - st.at), was0 = !st.paused && begun && st.dur > 0 && left < 3000 && left > -45000; // was0: its song ran out just now, not an hour ago while this page slept
   let d; try { d = heardOn(await api("GET", "/me/player")); } catch { if (g0 === gen) poll(5000); return; }
   if (g0 !== gen || cur !== want) return; // asked before another song started: that start keeps its own watch
-  const id = d && d.item && d.item.id;
+  const id = d && d.item && ourId(d.item);
   if (!d || !id) { // nothing playing: it ended, or Spotify was closed
     if (begun) { const was = cur; cur = ""; st.paused = true; if (was0) tell("onended", was); else tell("onstate"); }
     else poll(1500);
@@ -219,11 +230,11 @@ function warm() {
   if (!device) lookDevice().catch(() => {}); // never opens Spotify by itself; that waits for a press of play
 }
 // The app's page was made new (Android stops it now and then to free memory) while Spotify played on: take the song up
-// again where it is. mine(id): whether it is one the page knows. Resolves to its id, or "" when Spotify plays something else
+// again where it is. mine(song): its id on the page, or "". Resolves to its id, or "" when Spotify plays something else
 async function join(mine) {
   if (!on() || cur) return "";
-  const g0 = gen, d = await api("GET", "/me/player"), id = d && d.is_playing && d.item && d.item.id;
-  if (!id || cur || g0 !== gen || !mine(id)) return "";
+  const g0 = gen, d = await api("GET", "/me/player"), id = d && d.is_playing && d.item && mine(songOf(d.item));
+  if (!id || cur || g0 !== gen) return "";
   const had = read(K.ahead) || []; cur = id; ahead = had.slice(had.indexOf(id) + 1); begun = true; gen++; device = (d.device && d.device.id) || device; st = { paused: false, pos: d.progress_ms || 0, dur: d.item.duration_ms || 0, at: Date.now() };
   poll(1000); return id;
 }
@@ -249,7 +260,7 @@ async function goOn(body) {
   catch (e) {
     if (e.kind === 403) { // it plays already, or has nothing to play
       const d = body && await api("GET", "/me/player"); if (!body || d && d.item) return;
-      device = ""; await lookDevice(); return again();
+      if (!window.Android) throw e; return wakeThenPlay(again);
     }
     if (!body || !window.Android || e.kind !== 404 && e.kind !== 502 && e.kind !== "nodevice") throw e;
     return wakeThenPlay(again);
@@ -264,7 +275,7 @@ const player = {
     goOn({ uris: [id, ...ahead].map(x => "spotify:track:" + x), position_ms: Math.round(st.pos) }).then(() => { if (cur === id && g0 === gen) { if (st.paused) api("PUT", "/me/player/pause" + onDev()).catch(() => {}); poll(1500); } }, e => { if (cur === id && g0 === gen) tell("onfail", e); }); },
   seek(s) { if (!cur) return; st = { ...st, pos: s * 1000, at: Date.now() }; api("PUT", "/me/player/seek?" + new URLSearchParams({ position_ms: Math.round(s * 1000), ...(device ? { device_id: device } : {}) })).catch(() => {}); },
   stop() { if (cur && !st.paused) api("PUT", "/me/player/pause" + onDev()).catch(() => {}); cur = ""; ahead = []; begun = false; st = { paused: true, pos: 0, dur: 0, at: 0 }; stopWatch(); },
-  seen(v) { hidden = !v; if (cur) poll(v ? 100 : 10000); }, // the page can be seen again: catch up with Spotify
+  seen(v) { hidden = !v; if (v) dropStale(); if (cur) poll(v ? 100 : 10000); }, // the page can be seen again: catch up with Spotify
 };
 
 // ---------- settings
@@ -309,16 +320,23 @@ async function playAlbum(id) {
 
 // RYM albums playing in the Spotify app: pause and go on there
 const unless403 = e => { if (e.kind !== 403) throw e; }; // it is paused, or plays, already
+const step = async d => {
+  try { return await control("POST", "/me/player/" + (d > 0 ? "next" : "previous")); }
+  catch (e) { // Spotify was closed meanwhile: opened again, on that song
+    const body = window.Android && [404, 502, "nodevice"].includes(e.kind) && remote.again(d); if (!body) throw e;
+    return wakeThenPlay(() => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), body));
+  }
+};
 const remote = {
-  pause: () => control("PUT", "/me/player/pause").catch(unless403),
+  pause: () => control("PUT", "/me/player/pause").catch(e => { if (![403, 404, "nodevice"].includes(e.kind)) throw e; }), // closed meanwhile: it is quiet already
   again: () => null, // what to play when Spotify was closed meanwhile; app.js knows
   resume: () => goOn(remote.again()).then(() => { if (S.onresumed) S.onresumed(); }),
-  next: () => control("POST", "/me/player/next"), // a song on or back in the album
-  prev: () => control("POST", "/me/player/previous"),
+  next: () => step(1), // a song on or back in the album
+  prev: () => step(-1),
   seek: s => control("PUT", "/me/player/seek", { position_ms: Math.round(s * 1000) }),
   now: async () => { // what Spotify plays, whoever started it
     const d = heardOn(await api("GET", "/me/player")), t = d && d.item; if (!t) return null;
-    return { id: t.id || "", title: t.name, artist: (t.artists || []).map(x => x.name).join(", "), n: t.track_number, album: (t.album && t.album.name) || "", albumId: (t.album && t.album.id) || "", from: (d.context && d.context.uri) || "",
+    return { ...songOf(t), n: t.track_number, album: (t.album && t.album.name) || "", albumId: (t.album && t.album.id) || "", from: (d.context && d.context.uri) || "",
       on: !!d.is_playing, pos: (d.progress_ms || 0) / 1000, dur: (t.duration_ms || 0) / 1000, at: Date.now(), here: !d.device || d.device.type === "Smartphone" };
   },
 };
