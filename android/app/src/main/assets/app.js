@@ -462,7 +462,14 @@ function toggle() {
 }
 
 // ---- what comes next, worked out straight away so the player can go on by itself with the screen off
-function freshIn(g, ready) { const list = g.songs || []; for (let k = 1; k < list.length; k++) { const n = ((g.at || 0) + k) % list.length, s = list[n]; if (!s.want && canHear(s) && !(g.played && g.played.has(s.track_id))) return n; } return -1; }
+const onSpotify = s => !s.want && !s.yt && !!spId(s.track_id) && !wholeRelease(s); // Spotify plays this very song
+const viaSpotify = () => full && eng === SPP && SPP.on();
+function freshIn(g, ready) { // while Spotify plays, a genre's songs on Spotify come first: only those can follow with the app asleep
+  const list = g.songs || [], sp = viaSpotify(); let first = -1;
+  for (let k = 1; k < list.length; k++) { const n = ((g.at || 0) + k) % list.length, s = list[n]; if (s.want || !canHear(s) || g.played && g.played.has(s.track_id)) continue; if (!sp || onSpotify(s)) return n; if (first < 0) first = n; }
+  return first;
+}
+const wantFirst = (g, w, n) => { const len = g.songs.length, gap = x => (x - (g.at || 0) + len) % len; return w >= 0 && (n < 0 || gap(w) < gap(n) && !(viaSpotify() && onSpotify(g.songs[n]))); }; // a key artist whose song must be looked up comes before song n
 function peekNext() { // { song, up } or null when the next song needs a search, a step or a choice
   if (!keep || queue.length || held || stay || story || !playing) return null;
   if (ctx) { const at = ctx.at + 1; if (at >= ctx.list.length) return null; const item = ctx.list[at]; return { song: songFrom(item), up: { item, at } }; }
@@ -529,8 +536,7 @@ async function nextSong(isAuto) {
     g.played = new Set(); n = freshIn(g);
     if (n >= 0) toast(`That's all ${list.length} songs listed for ${g.genre}. Starting over.`);
   }
-  const len = list.length, gap = x => (x - (g.at || 0) + len) % len;
-  for (let tries = 0, w = freshWant(g); w >= 0 && (n < 0 || gap(w) < gap(n)) && tries < 4; tries++, w = freshWant(g)) { // a key artist whose song isn't known yet
+  for (let tries = 0, w = freshWant(g); wantFirst(g, w, n) && tries < 4; tries++, w = freshWant(g)) { // a key artist whose song isn't known yet
     const k = await fillRow(g, g.songs[w]); if (t !== turn) return;
     n = k >= 0 && canHear(g.songs[k]) ? k : freshIn(g);
     if (k === -2) break; // the search can't be reached: go on with what is known
@@ -566,8 +572,8 @@ function lookAhead() { // while a song plays: a key artist's song that Keep play
   const g = playing; if (!g || !g.songs || aheadFor === g.track_id) return; aheadFor = g.track_id;
   setTimeout(() => {
     if (playing !== g || !keep || stay || story || ctx) return;
-    const len = g.songs.length, gap = x => (x - (g.at || 0) + len) % len, w = freshWant(g), n = freshIn(g);
-    if (w >= 0 && (n < 0 || gap(w) < gap(n))) return void artistSongs(g, g.songs[w].artist).catch(() => {}); // kept by artistSongs for when it is needed
+    const w = freshWant(g), n = freshIn(g);
+    if (wantFirst(g, w, n)) return void artistSongs(g, g.songs[w].artist).catch(() => {}); // kept by artistSongs for when it is needed
     const x = n >= 0 && g.songs[n]; // a song that will play from YouTube: its video looked up now, not when it is due
     if (x && !x.yt && !x.full && !wholeRelease(x) && !(SPP.on() && spId(x.track_id)) && YTP.ready() && (seen || NATIVE)) YTP.prefind(x);
   }, 2500);
@@ -826,8 +832,10 @@ function comingUp(n) { // -> [{ title, sub, run }] what follows the queue, as fa
   if (ctx) return ctx.list.slice(ctx.at + 1, ctx.at + 1 + n).map((s, i) => { const c = ctx; return { title: s.t, sub: s.a, run: () => playList(c.name, c.list, c.at + 1 + i) }; });
   if (story && story.g === g) return story.list.slice(story.at + 1, story.at + 1 + n).map((a, i) => ({ title: "A song by " + a, sub: "", run: () => { story.at += i; storyNext(); } }));
   if (stay) { const l = g.by && g.by.get(byKey(artistOf(g))), list = l && l.list; if (list) for (const x of afterIn(list, list.findIndex(x => sameSong(x, g)))) { if (out.length === n) break; if (!heardBy.has(x.track_id)) out.push({ title: x.track, sub: x.artist, run: () => playBy(g, x) }); } return out; }
-  const left = stepsNow() ? Math.max(0, stepAfter() - playedHere(g)) : n, list = g.songs || [];
-  for (let k = 1; k < list.length && out.length < Math.min(n, left); k++) { const x = list[((g.at || 0) + k) % list.length]; if ((x.want || canHear(x)) && !(g.played && g.played.has(x.track_id))) out.push({ title: x.track || "A song by " + x.artist, sub: x.artist, run: () => x.want ? playArtist(g, x.artist) : playSong(g, list.indexOf(x)) }); }
+  const left = stepsNow() ? Math.max(0, stepAfter() - playedHere(g)) : n, list = g.songs || [], at = g.at || 0;
+  let rest = [...list.slice(at + 1), ...list.slice(0, at)].filter(x => (x.want || canHear(x)) && !(g.played && g.played.has(x.track_id)));
+  if (viaSpotify()) rest = [...rest.filter(onSpotify), ...rest.filter(x => !onSpotify(x))]; // as freshIn goes
+  for (const x of rest.slice(0, Math.min(n, left))) out.push({ title: x.track || "A song by " + x.artist, sub: x.artist, run: () => x.want ? playArtist(g, x.artist) : playSong(g, list.indexOf(x)) });
   if (stepsNow() && out.length < n) { const m = nextGenre(g); if (m) out.push({ title: m.genre, sub: "Genre", run: () => { wentTo(g, m); startGenre(m); } }); }
   return out;
 }
@@ -952,10 +960,10 @@ const spPos = x => Math.min(x.dur || 0, x.pos + (x.on ? (Date.now() - x.at) / 10
 // ---- the songs Spotify is handed, so it plays on by itself even when Android puts this app to sleep
 function spAhead() {
   if (!keep || queue.length || held || stay || story || fwd.length || !playing) return [];
-  const ok = s => !s.want && spId(s.track_id) && !wholeRelease(s) && !s.yt, out = [];
-  if (ctx) { for (const s of ctx.list.slice(ctx.at + 1).map(songFrom)) { if (!ok(s) || out.length === 25) break; out.push(s.track_id); } return out; }
+  const out = [];
+  if (ctx) { for (const s of ctx.list.slice(ctx.at + 1).map(songFrom)) { if (!onSpotify(s) || out.length === 25) break; out.push(s.track_id); } return out; }
   const g = playing, list = g.songs || [], max = Math.min(25, stepsNow() ? stepAfter() - playedHere(g) : 25);
-  for (let k = 1; k < list.length && out.length < max; k++) { const s = list[((g.at || 0) + k) % list.length]; if (s.want || !canHear(s) || g.played && g.played.has(s.track_id)) continue; if (!ok(s)) break; out.push(s.track_id); }
+  for (let k = 1; k < list.length && out.length < max; k++) { const s = list[((g.at || 0) + k) % list.length]; if (onSpotify(s) && !(g.played && g.played.has(s.track_id))) out.push(s.track_id); }
   return out;
 }
 function spRefill(now) { // hands them over. Spotify starts the song again from where it is to take them, so only when it must: it has none left, or what follows changed (now)
@@ -968,7 +976,7 @@ function spTake(id) { // Spotify went on by itself, one song or several: the scr
   let g = playing, n = -1;
   if (ctx) { const at = ctx.list.findIndex((s, i) => i > ctx.at && s.i === id), h = at >= 0 && bySlug.get(ctx.list[at].g); if (h) { ctx.at = at; g = h; n = adopt(h, songFrom(ctx.list[at])); } }
   if (n < 0) n = (g.songs || []).findIndex(s => s.track_id === id); if (n < 0) return;
-  for (const x of g === playing ? g.songs.slice(g.at + 1, n) : []) if (!x.want) g.played.add(x.track_id); // heard, or passed, meanwhile
+  for (const x of g === playing ? g.songs.slice(g.at + 1, n) : []) if (onSpotify(x)) (g.played ||= new Set()).add(x.track_id); // heard, or passed, meanwhile. The others still come later
   remember(); setSong(g, n); playing = g; turn++; failed = null; (g.played ||= new Set()).add(id); heardLater(g); store.set("en-last", { g: g.slug, s: songOf(g) }); began(); renderNow(); renderList();
 }
 function rymSong(d) {

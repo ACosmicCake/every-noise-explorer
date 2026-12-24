@@ -241,6 +241,16 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       await p.waitForTimeout(600); f.foreign = RADIO; f.on = true; await p.evaluate(() => { fromNative("hidden"); fromNative("shown"); });
       await p.waitForFunction(() => document.querySelector("#sTitle").textContent === "Radio song", null, { timeout: 4000 }); await isOn(p); await ctx.close();
     });
+
+    await check("a next song that isn't on Spotify doesn't leave Spotify with nothing to go on to", async () => {
+      const f = spotify(), { p, ctx, errors } = await page(browser, { storage: SP, routes: c => f.routes(c) });
+      const isSp = id => /^[0-9A-Za-z]{22}$/.test(id || "");
+      const near = await p.evaluate(async () => { const g = __app.G.find(g => g.slug === "shoegaze"); __app.startGenre(g); await new Promise(r => setTimeout(r, 1500)); return g.songs[(g.at + 1) % g.songs.length].track_id; });
+      expect(!isSp(near), "this genre's second song is on Spotify now, pick another genre"); expect(f.list.length > 3, "handed " + f.list.length);
+      const id = f.list[2]; f.at = 2; await p.waitForFunction(id => __app.playing().track_id === id, id, { timeout: 6000 });
+      const left = f.list.slice(3); await p.click("#next"); await p.waitForFunction(id => __app.playing().track_id === id, left[0], { timeout: 4000 });
+      expect(await p.evaluate(id => !__app.playing().played.has(id), near), "the song passed over counts as heard"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
   } finally { await browser.close(); server.kill(); }
   console.log(failures ? `${failures} failed` : "all passed"); process.exit(failures ? 1 : 0);
 })();
