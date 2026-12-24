@@ -251,6 +251,27 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       const left = f.list.slice(3); await p.click("#next"); await p.waitForFunction(id => __app.playing().track_id === id, left[0], { timeout: 4000 });
       expect(await p.evaluate(id => !__app.playing().played.has(id), near), "the song passed over counts as heard"); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
+
+    const reopen = p => p.evaluate(() => { fromNative("hidden"); fromNative("shown"); }), showsRadio = (p, ms) => p.waitForFunction(() => document.querySelector("#sTitle").textContent === "Radio song", null, { timeout: ms });
+    await check("opening the app over a song paused in it shows what Spotify plays, and Next goes on from there", async () => {
+      const f = spotify(), { p, ctx, errors } = await page(browser, { storage: { ...SP, ...last }, on: s1.t, routes: c => f.routes(c) });
+      await isOn(p); await p.click("#toggle"); await p.waitForTimeout(300); expect(await title(p) === s1.t, "not the paused song");
+      f.foreign = RADIO; f.on = true; await reopen(p); await showsRadio(p, 3000); await isOn(p);
+      await p.click("#next"); await p.waitForFunction(() => document.querySelector("#sTitle").textContent !== "Radio song", null, { timeout: 4000 }); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("opened before the network is back, the app asks Spotify again by itself", async () => {
+      let down = true; const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: async c => { await f.routes(c); await c.route(/^https:\/\/api\.spotify\.com\//, r => down ? r.abort() : r.fallback()); } });
+      f.foreign = RADIO; f.on = true; await reopen(p); await p.waitForTimeout(700); down = false; await showsRadio(p, 5000); await ctx.close();
+    });
+
+    await check("closed by the phone while Spotify went on, it opens on the song Spotify stopped at", async () => {
+      const f = spotify(), a = await page(browser, { storage: SP, routes: c => f.routes(c) }); await spGenre(a.p); await a.p.waitForTimeout(1500);
+      const kept = await a.p.evaluate(() => ({ "en-last": JSON.parse(localStorage.getItem("en-last")), "en-sp-ahead": JSON.parse(localStorage.getItem("en-sp-ahead")) })); await a.ctx.close();
+      f.at = 3; f.on = false; const was = kept["en-last"].s.t, { p, ctx } = await page(browser, { storage: { ...SP, ...kept }, routes: c => f.routes(c) });
+      await p.waitForFunction(t => document.querySelector("#sTitle").textContent !== t, was, { timeout: 4000 });
+      expect(await p.evaluate(() => JSON.parse(localStorage.getItem("en-last")).s.i) === f.list[3], "another song"); expect(!f.on, "it started playing"); await ctx.close();
+    });
   } finally { await browser.close(); server.kill(); }
   console.log(failures ? `${failures} failed` : "all passed"); process.exit(failures ? 1 : 0);
 })();

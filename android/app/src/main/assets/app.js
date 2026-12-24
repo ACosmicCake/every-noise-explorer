@@ -944,6 +944,27 @@ async function ownAgain(x) { // Spotify is on a song of the genre playing here: 
   const t = turn; if (!await SPP.join(id => id === x.id) || t !== turn) return false;
   outside = null; outAt++; full = true; eng = SPP; spTake(x.id); return true;
 }
+// Every time the app is opened, and while it stays on screen with nothing playing in it: is Spotify playing something?
+// So the screen is right whatever was missed, also when the phone had closed the app or its network wasn't back yet
+let glanceT = 0, quietFor = -1;
+function glance(wait) {
+  clearTimeout(glanceT); glanceT = setTimeout(async () => {
+    if (!seen || document.hidden) return; // visibility() starts it again
+    let ok = true;
+    if (!anyOn()) ok = await pickUp();
+    else if (SPP.on() && !outside && !spAlbum() && !(full && eng === SPP) && !nowIs().on) { // something of the app's own is paused, not just starting
+      const t = turn; if (quietFor === t) ok = await overPaused(t); quietFor = t;
+    } else quietFor = -1;
+    if (SPP.on()) glance(ok ? 10000 : 2000);
+  }, wait);
+}
+async function overPaused(t) {
+  let x; try { x = await Sp.remote.now(); } catch { return false; }
+  const free = () => t === turn && !outside && !nowIs().on; if (!x || !x.on || !x.here || !free()) return true;
+  if (!soundsOn()) { try { if (await ownAgain(x)) return true; } catch {} if (!free()) return true; }
+  if (soundsOn()) Sounds.quit();
+  goOutside(x); return true;
+}
 function outsideCheck(wait) {
   const t = ++outAt; setTimeout(async () => {
     if (t !== outAt || !outside) return;
@@ -1034,7 +1055,7 @@ window.fromNative = ev => {
   if (ev === "next") return next();
   if (ev === "prev") return goBack();
   if (ev === "playing" && !anyOn()) return void pickUp(); // Play pressed on the notification, after the page was made new
-  if (ev === "playing") began();
+  if (ev === "playing") { if (outside) leaveOutside(true); began(); } // the app's own song, from the notification: Spotify makes way
   renderNow();
 };
 function visibility(on) { // YouTube plays on with the screen off or another app in front (the phone keeps the page and player awake)
@@ -1042,8 +1063,8 @@ function visibility(on) { // YouTube plays on with the screen off or another app
   if (on && ytHeld && full && eng === YTP) { ytHeld = false; YTP.resume(); }
   if (on) { // what went on meanwhile, whoever started it
     if (followed && NATIVE && NATIVE.follow) NATIVE.follow(true); // asked for from the background, it can have been refused
-    if (outside) outsideCheck(0); else if (spAlbum()) { if (spAlb) spSongCheck(0); } else if (!anyOn()) pickUp(); else if (playing && full && eng === SPP && !SPP.current()) lookIn();
-    renderNow();
+    if (outside) outsideCheck(0); else if (spAlbum()) spSongCheck(0); else if (playing && full && eng === SPP && !SPP.current()) lookIn();
+    quietFor = turn; glance(0); renderNow();
   }
 }
 // ---- a YouTube player has the sound (an Every Noise song or a RYM album): the phone's media service shows it on the
@@ -2128,31 +2149,36 @@ const begin = () => {
   if (window.RYMMode) RYMMode.setHost($("rymNow"));
   if (isRym()) { rymOnly(); RYMMode.open({ q: "" }); } applyFilters();
   renderShow(); renderNow(); renderSettings();
-  $("boot").remove(); document.readyState === "complete" ? pickUp() : addEventListener("load", pickUp); // once sounds.js is in too
+  $("boot").remove(); document.readyState === "complete" ? glance(0) : addEventListener("load", () => glance(0)); // once sounds.js is in too
 };
 // Android can stop this page to free memory while the music plays on, in the phone's own player or in Spotify. The new page
 // takes up what is playing, so it doesn't say "Press play to go on" over a song you can hear
 let picking = false;
 async function pickUp() {
-  if (picking) return; picking = true;
+  if (picking) return true; picking = true; // false: Spotify couldn't be asked
   const l = store.get("en-last"), g = l && l.s && bySlug.get(l.g), t = turn, free = () => t === turn && !anyOn();
   const go = (n, way) => { if (n < 0 || !free()) return; setSong(g, n); playing = g; (g.played ||= new Set()).add(g.track_id); way(); renderNow(); };
   try {
     if (NATIVE && NATIVE.nowTitle && NATIVE.isPlaying()) {
-      const title = NATIVE.nowTitle(); if (window.Sounds && await Sounds.join(title) || !g || !free()) return;
+      const title = NATIVE.nowTitle(); if (window.Sounds && await Sounds.join(title) || !g || !free()) return true;
       const list = await loadSongs(g); // the song this page started last, or one that followed it
-      return go(l.s.t === title ? adopt(g, songFrom(l.s)) : list.findIndex(x => x.track === title), () => { nativeOn = true; queueNext(); });
+      go(l.s.t === title ? adopt(g, songFrom(l.s)) : list.findIndex(x => x.track === title), () => { nativeOn = true; queueNext(); }); return true;
     }
-    if (!NATIVE || !SPP.on()) return;
-    const x = await Sp.remote.now(); if (!x || !x.on || !free()) return;
+    if (!NATIVE || !SPP.on()) return true;
+    const x = await Sp.remote.now(); if (!x || !free()) return true;
     const r = store.get("en-last-src", "en") === "rym" && hasRym() && store.get("en-last-rym");
-    if (r && r.name && (r.sp && x.from === "spotify:album:" + r.sp || !!r.album && fold(x.album) === fold(r.album))) return void playRym(r.slug, r.key, true, true);
+    if (!x.on) { // paused there, on a later song of the genre than this app saw: that is where you left off
+      if (g && !r && x.id !== l.s.i) { const o = (await loadSongs(g)).find(o => o.track_id === x.id); if (o && free()) { store.set("en-last", { g: g.slug, s: { t: o.track, a: o.artist, p: o.preview || "", u: o.url || "", i: o.track_id, g: g.slug, v: o.via || "" } }); renderNow(); } }
+      return true;
+    }
+    if (r && r.name && (r.sp && x.from === "spotify:album:" + r.sp || !!r.album && fold(x.album) === fold(r.album))) { playRym(r.slug, r.key, true, true); return true; }
     if (g && !r) {
-      await loadSongs(g); adopt(g, songFrom(l.s)); if (!free()) return;
-      const id = await SPP.join(k => g.songs.some(o => o.track_id === k)); if (id) return go(g.songs.findIndex(o => o.track_id === id), () => { full = true; eng = SPP; });
+      await loadSongs(g); adopt(g, songFrom(l.s)); if (!free()) return true;
+      const id = await SPP.join(k => g.songs.some(o => o.track_id === k)); if (id) { go(g.songs.findIndex(o => o.track_id === id), () => { full = true; eng = SPP; }); return true; }
     }
     if (x.here && free()) goOutside(x);
-  } catch {} // Spotify can't be reached: as when nothing plays
+    return true;
+  } catch { return false; } // as when nothing plays, until it can be asked
   finally { picking = false; }
 }
 // what the first search and the Weird and Underground filters need, worked out while the phone is idle, so those taps don't wait
