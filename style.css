@@ -495,7 +495,7 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
   body:not([data-filters=open]) #filters { transform: translateY(calc(100% + 120px)); }
   body[data-filters=open] #legend, body[data-detail] #legend { visibility: hidden; }
   #detail { max-height: 52dvh; animation-name: riseUp; }
-  .face { padding: 6px 8px 16px 18px; } .face h2 { font-size: 28px; } .fnav { margin-bottom: 0; } .acts { margin-top: 12px; }
+  .face { padding: 6px 8px 16px 18px; } .face h2 { font-size: 28px; } .fnav { margin-bottom: 0; } .acts { margin-top: 12px; position: relative; } .acts .menu { position: static; } .acts .pop { left: 0; right: auto; max-width: 100%; }
   .tabs { padding: 0 18px; } #detail .in { padding: 14px 18px 22px; }
   #placeWrap .olist { left: 10px; right: 10px; bottom: 10px; width: auto; } #placeWrap .olist .note { display: none; } #placeWrap .mzoom { right: 10px; top: 72px; }
   .bar { grid-template: "now ctl side" 1fr / minmax(0, 1fr) auto auto; gap: 6px; padding: 0 10px; align-content: stretch; }

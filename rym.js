@@ -1158,10 +1158,10 @@
     if (type === "spotify" && IN_APP) { // the phone: straight into the Spotify app, from the first song when Spotify is linked
       const url = "https://open.spotify.com/album/" + a.spotify.id, out = () => dispatchEvent(new CustomEvent("rym-external", { detail: { url } }));
       if (!(window.Sp && window.Sp.playAlbum)) { say(title, "Opened in Spotify", links); return out(); }
-      if (joining) return say(title, "Playing in the Spotify app", links); // it plays there already: only the screen was made new
+      if (joining) return say(title, "Plays in the Spotify app", links); // it plays there already: only the screen was made new
       say(title, "Starting in Spotify…", links);
       window.Sp.playAlbum(a.spotify.id).then(
-        () => { if (state.player === p) say(title, "Playing in the Spotify app", links); },
+        () => { if (state.player === p) say(title, "Plays in the Spotify app", links); },
         e => { if (state.player !== p) return; p.playing = false; announce(); say(title, (e && e.message) || "Opened in Spotify", links); out(); }); // not playing until Spotify says so
       return;
     }

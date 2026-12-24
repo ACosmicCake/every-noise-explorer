@@ -136,8 +136,8 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
         if (/devices$/.test(u.pathname)) return json(200, { devices: !f.open ? [] : [{ id: f.dev, name: "Test Phone", type: "Smartphone", is_active: true }] });
         if (q.method() !== "GET" && /\/me\/player\//.test(u.pathname)) {
           if (!f.open || id && id !== f.dev) return json(404, { error: { status: 404, reason: "NO_ACTIVE_DEVICE" } });
-          if (/play$/.test(u.pathname)) { const b = q.postDataJSON(); if (b) { f.plays.push(b); f.foreign = null; f.album = b.context_uri || ""; f.list = b.uris ? b.uris.map(x => x.slice(14)) : []; f.at = 0; f.pos = (b.position_ms || 0) / 1000; } f.on = true; }
-          if (/pause$/.test(u.pathname)) f.on = false;
+          if (/play$/.test(u.pathname)) { const b = q.postDataJSON(); if (b) { f.plays.push(b); f.foreign = null; f.album = b.context_uri || ""; f.list = b.uris ? b.uris.map(x => x.slice(14)) : []; f.at = 0; f.pos = (b.position_ms || 0) / 1000; } if (f.late) setTimeout(() => { f.on = true; }, f.late); else f.on = true; }
+          if (/pause$/.test(u.pathname)) { if (f.late && !f.on) return json(403, { error: { status: 403, reason: "UNKNOWN" } }); f.on = false; }
           return json(200);
         }
         if (/\/me\/player$/.test(u.pathname)) {
@@ -294,6 +294,29 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       expect(await p.evaluate(() => __app.nowIs().src) === "song", "shown as a song from outside"); expect(f.plays.length === n, "the song was started over"); await isOn(p); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
+    for (const [how, name] of [["spelled a little differently", t => t.slice(0, -2) + t.slice(-1) + t.slice(-2, -1)], ["under a quite different title", () => "Something else entirely"]])
+      await check("a song Spotify has under another id and " + how + " is followed: a pause there shows, and it isn't started again", async () => {
+        const f = spotify(); f.rename = name; const { p, ctx, errors } = await page(browser, { storage: SP, routes: c => f.routes(c) }); await spGenre(p); await p.waitForTimeout(300);
+        const id = f.list[0], s = await p.evaluate(id => { const s = __app.playing().songs.find(s => s.track_id === id); return { t: s.track, a: s.artist }; }, id), n = f.plays.length;
+        f.other = { [id]: { id: "L".repeat(22), name: name(s.t), artists: s.a.split(", ").map(name => ({ name })) } }; f.pos = 1;
+        await p.waitForTimeout(7000); expect(f.plays.length === n, "the song was started again"); await isOn(p);
+        f.on = false; await btn(p, "Play", 6000); expect(await p.evaluate(() => __app.nowIs().src) === "song", "shown as a song from outside"); expect(!errors.length, errors.join("; ")); await ctx.close();
+      });
+
+    await check("while you type, the small player and the tabs make way, and a page scrolled down keeps Back and its name", async () => {
+      const { p, ctx } = await page(browser, { storage: last }); await p.click("#toggle"); await isOn(p); await p.click("#t-explore"); await p.click("#q"); await p.setViewportSize({ width: 216, height: 220 });
+      await p.waitForFunction(() => getComputedStyle(document.querySelector("nav")).display === "none" && getComputedStyle(document.querySelector("#mini")).display === "none", null, { timeout: 2000 });
+      await p.setViewportSize({ width: 216, height: 432 }); await p.waitForFunction(() => getComputedStyle(document.querySelector("nav")).display !== "none", null, { timeout: 2000 });
+      await p.evaluate(s => __app.openPage(__app.G.find(g => g.slug === s)), G.slug); await p.waitForSelector("#page .list li >> nth=8"); await p.evaluate(() => { document.querySelector("#page").scrollTop = 400; });
+      await p.waitForSelector(".pBar .iconBtn", { state: "visible" }); expect(await p.textContent(".pBarName") === G.genre, "another name"); await p.click(".pBar .iconBtn"); expect(await p.isHidden("#page"), "Back didn't close it"); await ctx.close();
+    });
+
+    await check("with a video, everything that steers it is on the screen of a 3-inch phone", async () => {
+      const { p, ctx } = await page(browser, { storage: last }); await p.setViewportSize({ width: 216, height: 360 });
+      const low = await p.evaluate(() => { document.querySelector("#v-now").classList.add("ytOn"); document.querySelector("#face").hidden = true; document.querySelector("#ytCard").hidden = false; const h = document.querySelector("nav").getBoundingClientRect().top; return ["gear", "prev", "toggle", "next", "nowMore"].filter(id => document.getElementById(id).getBoundingClientRect().bottom > h + 1); });
+      expect(!low.length, "under the edge: " + low.join(", ")); await ctx.close();
+    });
+
     await check("a request that hung while the phone slept doesn't hold up the next look at Spotify", async () => {
       const f = spotify(); f.hang = true; const { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) });
       f.foreign = RADIO; f.on = true; await p.waitForTimeout(3000); f.hang = false; await reopen(p); await showsRadio(p, 5000); await ctx.close();
@@ -309,11 +332,28 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       expect(!f.on, "it plays although it was paused"); await btn(p, "Play", 1000); await ctx.close();
     });
 
+    await check("Pause just after Play stays, also when Spotify only starts a moment after taking the play", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: { ...SP, "en-last-src": '"rym"', "en-last-rym": { slug: "schlager", key: null, name: "Schlager" } }, routes: c => f.routes(c) }); await canWake(p, f);
+      const quiet = async what => { await p.waitForTimeout(7000); expect(!f.on, what + " plays although it was paused"); await btn(p, "Play", 1000); };
+      f.late = 1500; await p.click("#toggle"); for (let i = 0; i < 40 && !f.album; i++) await p.waitForTimeout(100); await btn(p, "Pause", 3000); await p.click("#toggle"); await quiet("a new album");
+      await p.click("#toggle"); for (let i = 0; i < 40 && !f.on; i++) await p.waitForTimeout(200); expect(f.on, "Play doesn't go on"); await p.waitForFunction(() => document.querySelector("#sTitle").textContent === "Album song", null, { timeout: 9000 });
+      Object.assign(f, { open: false, on: false, album: "" }); await btn(p, "Play", 9000); await p.click("#toggle"); await p.waitForTimeout(700); await p.click("#toggle"); await quiet("the album"); await ctx.close();
+    });
+
     const hits = async (p, q) => { await p.fill("#q", q); await p.waitForFunction(() => !document.querySelector("#hits").hidden && !/Searching/.test(document.querySelector("#hits").textContent)); await p.waitForTimeout(600); return p.$$eval("#hits .hit b", l => l.map(b => b.textContent)); };
     await check("the search finds names however they are spaced and dotted, and an artist with an album", async () => {
       const { p, ctx, errors } = await page(browser); await p.click("#t-explore");
       for (const [q, want] of [["hiphop", "hip hop"], ["lofi", "lo-fi"], ["drum & bass", "drum and bass"], ["rnb", "r&b"], ["shoe gaze", "shoegaze"], ["acdc", "AC/DC"], ["guns n roses", "Guns N' Roses"], ["radiohead ok computer", "OK Computer"]]) { const l = await hits(p, q); expect(l.includes(want), `${q}: ${l.slice(0, 5).join(", ")}`); }
-      expect((await hits(p, "hip hop"))[0] === "hip hop", "the exact name isn't first"); expect(!errors.length, errors.join("; ")); await ctx.close();
+      expect((await hits(p, "hip hop"))[0] === "hip hop", "the exact name isn't first");
+      await p.evaluate(() => __app.setMode("rym")); await p.waitForTimeout(1500); await hits(p, "acdc"); await p.click("#hits .btn:has-text('Look in all genres')"); await p.waitForFunction(() => [...document.querySelectorAll("#hits .hit b")].some(b => b.textContent === "AC/DC"), null, { timeout: 4000 }); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("a slip in a name gets Did you mean, and the last searches come back with an empty box", async () => {
+      const { p, ctx, errors } = await page(browser); await p.click("#t-explore");
+      const l = await hits(p, "radiohaed"); expect(/Did you mean/.test(await p.textContent("#hits")) && l.includes("Radiohead"), "no Radiohead: " + l.join(", ")); expect((await hits(p, "shoegazze"))[0] === "shoegaze", "no shoegaze");
+      await p.click("#hits .hit >> nth=0"); await p.waitForSelector("#page:not([hidden])"); await p.evaluate(() => __app.show("explore")); await p.click("#q");
+      expect(/Your last searches/.test(await p.textContent("#hits")), "no last searches"); await p.click("#hits .hit >> nth=0"); await p.waitForFunction(() => /shoegaze/.test([...document.querySelectorAll("#hits .hit b")].map(b => b.textContent).join()));
+      await p.fill("#q", ""); await p.click("#hits .link"); expect(await p.isHidden("#hits"), "they stay after Forget them"); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
     await check("a part folded out in the filters stays open when something in it is pressed off again", async () => {

@@ -84,7 +84,7 @@
     <div id="worlds" class="chips worlds" role="group" aria-label="What to explore"></div>
     <div id="music" class="music">
       <div class="exBar">
-        <button id="showBtn" class="showBtn"><span><span class="pre">Show: </span><b id="showLbl">all genres</b></span><svg class="ic"><use href="#i-down"/></svg></button>
+        <button id="showBtn" class="showBtn"><span><span class="pre">Show: </span><b id="showLbl">All genres</b></span><svg class="ic"><use href="#i-down"/></svg></button>
         <div id="views" class="views" role="group" aria-label="See them as">
           <button id="vMap" aria-label="Map"><svg class="ic"><use href="#i-map"/></svg></button><button id="vList" aria-label="List"><svg class="ic"><use href="#i-list"/></svg></button><button id="vPlaces" aria-label="Places"><svg class="ic"><use href="#i-pin"/></svg></button>
         </div>
@@ -123,7 +123,7 @@
         <label class="sw"><span><b>Keep playing</b><small>More follows when a song or an album ends</small></span><input id="keep" type="checkbox" role="switch"></label>
       </div>
       <h2>Whole songs</h2>
-      <p class="quiet">Songs play as 30-second previews. Link Spotify (Premium) or YouTube to hear them whole.</p>
+      <p class="quiet" id="wholeSay"></p>
       <div class="card" id="spBody"></div>
       <div class="card" id="ytBody"></div>
       <h2>Your Library on the website</h2>
@@ -175,6 +175,7 @@
 <script src="lib/sync.js"></script>
 <script src="lib/genre-links.js"></script>
 <script src="lib/places.js"></script>
+<script src="lib/find.js"></script>
 <script src="sp.js"></script>
 <script src="lib/rym.js"></script>
 <script src="app.js"></script>
