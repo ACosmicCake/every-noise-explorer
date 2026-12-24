@@ -253,7 +253,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         public void seek(int ms) { main.post(() -> { if (PlayerService.me != null) PlayerService.me.seek(ms); }); }
 
         @JavascriptInterface
-        public boolean isPlaying() { PlayerService p = PlayerService.me; return p != null && p.playing && !p.ext; } // our own songs only, not YouTube
+        public boolean isPlaying() { PlayerService p = PlayerService.me; return p != null && p.isOn() && !p.ext; } // our own songs only, not YouTube
 
         @JavascriptInterface
         public String nowTitle() { PlayerService p = PlayerService.me; return p == null ? "" : p.title(); } // for a page made new while a song plays

@@ -283,7 +283,7 @@ const toPlayer = it => [how(it).audio, it.title || "", it.by || "", it.node.name
 function playItem(it, l) {
   const h = how(it);
   if (!canPlay(it)) { if (h && h.src) { if (h.kind === "yt") toast("Opens on YouTube"); openOut(h.src); } else toast("This one can't be played here."); return; }
-  turn++; K.quietMusic(); on = true; cur = it; list = l || [it]; queued = null; K.heardSound(favOf(it));
+  turn++; K.quietMusic(); on = true; cur = it; list = l || [it]; queued = null; K.heardSound(favOf(it)); K.store.set("en-last-sound", favOf(it));
   if (NATIVE) { NATIVE.queue(null, "", "", ""); NATIVE.play(...toPlayer(it)); queueNext(); }
   else { audio.src = h.audio; audio.play().catch(() => {}); }
   paint(); K.renderNow();
@@ -316,11 +316,11 @@ function goOn() {
   paint(); K.renderNow();
 }
 function ev(e) {
-  if (e === "advanced") { if (queued) cur = queued; misses = 0; queueNext(); K.heardSound(favOf(cur)); }
+  if (e === "advanced") { if (queued) cur = queued; misses = 0; queueNext(); K.heardSound(favOf(cur)); K.store.set("en-last-sound", favOf(cur)); }
   else if (e === "ended") return goOn();
   else if (e === "error") {
     if (how(cur).live) { toast("That station isn't answering right now."); }
-    else if (++misses < 6) { toast("That one won't play. On to the next."); const t = turn; setTimeout(() => { if (t === turn && on) goOn(); }, 700); }
+    else if (++misses < 6) { toast(K.keep() || K.queue.any() ? "That one won't play. On to the next." : "That one won't play."); const t = turn; setTimeout(() => { if (t === turn && on) goOn(); }, 700); }
     else { misses = 0; toast("Can't reach the sounds. Check the internet connection."); }
   }
   else if (e === "stuck") toast("Can't reach the sounds. Check the internet connection.");
@@ -358,6 +358,13 @@ function now() {
     playing: playingNow(), live: !!h.live, kept: isKept(favKey(cur)), next: nx ? nx.title : "", src: h.src || "", site: h.site || "Its source" };
 }
 const heart = () => { if (cur) { keep(favKey(cur), () => favOf(cur)); restar(); } };
+async function join(title) { // the page was made new while the phone's player went on with a sound: take it up. false when it isn't one of ours
+  const f = K.store.get("en-last-sound"); if (!f || !REALMS[f.r]) return false;
+  const t = turn, d = await realmData(f.r).catch(() => null), n = d && d.byId.get(f.node), l = n ? await itemsOf(n).catch(() => []) : [];
+  const from = l.findIndex(x => x.play === f.play), it = from < 0 ? null : [l[from], ...l.slice(from + 1)].find(x => (x.title || "") === title); // that one, or one that followed it
+  if (!it || on || t !== turn || !NATIVE.isPlaying() || NATIVE.nowTitle() !== title) return false;
+  on = true; cur = it; list = l; queueNext(); paint(); K.renderNow(); return true;
+}
 function reveal() { // from the small player: the list the sound is in
   if (!cur) return;
   const n = cur.node, up = n.up;
@@ -411,5 +418,5 @@ async function openFav(f) { // from the Library, a search or a page: the group, 
     await new Promise(r => setTimeout(r, 100));
   }
 }
-window.Sounds = { on: () => on, now, ev, quit, back, reveal, render, set, search, toggle, next, prev, heart, openFav, playFav, playNode, dur: secs, pos: at, seek, requeue: () => { if (on) queueNext(); }, keepOf: k => REALMS[k] };
+window.Sounds = { join, on: () => on, now, ev, quit, back, reveal, render, set, search, toggle, next, prev, heart, openFav, playFav, playNode, dur: secs, pos: at, seek, requeue: () => { if (on) queueNext(); }, keepOf: k => REALMS[k] };
 })();

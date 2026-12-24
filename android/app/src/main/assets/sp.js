@@ -60,7 +60,7 @@ window.spotifyBack = async query => {
     tell("onchange", notice || (token.premium ? "Spotify linked. Songs now play whole in the Spotify app." : "Spotify linked. Whole songs need Premium; you can save songs to your library."));
   } catch (e) { notice = e.message; tell("onchange", notice); }
 };
-function unlink(msg = "") { token = null; saved.clear(); write(K.tok, null); notice = msg; stopWatch(); cur = ""; tell("onchange", msg); }
+function unlink(msg = "") { token = null; saved.clear(); write(K.tok, null); notice = msg; stopWatch(); cur = ""; ahead = []; st = { ...st, paused: true, at: Date.now() }; tell("onchange", msg); }
 let refreshing = null; // one refresh at a time: a second one with the same refresh token could be refused, and unlink Spotify
 async function access(force) {
   if (!token) throw new SpErr("Spotify isn't linked.", "unlinked");
@@ -188,19 +188,19 @@ function stopWatch() { clearTimeout(watch); watch = 0; }
 function poll(ms) { stopWatch(); if (cur) watch = setTimeout(check, ms); } 
 async function check() { // what the Spotify app is doing
   watch = 0; if (!cur) return;
-  const g0 = gen, want = cur, left = st.dur - now(), was0 = !st.paused && begun && st.dur > 0 && left < 3000 && left > -45000; // was0: its song ran out just now
-  let d; try { d = await api("GET", "/me/player"); } catch { if (g0 === gen) poll(5000); return; }
+  const g0 = gen, want = cur, left = st.dur - st.pos - (Date.now() - st.at), was0 = !st.paused && begun && st.dur > 0 && left < 3000 && left > -45000; // was0: its song ran out just now, not an hour ago while this page slept
+  let d; try { d = heardOn(await api("GET", "/me/player")); } catch { if (g0 === gen) poll(5000); return; }
   if (g0 !== gen || cur !== want) return; // asked before another song started: that start keeps its own watch
   const id = d && d.item && d.item.id;
   if (!d || !id) { // nothing playing: it ended, or Spotify was closed
-    if (begun) { const was = cur; cur = ""; st.paused = true; if (now() > st.dur - 4000) tell("onended", was); else tell("onstate"); }
+    if (begun) { const was = cur; cur = ""; st.paused = true; if (was0) tell("onended", was); else tell("onstate"); }
     else poll(1500);
     return;
   }
   if (id === cur) {
     st = { paused: !d.is_playing, pos: d.progress_ms || 0, dur: (d.item.duration_ms) || 0, at: Date.now() };
     if (d.is_playing) begun = true;
-    if (begun && !d.is_playing && st.pos === 0) { cur = ""; tell("onended", id); return; }
+    if (was0 && !d.is_playing && st.pos === 0) { cur = ""; tell("onended", id); return; }
     tell("onstate");
   } else if (ahead.includes(id) && begun) { // went on by itself, one song or several
     const was = cur; cur = id; ahead = ahead.slice(ahead.indexOf(id) + 1); st = { paused: !d.is_playing, pos: d.progress_ms || 0, dur: d.item.duration_ms || 0, at: Date.now() };
@@ -229,12 +229,14 @@ async function join(mine) {
 }
 // A press of a control. Spotify gives this phone a new id now and then, and refuses the old one as if it weren't open:
 // find it again and repeat, and at last ask for wherever Spotify is playing, when that is this phone
+let playsOn = ""; // the device Spotify last said it plays on
+const heardOn = d => { playsOn = (d && d.is_playing && d.device && d.device.id) || (d ? playsOn : ""); return d; };
 async function control(method, path, q = {}) {
   const go = dev => api(method, path + "?" + new URLSearchParams({ ...q, ...(dev ? { device_id: dev } : {}) }));
-  try { return await go(device || known()); }
+  try { return await go(playsOn || device || known()); } // where it plays now, also when it was moved to a speaker or a computer
   catch (e) {
     if (e.kind !== 404) throw e;
-    device = ""; try { return await go(await lookDevice()); } catch (x) { if (x.kind !== 404 && x.kind !== "nodevice") throw x; }
+    playsOn = device = ""; try { return await go(await lookDevice()); } catch (x) { if (x.kind !== 404 && x.kind !== "nodevice") throw x; }
     const d = await api("GET", "/me/player"), v = d && d.device; if (!v || v.type !== "Smartphone") throw e;
     if (v.id) device = v.id; return go("");
   }
@@ -299,7 +301,7 @@ const remote = {
   prev: () => control("POST", "/me/player/previous"),
   seek: s => control("PUT", "/me/player/seek", { position_ms: Math.round(s * 1000) }),
   now: async () => { // what Spotify plays, whoever started it
-    const d = await api("GET", "/me/player"), t = d && d.item; if (!t) return null;
+    const d = heardOn(await api("GET", "/me/player")), t = d && d.item; if (!t) return null;
     return { id: t.id || "", title: t.name, artist: (t.artists || []).map(x => x.name).join(", "), n: t.track_number, album: (t.album && t.album.name) || "", albumId: (t.album && t.album.id) || "", from: (d.context && d.context.uri) || "",
       on: !!d.is_playing, pos: (d.progress_ms || 0) / 1000, dur: (t.duration_ms || 0) / 1000, at: Date.now(), here: !d.device || d.device.type === "Smartphone" };
   },

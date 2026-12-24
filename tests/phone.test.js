@@ -4,12 +4,14 @@
    ONLY="Undo" runs just the checks whose name matches. Any failure ends with exit code 1. */
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
+const fs = require("fs");
 const path = require("path");
-const ROOT = path.resolve(__dirname, "../android/app/src/main/assets"), PORT = 8811, BASE = `http://127.0.0.1:${PORT}/`;
+const ROOT = path.resolve(__dirname, "../android/app/src/main/assets"), PORT = 8811 + Number((process.env.PART || "0").split("/")[0]), BASE = `http://127.0.0.1:${PORT}/`;
 
-let failures = 0;
+let failures = 0, nth = 0;
+const [PART, PARTS] = (process.env.PART || "0/1").split("/").map(Number); // PART=0/3 … 2/3: a third of the checks each, to run side by side
 async function check(name, fn) {
-  if (!new RegExp(process.env.ONLY || "").test(name)) return;
+  if (!new RegExp(process.env.ONLY || "").test(name) || nth++ % PARTS !== PART) return;
   try { await fn(); console.log("ok   " + name); }
   catch (e) { failures++; console.log("FAIL " + name + "\n     " + String(e && e.message || e).split("\n")[0]); }
 }
@@ -19,7 +21,7 @@ const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
 const ANDROID = on => {
   const P = window.__player = { url: on ? "x" : "", title: on || "", playing: !!on, calls: [] }, say = ev => setTimeout(() => window.fromNative && fromNative(ev), 30), kv = {};
   window.Android = {
-    play(url, title) { P.calls.push("play " + title); Object.assign(P, { url, title, playing: false }); setTimeout(() => { P.playing = true; say("playing"); }, 60); },
+    play(url, title) { P.calls.push("play " + title); Object.assign(P, { url, title, playing: true }); setTimeout(() => say("playing"), 60); },
     queue() {}, toggle() { P.playing = !P.playing; say("state"); }, pause() { P.playing = false; P.calls.push("pause"); say("state"); }, stop() { P.playing = false; }, seek() {},
     isPlaying: () => P.playing, nowTitle: () => P.title, position: () => 1000, duration: () => 30000, openUrl() {}, wakeSpotify() {}, model: () => "Test Phone", version: () => "test",
     ytNow() {}, ytEnd() {}, load: k => kv[k] || null, save: (k, v) => { kv[k] = v; }, rymFetch() {}, rymFetchChart() {},
@@ -198,6 +200,46 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       f.pos = f.dur - 6; const seen = f.asked; for (let i = 0; i < 40 && f.asked === seen; i++) await p.waitForTimeout(200); await p.waitForTimeout(3500); f.foreign = RADIO; f.pos = 1;
       for (let i = 0; i < 50 && f.album === first; i++) await p.waitForTimeout(200);
       expect(f.album && f.album !== first, "the next album didn't start"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    const site = ctx => ctx.route(/^https:\/\/acosmiccake\.github\.io\/every-noise-explorer\/data\//, r => { const f = path.resolve(__dirname, "..", new URL(r.request().url()).pathname.replace("/every-noise-explorer/", "")); return fs.existsSync(f) ? r.fulfill({ contentType: "text/javascript", body: fs.readFileSync(f) }) : r.abort(); });
+    await check("a page made new while a sound plays on takes that up too", async () => {
+      const a = await page(browser, { routes: site });
+      await a.p.evaluate(() => Sounds.playNode("instruments", "Q395212")); await isOn(a.p);
+      const [f, t] = await a.p.evaluate(() => [JSON.parse(localStorage.getItem("en-last-sound")), __player.title]); await a.ctx.close();
+      const { p, ctx, errors } = await page(browser, { storage: { "en-last-sound": f }, on: t, routes: site });
+      await isOn(p); expect(await p.evaluate(() => __app.nowIs().src) === "sound", "not shown as a sound"); expect(await title(p) === (f.title || t), "it shows " + await title(p));
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("an album YouTube won't play doesn't show as playing, and the next one follows", async () => {
+      const seen = [], { p, ctx, errors } = await page(browser, { storage: { "en-last-src": '"rym"', "en-last-rym": { slug: "calypso", key: null, name: "Calypso" } }, routes: ctx => ctx.route(/^https:\/\/www\.youtube\.com\/embed\//, r => {
+        seen.push(r.request().url()); const bad = seen.length === 1;
+        return r.fulfill({ contentType: "text/html", body: `<script>const t = m => parent.postMessage(JSON.stringify(m), "*"); setTimeout(() => ${bad ? 't({ event: "onError", info: 150 })' : 't({ event: "infoDelivery", info: { playerState: 1, currentTime: 1, duration: 900 } })'}, 300);</script>` });
+      }) });
+      await p.click("#toggle"); await p.waitForFunction(() => document.querySelector("#toggle").getAttribute("aria-label") === "Play" && RYMMode.now(), null, { timeout: 8000 });
+      const was = await p.evaluate(() => RYMMode.now().album);
+      await p.waitForFunction(a => RYMMode.now().album !== a, was, { timeout: 6000 }); await isOn(p); await p.waitForTimeout(600); await isOn(p);
+      expect(seen.length > 1 && !errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("the sign-in to Spotify gone while a song plays shows it paused", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) });
+      await spGenre(p); await p.waitForTimeout(1500); await isOn(p); await p.evaluate(() => Sp.unlink());
+      await p.waitForFunction(() => document.querySelector("#toggle").getAttribute("aria-label") === "Play", null, { timeout: 2000 }); await ctx.close();
+    });
+
+    await check("after hours asleep, the app shows what Spotify plays instead of playing its own over it", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) });
+      await spGenre(p); await p.waitForTimeout(1800); const n = f.plays.length;
+      f.foreign = RADIO; await p.evaluate(() => { const real = Date.now; Date.now = () => real() + 2 * 3600e3; }); await p.waitForFunction(() => document.querySelector("#sTitle").textContent === "Radio song", null, { timeout: 7000 });
+      expect(f.plays.length === n, "it played its own song over it"); await ctx.close();
+    });
+
+    await check("music started in Spotify while the app sat idle is shown when the app opens again", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) });
+      await p.waitForTimeout(600); f.foreign = RADIO; f.on = true; await p.evaluate(() => { fromNative("hidden"); fromNative("shown"); });
+      await p.waitForFunction(() => document.querySelector("#sTitle").textContent === "Radio song", null, { timeout: 4000 }); await isOn(p); await ctx.close();
     });
   } finally { await browser.close(); server.kill(); }
   console.log(failures ? `${failures} failed` : "all passed"); process.exit(failures ? 1 : 0);
