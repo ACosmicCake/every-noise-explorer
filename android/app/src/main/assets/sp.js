@@ -241,12 +241,27 @@ async function control(method, path, q = {}) {
     if (v.id) device = v.id; return go("");
   }
 }
+// Goes on with what is paused. The phone may have closed Spotify meanwhile, and then it has nothing to go on with: it is
+// opened, and body (the song or album, and where it was) is played there
+async function goOn(body) {
+  const again = () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), body);
+  try { return await control("PUT", "/me/player/play"); }
+  catch (e) {
+    if (e.kind === 403) { // it plays already, or has nothing to play
+      const d = body && await api("GET", "/me/player"); if (!body || d && d.item) return;
+      device = ""; await lookDevice(); return again();
+    }
+    if (!body || !window.Android || e.kind !== 404 && e.kind !== 502 && e.kind !== "nodevice") throw e;
+    return wakeThenPlay(again);
+  }
+}
 const player = {
   join,
   on, start, setNext, warm,
   paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000, current: () => cur, ahead: () => ahead,
   pause() { if (!cur) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; control("PUT", "/me/player/pause").catch(() => {}); tell("onstate"); poll(3000); },
-  resume() { if (!cur) return; if (!begun) return start(cur, ahead).catch(e => tell("onfail", e)); st = { ...st, paused: false, at: Date.now() }; control("PUT", "/me/player/play").catch(e => { if (e.kind !== 403) tell("onfail", e); }); /* 403: it plays already */ tell("onstate"); poll(1500); },
+  resume() { if (!cur) return; if (!begun) return start(cur, ahead).catch(e => tell("onfail", e)); const id = cur, g0 = gen; st = { ...st, paused: false, at: Date.now() }; stopWatch(); tell("onstate");
+    goOn({ uris: [id, ...ahead].map(x => "spotify:track:" + x), position_ms: Math.round(st.pos) }).then(() => { if (cur === id && g0 === gen) { if (st.paused) api("PUT", "/me/player/pause" + onDev()).catch(() => {}); poll(1500); } }, e => { if (cur === id && g0 === gen) tell("onfail", e); }); },
   seek(s) { if (!cur) return; st = { ...st, pos: s * 1000, at: Date.now() }; api("PUT", "/me/player/seek?" + new URLSearchParams({ position_ms: Math.round(s * 1000), ...(device ? { device_id: device } : {}) })).catch(() => {}); },
   stop() { if (cur && !st.paused) api("PUT", "/me/player/pause" + onDev()).catch(() => {}); cur = ""; ahead = []; begun = false; st = { paused: true, pos: 0, dur: 0, at: 0 }; stopWatch(); },
   seen(v) { hidden = !v; if (cur) poll(v ? 100 : 10000); }, // the page can be seen again: catch up with Spotify
@@ -296,7 +311,8 @@ async function playAlbum(id) {
 const unless403 = e => { if (e.kind !== 403) throw e; }; // it is paused, or plays, already
 const remote = {
   pause: () => control("PUT", "/me/player/pause").catch(unless403),
-  resume: () => control("PUT", "/me/player/play").catch(unless403),
+  again: () => null, // what to play when Spotify was closed meanwhile; app.js knows
+  resume: () => goOn(remote.again()).then(() => { if (S.onresumed) S.onresumed(); }),
   next: () => control("POST", "/me/player/next"), // a song on or back in the album
   prev: () => control("POST", "/me/player/previous"),
   seek: s => control("PUT", "/me/player/seek", { position_ms: Math.round(s * 1000) }),
