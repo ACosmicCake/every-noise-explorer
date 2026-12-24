@@ -196,7 +196,7 @@ function boot() { // resolves once this page is a Spotify device
       if (sdk) try { sdk.disconnect(); } catch {} // the one that dropped out: two players here would fight over the song
       sdk = new Spotify.Player({ name: "Every Noise Explorer", volume: vol, getOAuthToken: cb => accessToken().then(cb, () => {}) });
       sdk.addListener("ready", d => { device = d.device_id; clearTimeout(timer); res(); });
-      sdk.addListener("not_ready", () => { device = ""; ready = null; });
+      sdk.addListener("not_ready", () => { device = ""; ready = null; if (want && begun && !st.paused) gone(); });
       sdk.addListener("initialization_error", () => no("This browser can't run Spotify's player."));
       sdk.addListener("authentication_error", () => no("Spotify didn't accept the permission to play. Link again."));
       sdk.addListener("account_error", () => no("Full songs need Spotify Premium."));
@@ -214,9 +214,11 @@ function boot() { // resolves once this page is a Spotify device
 }
 const now = () => st.paused ? st.pos : Math.min(st.dur || Infinity, st.pos + Date.now() - st.at);
 function fail() { clearTimeout(watch); if (!want || begun) return; want = ""; st = { paused: true, pos: 0, dur: 0, at: 0 }; if (sdk) sdk.pause().catch(() => {}); if (P.onfail) P.onfail(); }
+let lost = false; // the song left this player, so there is nothing here to go on with: play starts it again where it was
+function gone() { lost = true; st = { ...st, pos: now(), paused: true, at: Date.now() }; if (P.onchange) P.onchange(); }
 function changed(s) {
   if (!want) return;
-  if (!s) { st = { ...st, pos: now(), paused: true, at: Date.now() }; return P.onchange && P.onchange(); } // playback moved to another device
+  if (!s) return gone(); // playback moved to another device
   const t = s.track_window.current_track, uri = t && t.uri;
   if (!begun) { // until our song starts, late news about the song before it is ignored
     if (!uri || s.paused || (uri === old && old !== "spotify:track:" + want)) return;
@@ -226,16 +228,16 @@ function changed(s) {
     if (uri !== cur || done) { over = true; st = { ...st, paused: true, pos: 0, at: Date.now() }; if (P.onchange) P.onchange(); if (P.onended) P.onended(); return; }
   }
   if (over) { if (s.paused || uri !== cur) return; over = false; } // started again by hand
-  st = { paused: s.paused, pos: s.position, dur: s.duration, at: Date.now() };
+  lost = false; st = { paused: s.paused, pos: s.position, dur: s.duration, at: Date.now() };
   if (P.onchange) P.onchange();
 }
-async function startSong(id) {
+async function startSong(id, from = 0) {
   if (!okId(id)) throw new SpotifyError("", "id");
-  want = id; old = cur; begun = over = false; st = { paused: false, pos: 0, dur: 0, at: Date.now() }; clearTimeout(watch);
+  want = id; old = cur; begun = over = lost = false; st = { paused: false, pos: from, dur: 0, at: Date.now() }; clearTimeout(watch);
   try {
     await boot();
     if (want !== id || st.paused) return;
-    const go = () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), false, { uris: ["spotify:track:" + id] });
+    const go = () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), false, { uris: ["spotify:track:" + id], ...(from ? { position_ms: Math.round(from) } : {}) });
     for (let n = 0; ; n++) { // a new device can take a moment before Spotify knows it
       try { await go(); break; }
       catch (e) { if (e.kind !== 404 || n >= 3) throw e; await new Promise(r => setTimeout(r, 500 + n * 500)); if (want !== id) return; }
@@ -266,7 +268,7 @@ async function byArtist(a) {
 const sdkPlayer = {
   start: startSong, paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000,
   pause() { clearTimeout(watch); if (st.paused && !want) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; if (sdk) sdk.pause().catch(() => {}); if (P.onchange) P.onchange(); },
-  resume() { if (!sdk) return; if (!begun) { const id = want; if (id) startSong(id).catch(() => P.onfail && P.onfail()); return; } st = { ...st, paused: false, at: Date.now() }; sdk.resume().catch(() => {}); if (P.onchange) P.onchange(); },
+  resume() { if (lost && want) { old = ""; cur = ""; startSong(want, st.pos).catch(() => P.onfail && P.onfail()); if (P.onchange) P.onchange(); return; } if (!sdk) return; if (!begun) { const id = want; if (id) startSong(id).catch(() => P.onfail && P.onfail()); return; } st = { ...st, paused: false, at: Date.now() }; sdk.resume().catch(() => {}); if (P.onchange) P.onchange(); },
   seek(s) { if (!sdk) return; st = { ...st, pos: s * 1000, at: Date.now() }; sdk.seek(Math.round(s * 1000)).catch(() => {}); },
 };
 let by = sdkPlayer; // whichever of the two started the current song

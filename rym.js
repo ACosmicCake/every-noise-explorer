@@ -938,11 +938,14 @@
     }));
   }
   const ytSend = (p, func, args = []) => { try { p.frame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*"); } catch {} };
-  function ytListen(p) { // asks the player to report, again until it does
+  const LATE = "Press play on the video to start";
+  function ytListen(p) {
+    setTimeout(() => { if (state.player === p && p.playing && (!p.yt.heard || p.yt.state === -1 || p.yt.state === 5)) { p.playing = false; note(p, LATE); } }, 30000); // it never started: the bar doesn't say it plays // asks the player to report, again until it does
     let n = 0;
     const ask = () => {
       if (state.player !== p || p.yt.heard || n++ > 40) return;
       try { p.frame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "rym", channel: "widget" }), "*"); } catch {}
+      ytSend(p, "addEventListener", ["onError"]); // told only to those who ask
       setTimeout(ask, 250);
     };
     p.frame.addEventListener("load", () => { n = 0; ask(); });
@@ -956,6 +959,7 @@
     const y = p.yt; y.heard = true;
     const i = d.info;
     if (d.event === "onReady") ytSend(p, "playVideo");
+    if (d.event === "onError") return ytBad(p);
     if (!i || typeof i !== "object") return;
     if (typeof i.currentTime === "number") { y.t = i.currentTime; y.at = performance.now(); }
     if (typeof i.duration === "number" && i.duration > 0) y.d = i.duration;
@@ -965,12 +969,20 @@
     if (typeof i.playerState === "number") {
       y.state = i.playerState;
       const on = i.playerState === 1 || i.playerState === 3;
+      if (i.playerState === 1) { bad = 0; if (p.msg === LATE) p.msg = ""; }
       if (i.playerState !== -1 && on !== p.playing) { p.playing = on; announce(); }
       if (i.playerState === 0 && (!y.ids || (y.idx || 0) >= y.ids.length - 1)) albumOver(p); // the video, or the playlist's last one, ended
     }
     if (y.want != null && y.idx === y.want.i && y.d > 0) { ytSend(p, "seekTo", [y.want.t, true]); y.t = y.want.t; y.at = performance.now(); y.want = null; }
     const s = songNow(p); if (s && s.key !== y.song) { y.song = s.key; announce(); }
   });
+  let bad = 0; // videos in a row that wouldn't play
+  function ytBad(p) { // YouTube won't play this one here (taken down, or not allowed outside YouTube): the playlist's next, else the next album
+    const y = p.yt, n = y.ids ? y.ids.length : 0;
+    if (n && (y.idx || 0) < n - 1) { if ((y.skips = (y.skips || 0) + 1) < n) return ytSend(p, "nextVideo"); }
+    p.playing = false; note(p, "YouTube won't play this album here");
+    if (++bad < 6) setTimeout(() => { if (state.player === p && !p.playing) albumOver(p); }, 1500);
+  }
   function ytTimeline(p) { // the album as one line: { songs: [{ at, title }], total, pos } in seconds
     const a = p.a, y = p.yt, m = ytParts[ytShard(ytKey(a))] || { v: {}, l: {} };
     const live = y.t + (p.playing && y.state === 1 && y.at ? (performance.now() - y.at) / 1000 : 0);
@@ -1150,7 +1162,7 @@
       say(title, "Starting in Spotify…", links);
       window.Sp.playAlbum(a.spotify.id).then(
         () => { if (state.player === p) say(title, "Playing in the Spotify app", links); },
-        e => { if (state.player !== p) return; say(title, (e && e.message) || "Opened in Spotify", links); out(); });
+        e => { if (state.player !== p) return; p.playing = false; announce(); say(title, (e && e.message) || "Opened in Spotify", links); out(); }); // not playing until Spotify says so
       return;
     }
     const ytSrc = () => (a.youtube.list ? "https://www.youtube.com/embed/videoseries?list=" + a.youtube.list + "&" : "https://www.youtube.com/embed/" + a.youtube.id + "?") + "autoplay=1&rel=0&enablejsapi=1";

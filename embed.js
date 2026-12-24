@@ -38,7 +38,7 @@ function reset() { // drops the player, so the next song makes one that sees a n
 }
 function first(u) { // late news about the song before is ignored until ours begins
   if (!want || u === old && u !== uri(want)) return false;
-  begun = played = true; over = false; asking = false; clearTimeout(watch); return true;
+  begun = played = true; resumed = Date.now(); over = false; asking = false; clearTimeout(watch); return true;
 }
 function started(e) { const u = e.data && e.data.playingURI; if (u) loaded(u); if (begun && !over || !u || !first(u)) return; st = { ...st, paused: false, at: Date.now() }; tell("onchange"); }
 function update(e) {
@@ -49,9 +49,20 @@ function update(e) {
   const end = d.duration > 0 && (d.position >= d.duration - 150 || d.isPaused && d.position === 0 && st.dur && now() > st.dur - 1500);
   if (over) { if (end || d.isPaused) return; over = false; } // started again by hand
   if (end) { over = true; st = { paused: true, pos: 0, dur: d.duration, at: Date.now() }; tell("onchange"); return tell("onended"); }
+  if (d.isPaused || (d.position || 0) !== moved.pos) moved = { pos: d.position || 0, at: Date.now(), asked: false };
   st = { paused: !!d.isPaused, pos: d.position || 0, dur: d.duration || 0, at: Date.now() };
   tell("onlength", st.dur); tell("onchange");
 }
+// Spotify's card can say it plays while nothing is heard. Its time then stands still: after 6 seconds it is asked to go on,
+// and after 15 the bar says it is paused, so a press of play starts the song again
+let moved = { pos: 0, at: 0, asked: false };
+setInterval(() => {
+  if (!want || !begun || over || st.paused || !ctl) return;
+  const idle = Date.now() - Math.max(moved.at, resumed);
+  if (idle > 15000) { st = { ...st, pos: moved.pos, paused: true, at: Date.now() }; begun = false; tell("onchange"); }
+  else if (idle > 6000 && !moved.asked) { moved.asked = true; try { ctl.resume(); } catch {} }
+}, 1000);
+let resumed = 0;
 function drop() { clearTimeout(watch); stopKicks(); want = ""; st = idle(); if (ctl) ctl.pause(); tell("onfail"); }
 function refused(e) { // Spotify won't play this one here
   const d = e.data || {}, m = String(d.message || "").match(/spotify:track:(\w+)/);
@@ -101,7 +112,7 @@ const E = window.SpotifyEmbed = {
   pause() { clearTimeout(watch); stopKicks(); if (!want && st.paused) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; if (ctl) ctl.pause(); tell("onchange"); },
   resume() {
     if (!want) return; if (!ctl) return start(want).catch(() => tell("onfail"));
-    const id = want; st = { ...st, paused: false, at: Date.now() }; asking = false; tell("onchange");
+    const id = want; st = { ...st, paused: false, at: Date.now() }; resumed = Date.now(); moved.asked = false; asking = false; tell("onchange");
     if (over) { over = begun = false; st.pos = 0; swap(ctl, id); go(id); return; } // played to the end: from the top
     if (begun) ctl.resume(); else go(id);
   },

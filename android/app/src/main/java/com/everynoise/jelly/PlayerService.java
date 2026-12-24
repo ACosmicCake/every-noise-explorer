@@ -41,7 +41,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
 
     volatile boolean playing;
     private MediaPlayer mp;
-    private boolean prepared, wanted, lostFocus;
+    private boolean prepared, wanted, lostFocus, loading;
     private String title = "", artist = "", genre = "";
     private String[] queued; // url, title, artist, genre of the song after this one
     private int errors; // songs in a row that couldn't play
@@ -127,22 +127,23 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
         mp.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
         mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
         final MediaPlayer m = mp;
-        mp.setOnPreparedListener(x -> { if (x != mp) return; prepared = true; if (wanted) start(); });
+        mp.setOnPreparedListener(x -> { if (x != mp) return; prepared = true; loading = false; if (wanted) start(); });
         mp.setOnSeekCompleteListener(x -> { if (x == mp) update(); }); // the lock screen's bar moves once the jump is done, not back to where it was
         mp.setOnCompletionListener(x -> { if (x != mp) return; playing = false; errors = 0; advance("ended"); });
         mp.setOnErrorListener((x, what, extra) -> {
             if (x != mp) return true;
-            playing = false; prepared = false;
+            playing = false; prepared = false; loading = false;
             if (++errors > 6) { errors = 0; wanted = false; update(); send("stuck"); } // probably no internet: stop trying
             else advance("error");
             return true;
         });
-        wanted = true;
+        wanted = true; loading = true;
         update(); // the notification has to be up straight away
         try {
             m.setDataSource(url);
             m.prepareAsync();
         } catch (Exception e) {
+            loading = false;
             if (++errors > 6) { errors = 0; wanted = false; update(); send("stuck"); } else advance("error");
         }
     }
@@ -203,6 +204,9 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
         getSystemService(NotificationManager.class).cancel(NOTE);
         stopSelf();
     }
+
+    /** Playing, or about to: the page shows Pause while a song loads, and a press then stops it. */
+    boolean isOn() { return playing || loading && wanted; }
 
     String title() { return title; }
     int position() { try { return mp != null && prepared ? mp.getCurrentPosition() : 0; } catch (Exception e) { return 0; } }
@@ -266,7 +270,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
 
     private void release() {
         if (mp != null) { try { mp.release(); } catch (RuntimeException e) { /* already gone */ } mp = null; }
-        prepared = false; playing = false;
+        prepared = false; playing = false; loading = false;
     }
 
     @Override

@@ -453,7 +453,7 @@ function goBack() {
 function goForward() { const h = fwd[fwd.length - 1]; if (h) playFrom(h, fwd, back); }
 function toggle() {
   if (outside) return outsideToggle();
-  if (rymOn()) { RYMMode.toggle(); return renderNow(); }
+  if (rymOn()) { RYMMode.toggle(); if (spAlbum()) spSongCheck(1500); return renderNow(); }
   if (store.get("en-last-src", "en") === "rym" && !playing && hasRym()) { const r = store.get("en-last-rym"); if (r) return playRym(r.slug, r.key); } // where you left off
   if (playing) return play(playing);
   const last = store.get("en-last"), g = last && bySlug.get(last.g);
@@ -897,13 +897,13 @@ function playRym(slug, key, goingBack, join) { // join: Spotify plays it already
   turn++; quitSounds(); if (outside && SPP.on()) leaveOutside(false); quietMusic(); rymLive = true; rymHeard.add(slug); store.set("en-last-rym", { slug, key }); store.set("en-last-src", "rym");
   return RYMMode.playOn(slug, key, join).then(r => {
     if (!r) { toast("Nothing of it plays here."); rymLive = false; }
-    else store.set("en-last-rym", { slug, key, name: r.g.name, album: r.a.album || "", artist: r.a.artist || "" });
-    spSong = null; spSongCheck(2500); renderNow();
+    else store.set("en-last-rym", { slug, key, name: r.g.name, album: r.a.album || "", artist: r.a.artist || "", sp: RYMMode.spotifyId() });
+    spSong = null; spTries = 0; spSongCheck(2500); renderNow();
   }, e => { rymLive = false; toast(e.message || "RYM didn't load."); renderNow(); });
 }
 const rymOn = () => rymLive && !!window.RYMMode && RYMMode.onNow() && !!RYMMode.now();
 // RYM album on the Now screen: Next and Back step through its songs, the round button to the genre's next album
-let spSong = null, spSongAt = 0, spAlb = null; // the song the Spotify app plays of a RYM album, as Spotify last said; spAlb: the last one seen to be of the album
+let spTries = 0, spSong = null, spSongAt = 0, spAlb = null; // the song the Spotify app plays of a RYM album, as Spotify last said; spAlb: the last one seen to be of the album
 const spAlbum = () => { const r = rymOn() && RYMMode.now(); return !!(r && r.type === "spotify" && NATIVE && Sp.status().linked); };
 const spWait = x => !x || !x.on ? (seen ? 8000 : 30000) : Math.max(400, Math.min(seen ? 5000 : 20000, (x.dur - x.pos) * 1000 + 400)); // when to look again: just after a song ends, if that is sooner
 const ranOut = x => { const left = x && x.on ? x.dur - x.pos - (Date.now() - x.at) / 1000 : 99; return left < 3 && left > -45; }; // the song seen last ended just now
@@ -917,7 +917,7 @@ function spSongCheck(wait) { // follows the album in Spotify: its songs, a pause
     if (mine) {
       if (!x.on && x.pos < 1 && ranOut(spAlb)) return RYMMode.spotifyOver(); // its last song ended, and Spotify stopped
       spSong = spAlb = x; RYMMode.spotifyIs(x.on);
-    } else if (!spAlb) return spSongCheck(2000); // it hasn't started yet
+    } else if (!spAlb) { if (++spTries === 25) RYMMode.spotifyIs(false); renderNow(); return spSongCheck(spTries < 25 ? 2000 : 10000); } // it hasn't started yet; after a while the screen stops saying it plays
     else if (ranOut(spAlb)) return RYMMode.spotifyOver(); // the album ended, and Spotify went on with a pick of its own
     else if (x && x.on && x.here) return goOutside(x);
     else if (!x || !x.on) RYMMode.spotifyIs(false);
@@ -928,6 +928,9 @@ function spSongCheck(wait) { // follows the album in Spotify: its songs, a pause
 let outside = null, outAt = 0;
 function goOutside(x) { spSongAt++; outside = x; spSong = spAlb = null; if (window.RYMMode && rymOn()) RYMMode.spotifyIs(false); renderNow(); outsideCheck(spWait(x)); }
 function leaveOutside(quiet) { const was = outside; outside = null; outAt++; if (quiet && was && was.on) Sp.remote.pause().catch(() => {}); } // quiet: something plays outside Spotify now
+function lookIn() { // Spotify had let go of the song here: what does it play now?
+  Sp.remote.now().then(async x => { const free = () => playing && full && eng === SPP && !SPP.current() && !outside; if (free() && await ownAgain(x)) return; if (free() && x && x.on && x.here) goOutside(x); else renderNow(); }, () => renderNow());
+}
 async function ownAgain(x) { // Spotify is on a song of the genre playing here: followed as before
   if (!x || !x.on || rymOn() || !playing || !(playing.songs || []).some(s => s.track_id === x.id)) return false;
   const t = turn; if (!await SPP.join(id => id === x.id) || t !== turn) return false;
@@ -993,7 +996,7 @@ let rymWas = "";
 addEventListener("rym-now", () => { // an album started from a page or a list too
   const r = RYMMode.now(); rymLive = !!(RYMMode.onNow() && r);
   if (rymLive && r.playing && RYMMode.favKey() !== rymWas) { // into the history, and where to go on from next time
-    const k = rymWas = RYMMode.favKey(); store.set("en-last-src", "rym"); store.set("en-last-rym", { slug: r.slug, key: k, name: r.genre, album: r.album, artist: r.artist });
+    const k = rymWas = RYMMode.favKey(); store.set("en-last-src", "rym"); store.set("en-last-rym", { slug: r.slug, key: k, name: r.genre, album: r.album, artist: r.artist, sp: RYMMode.spotifyId() });
     rymHist = [{ slug: r.slug, k, album: r.album, artist: r.artist, name: r.genre, at: Date.now() }, ...rymHist.filter(h => h.k !== k)].slice(0, 200); store.set("en-rym-hist", rymHist);
   }
   renderNow();
@@ -1022,13 +1025,18 @@ window.fromNative = ev => {
   if (ev === "error") return playing ? missed(playing, playing.track_id) : null;
   if (ev === "next") return next();
   if (ev === "prev") return goBack();
+  if (ev === "playing" && !anyOn()) return void pickUp(); // Play pressed on the notification, after the page was made new
   if (ev === "playing") began();
   renderNow();
 };
 function visibility(on) { // YouTube plays on with the screen off or another app in front (the phone keeps the page and player awake)
   seen = on; SPP.seen(on); if (on) SPP.warm(); // back on screen: Spotify made ready before the next press of play
   if (on && ytHeld && full && eng === YTP) { ytHeld = false; YTP.resume(); }
-  if (on) { if (outside) outsideCheck(0); else if (spAlbum() && spAlb) spSongCheck(0); renderNow(); }
+  if (on) { // what went on meanwhile, whoever started it
+    if (followed && NATIVE && NATIVE.follow) NATIVE.follow(true); // asked for from the background, it can have been refused
+    if (outside) outsideCheck(0); else if (spAlbum()) { if (spAlb) spSongCheck(0); } else if (!anyOn()) pickUp(); else if (playing && full && eng === SPP && !SPP.current()) lookIn();
+    renderNow();
+  }
 }
 // ---- a YouTube player has the sound (an Every Noise song or a RYM album): the phone's media service shows it on the
 // lock screen and keeps the app awake; its buttons come back here as "ext-..." events, "next" and "prev"
@@ -1077,7 +1085,7 @@ YTP.onchange = () => { if (!full || eng !== YTP) { if (!YTP.paused()) YTP.stop()
 YTP.onended = () => { if (full && eng === YTP) ended(); };
 YTP.onfail = () => { if (full && eng === YTP && playing) { if (playing.yt) { toast("That video won't play here."); return missed(playing, playing.track_id); } toast("That video won't play here. Playing the preview."); clip(playing); } };
 YTP.onswitch = () => { renderSettings(); if (playing && full) { const was = !isPaused(); pauseAll(); full = false; if (was) start(playing); } renderNow(); };
-Sp.onstate = why => { if (why === "elsewhere" && full && eng === SPP) return void Sp.remote.now().then(async x => { const free = () => full && eng === SPP && !SPP.current() && !outside; if (free() && await ownAgain(x)) return; if (free() && x && x.on && x.here) goOutside(x); else renderNow(); }, () => renderNow()); if (full && eng === SPP && SPP.begun() && !SPP.paused()) lookAhead(); renderNow(); };
+Sp.onstate = why => { if (why === "elsewhere" && full && eng === SPP) return lookIn(); if (full && eng === SPP && SPP.begun() && !SPP.paused()) lookAhead(); renderNow(); };
 Sp.onended = () => { if (full && eng === SPP) ended(); };
 // Spotify went on to the next song by itself: the screen goes with it, to the song Spotify was handed for after this one
 Sp.ontrack = () => { if (full && eng === SPP) { spTake(SPP.current()); spRefill(); } };
@@ -2112,29 +2120,32 @@ const begin = () => {
   if (window.RYMMode) RYMMode.setHost($("rymNow"));
   if (isRym()) { rymOnly(); RYMMode.open({ q: "" }); } applyFilters();
   renderShow(); renderNow(); renderSettings();
-  $("boot").remove(); pickUp();
+  $("boot").remove(); document.readyState === "complete" ? pickUp() : addEventListener("load", pickUp); // once sounds.js is in too
 };
 // Android can stop this page to free memory while the music plays on, in the phone's own player or in Spotify. The new page
 // takes up what is playing, so it doesn't say "Press play to go on" over a song you can hear
+let picking = false;
 async function pickUp() {
+  if (picking) return; picking = true;
   const l = store.get("en-last"), g = l && l.s && bySlug.get(l.g), t = turn, free = () => t === turn && !anyOn();
-  const go = (list, n, way) => { if (n < 0 || !free()) return; setSong(g, n); playing = g; (g.played ||= new Set()).add(g.track_id); way(); renderNow(); };
+  const go = (n, way) => { if (n < 0 || !free()) return; setSong(g, n); playing = g; (g.played ||= new Set()).add(g.track_id); way(); renderNow(); };
   try {
     if (NATIVE && NATIVE.nowTitle && NATIVE.isPlaying()) {
-      const title = NATIVE.nowTitle(); if (!g) return; const list = await loadSongs(g); // the song this page started last, or one that followed it
-      return go(list, l.s.t === title ? adopt(g, songFrom(l.s)) : list.findIndex(x => x.track === title), () => { nativeOn = true; queueNext(); });
+      const title = NATIVE.nowTitle(); if (window.Sounds && await Sounds.join(title) || !g || !free()) return;
+      const list = await loadSongs(g); // the song this page started last, or one that followed it
+      return go(l.s.t === title ? adopt(g, songFrom(l.s)) : list.findIndex(x => x.track === title), () => { nativeOn = true; queueNext(); });
     }
     if (!NATIVE || !SPP.on()) return;
-    if (store.get("en-last-src", "en") === "rym") {
-      const r = store.get("en-last-rym"), now = r && r.album && hasRym() && await Sp.remote.now();
-      if (now && now.on && now.here && free()) fold(now.album) === fold(r.album) ? playRym(r.slug, r.key, true, true) : goOutside(now);
-      return;
+    const x = await Sp.remote.now(); if (!x || !x.on || !free()) return;
+    const r = store.get("en-last-src", "en") === "rym" && hasRym() && store.get("en-last-rym");
+    if (r && r.name && (r.sp && x.from === "spotify:album:" + r.sp || !!r.album && fold(x.album) === fold(r.album))) return void playRym(r.slug, r.key, true, true);
+    if (g && !r) {
+      await loadSongs(g); adopt(g, songFrom(l.s)); if (!free()) return;
+      const id = await SPP.join(k => g.songs.some(o => o.track_id === k)); if (id) return go(g.songs.findIndex(o => o.track_id === id), () => { full = true; eng = SPP; });
     }
-    if (!g) return;
-    const list = await loadSongs(g); adopt(g, songFrom(l.s)); if (!free()) return;
-    const id = await SPP.join(x => g.songs.some(o => o.track_id === x)); if (id) go(list, g.songs.findIndex(o => o.track_id === id), () => { full = true; eng = SPP; });
-    else { const x = await Sp.remote.now(); if (x && x.on && x.here && free()) goOutside(x); }
+    if (x.here && free()) goOutside(x);
   } catch {} // Spotify can't be reached: as when nothing plays
+  finally { picking = false; }
 }
 // what the first search and the Weird and Underground filters need, worked out while the phone is idle, so those taps don't wait
 setTimeout(() => { const jobs = [() => hasRym() && rymIndex().catch(() => {}), () => loadArtists().catch(() => {}), () => loadIndex().catch(() => {}), () => loadHistory().catch(() => {}), ensureMetrics, ensureUnder, ensureWorld], idle = window.requestIdleCallback || (f => setTimeout(f, 200));

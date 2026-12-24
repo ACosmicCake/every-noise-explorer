@@ -66,7 +66,7 @@ function nextReset() { // YouTube's quota starts again at midnight, Pacific time
 }
 
 // ---------- the player
-let api = null, player = null, making = null, want = "", st = "idle", begun = false, vol = 80, hold = false; // hold: paused before it got going
+let api = null, player = null, making = null, want = "", st = "idle", begun = false, vol = 80, hold = false, late = 0; // hold: paused before it got going; late: gives up on a video that never starts
 const host = () => $("ytCard");
 function load() {
   return api ||= new Promise((res, rej) => {
@@ -106,15 +106,17 @@ function changed(s) {
 }
 function failed(code) { // 100: gone, 101 and 150: its owner doesn't allow it here, 2 and 5: can't play
   if (!want) return;
-  for (const [k, v] of Object.entries(ids)) if (v === want) remember(k, "");
-  want = ""; st = "idle"; tell("onfail", code);
+  if (code === 100 || code === 101 || code === 150) for (const [k, v] of Object.entries(ids)) if (v === want) remember(k, ""); // gone for good; any other failure is only for now
+  clearTimeout(late); want = ""; st = "idle"; tell("onfail", code);
 }
+function waitFor(id) { clearTimeout(late); late = setTimeout(() => { if (want === id && !begun && !hold) { try { player.stopVideo(); } catch {} failed(0); } }, 30000); } // an ad before it can take a while
 async function start(id) {
-  want = id; hold = false; begun = false; st = "loading"; host().hidden = false;
+  want = id; hold = false; begun = false; st = "loading"; host().hidden = false; clearTimeout(late);
   const p = await make(id);
   if (want !== id) { if (!want) try { p.stopVideo(); } catch {} return; } // another song took over while the player was starting
   let has = ""; try { has = (p.getVideoData() || {}).video_id || ""; } catch {}
   if (has !== id) hold ? p.cueVideoById(id) : p.loadVideoById(id); else if (!hold) p.playVideo(); // the player may have been made for an earlier song
+  waitFor(id);
 }
 const Y = window.YouTubePlayer = {
   onchange: null, onended: null, onfail: null,
@@ -126,10 +128,10 @@ const Y = window.YouTubePlayer = {
   pos: () => { try { return player ? player.getCurrentTime() || 0 : 0; } catch { return 0; } },
   dur: () => { try { return player ? player.getDuration() || 0 : 0; } catch { return 0; } },
   pause() { if (!want) return; hold = true; st = "paused"; if (player) try { player.pauseVideo(); } catch {} tell("onchange"); },
-  resume() { if (!want) return; hold = false; if (player) player.playVideo(); },
+  resume() { if (!want) return; hold = false; if (player) { player.playVideo(); if (!begun) waitFor(want); } },
   seek(s) { if (player && want) player.seekTo(s, true); },
   volume(v) { vol = Math.round(v * 100); if (player) player.setVolume(vol); },
-  stop() { want = ""; hold = false; st = "idle"; begun = false; if (player) try { player.stopVideo(); } catch {} const h = host(); if (h) h.hidden = true; },
+  stop() { clearTimeout(late); want = ""; hold = false; st = "idle"; begun = false; if (player) try { player.stopVideo(); } catch {} const h = host(); if (h) h.hidden = true; },
 };
 
 // ---------- setup, in the Spotify dialog
