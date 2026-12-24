@@ -136,8 +136,8 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
         if (/devices$/.test(u.pathname)) return json(200, { devices: !f.open ? [] : [{ id: f.dev, name: "Test Phone", type: "Smartphone", is_active: true }] });
         if (q.method() !== "GET" && /\/me\/player\//.test(u.pathname)) {
           if (!f.open || id && id !== f.dev) return json(404, { error: { status: 404, reason: "NO_ACTIVE_DEVICE" } });
-          if (/play$/.test(u.pathname)) { const b = q.postDataJSON(); if (b) { f.plays.push(b); f.foreign = null; f.album = b.context_uri || ""; f.list = b.uris ? b.uris.map(x => x.slice(14)) : []; f.at = 0; f.pos = (b.position_ms || 0) / 1000; } f.on = true; }
-          if (/pause$/.test(u.pathname)) f.on = false;
+          if (/play$/.test(u.pathname)) { const b = q.postDataJSON(); if (b) { f.plays.push(b); f.foreign = null; f.album = b.context_uri || ""; f.list = b.uris ? b.uris.map(x => x.slice(14)) : []; f.at = 0; f.pos = (b.position_ms || 0) / 1000; } if (f.late) setTimeout(() => { f.on = true; }, f.late); else f.on = true; }
+          if (/pause$/.test(u.pathname)) { if (f.late && !f.on) return json(403, { error: { status: 403, reason: "UNKNOWN" } }); f.on = false; }
           return json(200);
         }
         if (/\/me\/player$/.test(u.pathname)) {
@@ -309,11 +309,20 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       expect(!f.on, "it plays although it was paused"); await btn(p, "Play", 1000); await ctx.close();
     });
 
+    await check("Pause just after Play stays, also when Spotify only starts a moment after taking the play", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: { ...SP, "en-last-src": '"rym"', "en-last-rym": { slug: "schlager", key: null, name: "Schlager" } }, routes: c => f.routes(c) }); await canWake(p, f);
+      const quiet = async what => { await p.waitForTimeout(7000); expect(!f.on, what + " plays although it was paused"); await btn(p, "Play", 1000); };
+      f.late = 1500; await p.click("#toggle"); for (let i = 0; i < 40 && !f.album; i++) await p.waitForTimeout(100); await btn(p, "Pause", 3000); await p.click("#toggle"); await quiet("a new album");
+      await p.click("#toggle"); for (let i = 0; i < 40 && !f.on; i++) await p.waitForTimeout(200); expect(f.on, "Play doesn't go on"); await p.waitForFunction(() => document.querySelector("#sTitle").textContent === "Album song", null, { timeout: 9000 });
+      Object.assign(f, { open: false, on: false, album: "" }); await btn(p, "Play", 9000); await p.click("#toggle"); await p.waitForTimeout(700); await p.click("#toggle"); await quiet("the album"); await ctx.close();
+    });
+
     const hits = async (p, q) => { await p.fill("#q", q); await p.waitForFunction(() => !document.querySelector("#hits").hidden && !/Searching/.test(document.querySelector("#hits").textContent)); await p.waitForTimeout(600); return p.$$eval("#hits .hit b", l => l.map(b => b.textContent)); };
     await check("the search finds names however they are spaced and dotted, and an artist with an album", async () => {
       const { p, ctx, errors } = await page(browser); await p.click("#t-explore");
       for (const [q, want] of [["hiphop", "hip hop"], ["lofi", "lo-fi"], ["drum & bass", "drum and bass"], ["rnb", "r&b"], ["shoe gaze", "shoegaze"], ["acdc", "AC/DC"], ["guns n roses", "Guns N' Roses"], ["radiohead ok computer", "OK Computer"]]) { const l = await hits(p, q); expect(l.includes(want), `${q}: ${l.slice(0, 5).join(", ")}`); }
-      expect((await hits(p, "hip hop"))[0] === "hip hop", "the exact name isn't first"); expect(!errors.length, errors.join("; ")); await ctx.close();
+      expect((await hits(p, "hip hop"))[0] === "hip hop", "the exact name isn't first");
+      await p.evaluate(() => __app.setMode("rym")); await p.waitForTimeout(1500); await hits(p, "acdc"); await p.click("#hits .btn:has-text('Look in all genres')"); await p.waitForFunction(() => [...document.querySelectorAll("#hits .hit b")].some(b => b.textContent === "AC/DC"), null, { timeout: 4000 }); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
     await check("a slip in a name gets Did you mean, and the last searches come back with an empty box", async () => {

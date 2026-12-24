@@ -15,13 +15,12 @@ function fits(name, q) {
   return q.length < 3 ? 9 : 3;
 }
 
-function best(list, q, keys, by, n) { // -> [[fit, item]], the n that fit best; by: which comes first among equals; keys[0] is the name
+function best(list, q, keys, by, n) { // -> [[fit, item]], the n that fit best; by: which comes first among equals; keys: where its names are
   const out = new Map(); let exact = false;
   for (const x of list) { let f = 9; for (const k of keys) { const v = fits(x[k], q); if (v < f) f = v; if (!f) break; } if (f < 9) out.set(x, f); if (!f) exact = true; }
   const sq = squeezed(NICK[q] || q);
   if (!exact && sq.length > 2) for (const x of list) {
-    const k = x._sq ??= squeezed(x[keys[0]]); if (!k.startsWith(sq)) continue;
-    if (k === sq) out.set(x, .1); else if (!out.has(x)) out.set(x, 2.5);
+    for (const k of x._sq ??= keys.map(k => squeezed(x[k]))) if (k === sq) { out.set(x, .1); break; } else if (k.startsWith(sq) && !out.has(x)) out.set(x, 2.5);
   }
   return [...out].map(([x, f]) => [f, x]).sort((a, b) => a[0] - b[0] || by(a[1], b[1])).slice(0, n);
 }

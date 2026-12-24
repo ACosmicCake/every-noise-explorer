@@ -2704,7 +2704,8 @@ function showHits() {
     const cols = [col(0), col(1)].filter(c => c.childNodes.length), named = isRym() || inRealm() ? 0 : genresNamed(q);
     const foot = named ? el("button", { className: "link", textContent: `Show only the ${num(named)} genre${named === 1 ? "" : "s"} with “${q.trim()}” in the name` }) : null;
     if (foot) foot.onclick = () => { hideHits(); S.q = $("qf").value = q.trim(); applyFilters(); fit(); };
-    if (!cols.length) { box.replaceChildren(el("p", { className: "quiet", textContent: IX && AL.length ? `Nothing here is called “${q.trim()}”.` : "Searching…" })); }
+    if (!cols.length) { box.replaceChildren(el("p", { className: "quiet", textContent: IX && AL.length ? `Nothing here is called “${q.trim()}”.` : "Searching…" }));
+      if (isRym() && IX) { const all = el("button", { className: "link", textContent: "Look in all genres" }); all.onclick = () => { $("q").focus(); setMode("explore", true); showHits(); }; box.append(el("div", { className: "hfoot" }, all)); } }
     else box.replaceChildren(el("div", { className: "hcols" + (cols.length > 1 ? " two" : "") }, ...cols), ...(foot ? [el("div", { className: "hfoot" }, foot)] : []));
     box.hidden = false; $("q").setAttribute("aria-expanded", "true");
   };

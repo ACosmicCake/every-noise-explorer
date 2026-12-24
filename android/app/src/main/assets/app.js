@@ -1571,8 +1571,8 @@ function showOnMap(g, r) { // from a genre's page or a row
   closePage(true); hideHits(); world = "music"; exView = "map"; store.set("en-view", "map");
   if (isRym() && !r) r = twins.get(g.i); // there every dot is a genre of RYM's
   const shown = () => isRym() ? !!r && RYMMode.list().some(x => x.slug === r.slug) : r ? isExplore() && !changedExplore() : !!match[g.i];
-  if (!shown()) { if (isRym() && r && rymAt.has(r.slug) && twins.get(g.i) === r) r = null; setMode("explore"); if (!shown()) { clearFilters(); applyFilters(); } }
-  show("explore"); MAP.sel = { g, r: r || null }; const o = r && rymAt.get(r.slug); mapSize(); centreOn(g, Math.max(MAP.k, 5)); if (o) { MAP.x -= o.dx || 0; MAP.y -= o.dy || 0; } mapCard(); drawMap();
+  if (!shown()) { if (isRym() && r && rymAt.has(r.slug) && twins.get(g.i) === r) r = null; const was = isExplore() ? "" : MODES[S.mode][0]; setMode("explore"); if (!shown()) { clearFilters(); applyFilters(); } toast(was ? `${r ? r.name : g.genre} isn't in ${was} as it is set now, so the map shows all genres` : "The filters are off, so the map can show it"); }
+  show("explore"); MAP.sel = { g, r: r || null }; const o = r && rymAt.get(r.slug); mapSize(); centreOn(g, Math.max(MAP.k, 5)); if (o) { MAP.x -= o.dx || 0; MAP.y -= o.dy || 0; } MAP.y -= 28; mapCard(); drawMap();
 }
 const changedExplore = () => !!(S.q || S.artist || S.fam.size || S.famX.size || S.reg.size || S.regX.size || Object.keys(S.range).length);
 function clearFilters() { S.q = ""; S.artist = null; S.fam.clear(); S.famX.clear(); S.reg.clear(); S.regX.clear(); S.range = {}; S.like = null; S.qArtist = false; }
@@ -1647,7 +1647,7 @@ function showHits() {
     if (t !== hitTurn) return;
     const parts = searchAll(q), done = IX && AL.length, foot = [];
     if (world !== "music") foot.push(btn("btn wide", `Everything in ${REALM_SAY[world]} with “${q}”`, () => { hideHits(); Sounds.search(world, q); }, world));
-    else { const n = isRym() ? RYMMode.all().filter(g => (g.name || "").toLowerCase().includes(q.toLowerCase())).length : genresNamed(q); if (n) foot.push(btn("btn wide", `Show only the ${plural(n, "genre")} with “${q}” in the name`, () => { hideHits(); S.q = q; refilter(); }, "filter")); }
+    else { const n = isRym() ? RYMMode.all().filter(g => (g.name || "").toLowerCase().includes(q.toLowerCase())).length : genresNamed(q); if (!parts.length && done && isRym()) foot.push(btn("btn wide", "Look in all genres", () => { setMode("explore"); $("q").value = q; $("qClear").hidden = false; showHits(); }, "search")); if (n) foot.push(btn("btn wide", `Show only the ${plural(n, "genre")} with “${q}” in the name`, () => { hideHits(); S.q = q; refilter(); }, "filter")); }
     box.replaceChildren(...parts.flatMap(p => [el("h3", { textContent: p.name }), ...p.rows.map(hitRow)]), ...(parts.length ? [] : [el("p", { className: "empty", textContent: done ? `Nothing here is called “${q}”.` : "Searching…" })]), ...foot);
     box.hidden = false; markRows();
   };
