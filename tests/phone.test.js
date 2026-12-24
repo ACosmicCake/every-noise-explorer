@@ -133,6 +133,72 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       await p.waitForFunction(t => document.querySelector("#sTitle").textContent !== t, was, { timeout: 5000 });
       expect(await p.isHidden("#page"), "the swipe opened the page"); await ctx.close();
     });
+
+    // Spotify as its web API shows it: what it is asked to play, under a device id that can change
+    const SP = { "en-sp-token": { access: "x", refresh: "x", expires: Date.now() + 9e6, premium: true, scope: "user-modify-playback-state", name: "t" }, "en-sp-play": true, "en-sp-device": "d1" };
+    const spotify = (names = {}) => {
+      const f = { dev: "d1", list: [], album: "", at: 0, on: false, pos: 0, dur: 200, plays: [], foreign: null, asked: 0 };
+      f.routes = ctx => ctx.route(/^https:\/\/api\.spotify\.com\//, r => {
+        const q = r.request(), u = new URL(q.url()), id = u.searchParams.get("device_id"), json = (status, x) => r.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" }, body: x === undefined ? "" : JSON.stringify(x) });
+        if (q.method() === "OPTIONS") return json(200);
+        if (/devices$/.test(u.pathname)) return json(200, { devices: [{ id: f.dev, name: "Test Phone", type: "Smartphone", is_active: true }] });
+        if (q.method() !== "GET" && /\/me\/player\//.test(u.pathname)) {
+          if (id && id !== f.dev) return json(404, { error: { status: 404, reason: "NO_ACTIVE_DEVICE" } });
+          if (/play$/.test(u.pathname)) { const b = q.postDataJSON(); if (b) { f.plays.push(b); f.foreign = null; f.album = b.context_uri || ""; f.list = b.uris ? b.uris.map(x => x.slice(14)) : []; f.at = 0; f.pos = (b.position_ms || 0) / 1000; } f.on = true; }
+          if (/pause$/.test(u.pathname)) f.on = false;
+          return json(200);
+        }
+        if (/\/me\/player$/.test(u.pathname)) {
+          f.asked++; const t = f.foreign || (f.album ? { id: "a".repeat(22), name: "Album song", album: { id: f.album.slice(14), name: "x" } } : { id: f.list[f.at], name: "own" });
+          return json(200, { is_playing: f.on, progress_ms: f.pos * 1000, context: f.album && !f.foreign ? { uri: f.album } : null, device: { id: f.dev, type: "Smartphone" }, item: { artists: [{ name: "Someone" }], track_number: 1, duration_ms: f.dur * 1000, ...t } });
+        }
+        return json(200, {});
+      });
+      return f;
+    };
+    const RADIO = { id: "z".repeat(22), name: "Radio song", album: { id: "y", name: "Other" } };
+    const spGenre = async p => p.evaluate(async () => { // a genre whose songs are on Spotify, from its start
+      for (const g of __app.G.slice(0, 40)) { __app.startGenre(g); await new Promise(r => setTimeout(r, 250)); if ((g.songs || []).filter(s => /^[0-9A-Za-z]{22}$/.test(s.track_id || "") && !s.url).length > 8) return g.slug; } });
+
+    await check("Spotify is handed several songs, and the screen follows when it is some songs on", async () => {
+      const f = spotify(), { p, ctx, errors } = await page(browser, { storage: SP, routes: c => f.routes(c) });
+      await spGenre(p); await p.waitForTimeout(1500); expect(f.list.length > 5, "handed " + f.list.length); const n = f.plays.length, id = f.list[3];
+      f.at = 3; await p.waitForFunction(id => __app.playing().track_id === id, id, { timeout: 6000 }); await p.waitForTimeout(500);
+      expect(f.plays.length === n, "the song was started over"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("Spotify under a new id is found again, without a message", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) });
+      await spGenre(p); await p.waitForTimeout(1800); f.dev = "d2"; await p.click("#toggle"); await p.waitForTimeout(800);
+      expect(!f.on, "it wasn't paused"); expect(await p.isHidden("#toast") || !/Spotify/.test(await p.textContent("#toast")), await p.textContent("#toast")); await ctx.close();
+    });
+
+    await check("a song chosen in Spotify is shown, pauses, and Next goes back to the app's own", async () => {
+      const f = spotify(), { p, ctx, errors } = await page(browser, { storage: SP, routes: c => f.routes(c) });
+      await spGenre(p); await p.waitForTimeout(1800); f.foreign = RADIO; f.pos = 5;
+      await p.waitForFunction(() => document.querySelector("#sTitle").textContent === "Radio song", null, { timeout: 7000 }); await isOn(p);
+      await p.click("#toggle"); await p.waitForTimeout(400); expect(!f.on, "it wasn't paused");
+      const n = f.plays.length; await p.click("#next"); await p.waitForFunction(() => document.querySelector("#sTitle").textContent !== "Radio song"); await p.waitForTimeout(600);
+      expect(f.plays.length > n && f.on, "Next played nothing"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("when the songs handed over end and Spotify goes on with its radio, the app plays its next", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: { ...SP, "en-next": '"artist"' }, routes: c => f.routes(c) });
+      await spGenre(p); await p.waitForTimeout(500); f.pos = f.dur - 1; const n = f.plays.length; await p.waitForTimeout(2500); f.foreign = RADIO; f.pos = 1;
+      for (let i = 0; i < 30 && f.plays.length === n; i++) await p.waitForTimeout(200);
+      expect(f.plays.length > n, "nothing followed"); await ctx.close();
+    });
+
+    await check("an album in Spotify: a pause made there shows, and at its end the next album follows", async () => {
+      const f = spotify(), { p, ctx, errors } = await page(browser, { storage: { ...SP, "en-last-src": '"rym"', "en-last-rym": { slug: "schlager", key: null, name: "Schlager" } }, routes: c => f.routes(c) });
+      await p.click("#toggle"); for (let i = 0; i < 40 && !f.album; i++) await p.waitForTimeout(200); const first = f.album; expect(first, "no album was started in Spotify");
+      await p.waitForFunction(() => document.querySelector("#sTitle").textContent === "Album song", null, { timeout: 8000 });
+      f.on = false; await p.waitForFunction(() => document.querySelector("#toggle").getAttribute("aria-label") === "Play", null, { timeout: 7000 });
+      f.on = true; await p.waitForFunction(() => document.querySelector("#toggle").getAttribute("aria-label") === "Pause", null, { timeout: 10000 });
+      f.pos = f.dur - 6; const seen = f.asked; for (let i = 0; i < 40 && f.asked === seen; i++) await p.waitForTimeout(200); await p.waitForTimeout(3500); f.foreign = RADIO; f.pos = 1;
+      for (let i = 0; i < 50 && f.album === first; i++) await p.waitForTimeout(200);
+      expect(f.album && f.album !== first, "the next album didn't start"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
   } finally { await browser.close(); server.kill(); }
   console.log(failures ? `${failures} failed` : "all passed"); process.exit(failures ? 1 : 0);
 })();
