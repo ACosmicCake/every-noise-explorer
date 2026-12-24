@@ -298,6 +298,48 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       const f = spotify(); f.hang = true; const { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) });
       f.foreign = RADIO; f.on = true; await p.waitForTimeout(3000); f.hang = false; await reopen(p); await showsRadio(p, 5000); await ctx.close();
     });
+
+    await check("while Spotify opens after Play, the button stays on Pause, and Pause meanwhile keeps it quiet", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) });
+      await p.exposeFunction("wakeUp", () => { setTimeout(() => { f.dev = "d9"; f.open = true; }, 5000); }); await p.evaluate(() => { Android.wakeSpotify = () => wakeUp(); });
+      const shut = () => Object.assign(f, { open: false, on: false, foreign: null }), radio = async () => { f.foreign = RADIO; f.on = true; await reopen(p); await showsRadio(p, 6000); await btn(p, "Pause", 9000); shut(); await btn(p, "Play", 9000); };
+      await radio(); await p.evaluate(() => { window.__off = 0; new MutationObserver(() => { if (document.querySelector("#toggle").getAttribute("aria-label") === "Play") __off++; }).observe(document.querySelector("#toggle"), { attributes: true }); });
+      await p.click("#toggle"); for (let i = 0; i < 50 && !f.on; i++) await p.waitForTimeout(200); await p.waitForTimeout(1500); expect(f.on, "it never played"); expect(!(await p.evaluate(() => __off)), "the button went back to Play"); await isOn(p);
+      shut(); await btn(p, "Play", 9000); await p.click("#toggle"); await btn(p, "Pause", 1000); await p.waitForTimeout(1500); await p.click("#toggle"); await p.waitForTimeout(6500);
+      expect(!f.on, "it plays although it was paused"); await btn(p, "Play", 1000); await ctx.close();
+    });
+
+    const hits = async (p, q) => { await p.fill("#q", q); await p.waitForFunction(() => !document.querySelector("#hits").hidden && !/Searching/.test(document.querySelector("#hits").textContent)); await p.waitForTimeout(600); return p.$$eval("#hits .hit b", l => l.map(b => b.textContent)); };
+    await check("the search finds names however they are spaced and dotted, and an artist with an album", async () => {
+      const { p, ctx, errors } = await page(browser); await p.click("#t-explore");
+      for (const [q, want] of [["hiphop", "hip hop"], ["lofi", "lo-fi"], ["drum & bass", "drum and bass"], ["rnb", "r&b"], ["shoe gaze", "shoegaze"], ["acdc", "AC/DC"], ["guns n roses", "Guns N' Roses"], ["radiohead ok computer", "OK Computer"]]) { const l = await hits(p, q); expect(l.includes(want), `${q}: ${l.slice(0, 5).join(", ")}`); }
+      expect((await hits(p, "hip hop"))[0] === "hip hop", "the exact name isn't first"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("a part folded out in the filters stays open when something in it is pressed off again", async () => {
+      const { p, ctx } = await page(browser, { storage: { "en-view": '"list"' } }); await p.click("#t-explore"); await p.click("#filterBtn");
+      const d = "#sheetBody details", open = () => p.$eval(d, x => x.open); await p.click(d + " summary"); for (let i = 0; i < 3; i++) await p.click(d + " .pills button >> nth=0");
+      expect(await open(), "it folded shut"); expect(await p.isHidden("#chips"), "a filter is left"); await ctx.close();
+    });
+
+    await check("filters of All genres don't show, or hide a genre on the map, under another lens", async () => {
+      const { p, ctx, errors } = await page(browser); await p.click("#t-explore");
+      await p.evaluate(() => { const { S, G } = __app; S.fam.add("Jazz"); S.artist = { n: "Somebody", set: new Set([1]) }; __app.setMode("weird"); }); await p.waitForFunction(() => /weirdest/.test(__app.S.count));
+      expect(await p.isHidden("#chips"), "a chip of All genres shows: " + await p.textContent("#chips"));
+      const name = await p.evaluate(() => { const r = new Set(__app.results()), g = __app.G.find(g => !r.has(g) && !g.fam.has("Jazz")); __app.openPage(g); return g.genre; });
+      await p.click("#page [aria-label='Show it on the map']"); expect(await p.evaluate(n => __app.results().some(g => g.genre === n), name), name + " isn't on the map");
+      await p.evaluate(() => __app.setMode("rym")); await p.waitForTimeout(1500); const both = await p.evaluate(() => { const g = __app.G.find(g => g.genre === "shoegaze"); __app.openPage(g); return g.genre; });
+      await p.click("#page [aria-label='Show it on the map']"); await p.waitForTimeout(500);
+      expect(await p.evaluate(() => __app.S.mode === "rym" && !!__app.MAP.sel.r && isFinite(__app.MAP.x)), both + " isn't picked on RYM's map"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("Not this can be undone, and Clear the history forgets which genres were heard", async () => {
+      const { p, ctx } = await page(browser, { storage: { "en-heard": [G.slug, G2.slug], "en-hist": [{ ...s1, at: Date.now() }] } });
+      await p.click("#t-explore"); await p.evaluate(() => __app.setMode("weird")); await p.waitForFunction(() => /weirdest/.test(__app.S.count)); const was = await p.evaluate(() => __app.S.count);
+      await p.evaluate(() => __app.openPage(__app.results()[0])); await p.click("#page .pActs [aria-label=More]"); await p.click("#sheetBody .opt:has-text('Not this')"); expect(await p.evaluate(() => __app.S.count) !== was, "nothing was hidden");
+      await p.click("#toast button"); expect(await p.evaluate(() => __app.S.count) === was, "Undo didn't bring them back");
+      await p.click("#t-library"); await p.click("#lib-history"); await p.click("#libBody .link:has-text('Clear')"); await p.click("#sheetBody .btn.primary"); expect(await p.evaluate(() => localStorage.getItem("en-heard")) === "[]", "still remembered"); await ctx.close();
+    });
   } finally { await browser.close(); server.kill(); }
   console.log(failures ? `${failures} failed` : "all passed"); process.exit(failures ? 1 : 0);
 })();

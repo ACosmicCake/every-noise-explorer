@@ -74,9 +74,12 @@ function toast(t, undo) { // undo: puts back what was just taken out
 let sheetFill = null;
 function sheet(title, fill, tall) { // fill(body) builds the contents; it runs again when something in it changes
   sheetFill = fill; $("sheetTitle").textContent = title; $("sheet").classList.toggle("tall", !!tall);
-  $("sheet").hidden = $("shade").hidden = false; $("sheetBody").scrollTop = 0; refill();
+  $("sheet").hidden = $("shade").hidden = false; $("sheetBody").replaceChildren(); $("sheetBody").scrollTop = 0; refill();
 }
-function refill() { if (!sheetFill || $("sheet").hidden) return; const b = $("sheetBody"), y = b.scrollTop; b.replaceChildren(); sheetFill(b); b.scrollTop = y; }
+function refill() { // drawn again where it was: scrolled as far, and the same parts folded out
+  if (!sheetFill || $("sheet").hidden) return; const b = $("sheetBody"), y = b.scrollTop, folds = () => [...b.querySelectorAll("details")], was = folds().map(d => d.open);
+  b.replaceChildren(); sheetFill(b); const now = folds(); if (now.length === was.length) now.forEach((d, i) => { d.open = was[i]; }); b.scrollTop = y;
+}
 function closeSheet() { $("sheet").hidden = $("shade").hidden = true; sheetFill = null; $("sheetBody").replaceChildren(); }
 $("sheetClose").onclick = closeSheet; $("shade").onclick = closeSheet;
 const opt = (icon, title, sub, fn, pressed) => { const b = el("button", { className: "opt" }, icon ? ic(icon) : null, el("span", {}, el("b", { textContent: title }), sub ? el("small", { textContent: sub }) : null)); if (pressed != null) b.setAttribute("aria-pressed", pressed); b.onclick = fn; return b; };
@@ -282,7 +285,7 @@ function worldReasons(g) {
 }
 const stepOf = g => isUnder() ? deeper(g) : isWeird() ? weirder(g) : isWorld() ? travel(g) : null;
 const STEP = { weird: ["Go weirder", "up", "Peak weird"], underground: ["Go deeper", "dig", "As deep as it gets"], world: ["Travel on", "globe", "Nowhere new left"] };
-function notThis(g) { (isUnder() ? UD : isWorld() ? GD : WD).rep.add(g.slug); applyFilters(); toast(`Hid ${g.genre} and the 100 that sound closest.`); }
+function notThis(g) { const rep = (isUnder() ? UD : isWorld() ? GD : WD).rep; rep.add(g.slug); applyFilters(); toast(`Hid ${g.genre} and the 100 that sound closest.`, () => { rep.delete(g.slug); refilter(); }); }
 
 function setMode(m) { // what Explore shows: every genre, a lens on them, or only RYM's
   if (S.mode === m) return;
@@ -921,8 +924,9 @@ function spSongCheck(wait) { // follows the album in Spotify: its songs, a pause
   if (!spAlbum()) { spSong = spAlb = null; return; }
   const t = ++spSongAt; setTimeout(async () => {
     if (t !== spSongAt || !spAlbum()) return;
-    let x; try { x = await Sp.remote.now(); } catch { return void (t === spSongAt && spSongCheck(10000)); }
+    let x; try { x = await Sp.remote.now(); } catch { return void (t === spSongAt && spSongCheck(Sp.remote.going() ? 1500 : 10000)); }
     if (t !== spSongAt || !spAlbum()) return;
+    if (spAlb && Sp.remote.going() && !(x && x.on)) return spSongCheck(1000); // Play was pressed, and Spotify is still opening
     const id = RYMMode.spotifyId(), name = fold(RYMMode.now().album || ""), mine = x && (x.from === "spotify:album:" + id || x.albumId === id || !!name && fold(x.album) === name);
     if (mine) {
       if (!x.on && x.pos < 1 && ranOut(spAlb)) return RYMMode.spotifyOver(); // its last song ended, and Spotify stopped
@@ -977,8 +981,9 @@ async function overPaused(t) {
 function outsideCheck(wait) {
   const t = ++outAt; setTimeout(async () => {
     if (t !== outAt || !outside) return;
-    let x; try { x = await Sp.remote.now(); } catch { return void (t === outAt && outsideCheck(10000)); }
+    let x; try { x = await Sp.remote.now(); } catch { return void (t === outAt && outsideCheck(Sp.remote.going() ? 1500 : 10000)); }
     if (t !== outAt || !outside) return;
+    if (outside.on && Sp.remote.going() && !(x && x.on)) return outsideCheck(1000); // Play was pressed, and Spotify is still opening
     if (await ownAgain(x)) return;
     if (x && spAlbum() && x.from === "spotify:album:" + RYMMode.spotifyId()) { outside = null; return spSongCheck(0); }
     outside = x && x.here ? x : { ...outside, on: false, pos: outside.pos, at: Date.now() };
@@ -1441,8 +1446,8 @@ let listFrame = 0; LW.addEventListener("scroll", () => { if (!listFrame) listFra
 function renderChips() {
   const out = [], chip = (t, fn, cls) => { const b = el("button", { className: cls || "" }, t, ic("x")); b.onclick = () => { fn(); refilter(); }; out.push(b); };
   if (S.q) chip(`“${S.q}” in the name`, () => { S.q = ""; });
-  if (S.artist) chip("Artist: " + S.artist.n, () => { S.artist = null; });
   if (isExplore()) {
+    if (S.artist) chip("Artist: " + S.artist.n, () => { S.artist = null; });
     if (S.like) chip("Like " + S.like, () => { S.range = {}; S.like = null; });
     else for (const [k, [a]] of Object.entries(S.range)) chip(`${a <= 0 ? DIM[k].lo : DIM[k].hi}`, () => { delete S.range[k]; });
     for (const f of S.fam) chip(f, () => S.fam.delete(f)); for (const f of S.famX) chip(f, () => S.famX.delete(f), "no");
@@ -1564,9 +1569,12 @@ function mapCard() {
 }
 function showOnMap(g, r) { // from a genre's page or a row
   closePage(true); hideHits(); world = "music"; exView = "map"; store.set("en-view", "map");
-  if (!r && !isRym() && !match[g.i]) { if (isExplore()) clearFilters(); setMode("explore"); applyFilters(); }
-  show("explore"); MAP.sel = { g, r: r || null }; const o = r && rymAt.get(r.slug); mapSize(); centreOn(g, Math.max(MAP.k, 5)); if (o) { MAP.x -= o.dx; MAP.y -= o.dy; } mapCard(); drawMap();
+  if (isRym() && !r) r = twins.get(g.i); // there every dot is a genre of RYM's
+  const shown = () => isRym() ? !!r && RYMMode.list().some(x => x.slug === r.slug) : r ? isExplore() && !changedExplore() : !!match[g.i];
+  if (!shown()) { if (isRym() && r && rymAt.has(r.slug) && twins.get(g.i) === r) r = null; setMode("explore"); if (!shown()) { clearFilters(); applyFilters(); } }
+  show("explore"); MAP.sel = { g, r: r || null }; const o = r && rymAt.get(r.slug); mapSize(); centreOn(g, Math.max(MAP.k, 5)); if (o) { MAP.x -= o.dx || 0; MAP.y -= o.dy || 0; } mapCard(); drawMap();
 }
+const changedExplore = () => !!(S.q || S.artist || S.fam.size || S.famX.size || S.reg.size || S.regX.size || Object.keys(S.range).length);
 function clearFilters() { S.q = ""; S.artist = null; S.fam.clear(); S.famX.clear(); S.reg.clear(); S.regX.clear(); S.range = {}; S.like = null; S.qArtist = false; }
 
 // ---- places: the countries, with what each has. Its page has the rest
@@ -1614,7 +1622,17 @@ function fits(name, q) { // how well a name fits what was typed: 0 the whole nam
 function best(list, q, keys, by, n) { // the n that fit best; by: which comes first among equals
   const out = [];
   for (const x of list) { let f = 9; for (const k of keys) { const v = fits(x[k], q); if (v < f) f = v; if (!f) break; } if (f < 9) out.push([f, x]); }
+  const exact = out.some(x => !x[0]), sq = squeezed(NICK[q] || q);
+  if (!exact && sq.length > 2) { // "hiphop", "drum & bass" or "guns n roses": the same letters, however the name is spaced and dotted
+    const had = new Set(out.map(x => x[1])), name = keys[0];
+    for (const x of list) { const k = x._sq ??= squeezed(x[name]); if (k.startsWith(sq) && (k === sq || !had.has(x))) { if (had.has(x)) out.splice(out.findIndex(o => o[1] === x), 1); out.push([k === sq ? .1 : 2.5, x]); } }
+  }
   return out.sort((a, b) => a[0] - b[0] || by(a[1], b[1])).slice(0, n);
+}
+const squeezed = s => s.replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, ""), NICK = { rnb: "r&b", dnb: "drum and bass", "d&b": "drum and bass" };
+function albumBy(q, n) { // "radiohead ok computer": the artist and the album typed together
+  const words = q.split(" ").filter(Boolean); if (words.length < 2) return [];
+  return IX.albums.filter(a => words.every(w => fits(a.f, w) < 3 || fits(a.fa, w) < 3)).sort((a, b) => b.ratings - a.ratings).slice(0, n).map(a => [2.2, a]);
 }
 const albumKey = (slug, a) => { const f = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim(); return "a|" + slug + "|" + f(a.artist) + "|" + f(a.album); }; // as rym.js names it
 const plus = (...t) => t.filter(Boolean).join(" · ");
@@ -1628,7 +1646,8 @@ function searchAll(raw) { // -> [{ name, rows, fit }], the best fitting kind fir
   if (!only) for (const [fit, g] of best(G, q, ["text"], (a, b) => a.rank - b.rank, 5)) { had.add(EN_GENRES.key(g.genre)); genres.push([fit, genreHit(g)]); }
   if (IX && hasRym()) for (const [fit, r] of best(IX.rym, q, ["f"], (a, b) => b.play - a.play, 6)) if (!had.has(EN_GENRES.key(r.name))) genres.push([fit + .5, rymHit(r, only)]);
   add("Genres", genres.sort((a, b) => a[0] - b[0]).slice(0, 5));
-  if (IX && hasRym()) add("Albums", best(IX.albums, q, ["f", "fa"], (a, b) => b.ratings - a.ratings, 4).map(([fit, a]) => [fit + (fits(a.f, q) === fit ? .2 : .4), albumHit(a)]));
+  let albums = IX && hasRym() ? best(IX.albums, q, ["f", "fa"], (a, b) => b.ratings - a.ratings, 4) : []; if (IX && hasRym() && !albums.length) albums = albumBy(q, 4);
+  add("Albums", albums.map(([fit, a]) => [fit + (fits(a.f, q) === fit ? .2 : .4), albumHit(a)]));
   if (!only) add("Artists", best(AL, q, ["f"], (a, b) => b.many - a.many || a.n.length - b.n.length, 4).map(([fit, a]) => [fit + .1, artistHit(a)]));
   if (IX && !only) {
     add("Places", best([...IX.places.values()], q, ["f"], (a, b) => b.n - a.n, 3).map(([fit, x]) => [fit + .3, { icon: "pin", color: "#5f640c", title: x.name, sub: "Place: its music, radio and sounds", open: () => openPage({ k: "in", id: x.name }) }]));
@@ -1671,9 +1690,9 @@ const sortName = () => isRym() ? (RYMMode.sorts().find(([k]) => k === RYMMode.so
 $("sortBtn").onclick = () => sheet("Order", body => body.append(el("div", { className: "card" }, ...(isRym()
   ? RYMMode.sorts().map(([k, t]) => opt(null, t, "", () => { closeSheet(); RYMMode.setSort(k); $("sortBtn").textContent = sortName(); }, RYMMode.sort() === k))
   : SORTS().map(([t, k, d]) => opt(null, t, k === "year" ? "When it began, from Wikipedia and Wikidata. Undated ones last." : "", async () => {
-    closeSheet(); S.sort = k; S.dir = d;
+    closeSheet();
     if (k === "year") { try { await loadHistory(); } catch { return toast("Couldn't load the dates."); } }
-    sortResults(); LW.scrollTop = 0; renderExplore();
+    S.sort = k; S.dir = d; sortResults(); LW.scrollTop = 0; renderExplore();
   }, S.sort === k && S.dir === d))))));
 $("filterBtn").onclick = () => sheet(isExplore() ? "Filters" : MODES[S.mode][0], fillFilters, true);
 const EN_KEY = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, "");
@@ -1964,6 +1983,7 @@ function similar(g, n) { return G.filter(o => o !== g).map(o => [o, SOUND.reduce
 function similarTab(g, body) {
   body.append(el("h3", { textContent: "How it sounds, 0 to 100" }), ...DIMS.map(d => meter(d.name, g[d.k], `${d.lo} – ${d.hi}`)));
   if (isExplore()) body.append(btn("btn wide", "Show only genres like this", () => {
+    clearFilters(); if (exView === "places") exView = "list";
     for (const d of SOUND) S.range[d] = [Math.max(0, Math.floor(g[d] - stats[d].sd * .5)), Math.min(100, Math.ceil(g[d] + stats[d].sd * .5))];
     S.like = g.genre; world = "music"; applyFilters(); show("explore"); LW.scrollTop = 0;
   }));
@@ -2046,7 +2066,7 @@ function renderHistory(box) {
   const most = [...count].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => bySlug.get(k)).filter(Boolean), out = most.length > 2 ? [el("h3", { textContent: "Heard most" }), el("div", { className: "pills" }, ...most.map(g => pillFor(g.genre, count.get(g.slug), () => openPage(g))))] : [];
   let day = ""; for (const h of all.slice(0, histN)) { const d = dayName(h.at); if (d !== day) { day = d; out.push(el("h3", { textContent: d })); } out.push(hitRow(h.row())); }
   if (all.length > histN) out.push(btn("btn wide", "Show more", () => { histN += 100; renderLibrary(); }));
-  out.push(btn("link", "Clear the history", () => sheet("Clear the history?", b => b.append(el("p", { className: "quiet", textContent: `Forgets everything heard: ${plural(hist.length, "song")}, ${plural(rymHist.length, "album")} and ${plural(sndHist.length, "sound")}. What you saved stays.` }), el("div", { className: "pair" }, btn("btn", "Keep it", closeSheet), btn("btn primary", "Clear it", () => { hist = []; rymHist = []; sndHist = []; store.set("en-hist", hist); store.set("en-rym-hist", rymHist); store.set("en-sound-hist", sndHist); closeSheet(); renderLibrary(); }))))));
+  out.push(btn("link", "Clear the history", () => sheet("Clear the history?", b => b.append(el("p", { className: "quiet", textContent: `Forgets everything heard: ${plural(hist.length, "song")}, ${plural(rymHist.length, "album")} and ${plural(sndHist.length, "sound")}. What you saved stays.` }), el("div", { className: "pair" }, btn("btn", "Keep it", closeSheet), btn("btn primary", "Clear it", () => { hist = []; rymHist = []; sndHist = []; store.set("en-hist", hist); store.set("en-rym-hist", rymHist); store.set("en-sound-hist", sndHist); heard.clear(); saveHeard(); applyFilters(); closeSheet(); renderLibrary(); }))))));
   box.replaceChildren(...out);
 }
 function forYou() { // genres you haven't heard that sound like the ones you keep, save songs from and play most
@@ -2078,7 +2098,7 @@ function importFavs(text) {
   if (!d || !Array.isArray(d.g) || !Array.isArray(d.s)) return toast("That isn't the text from the website.");
   let ng = 0, ns = 0;
   for (const k of d.g) if (bySlug.has(k) && !isFavG(k)) { favG.push(k); ng++; }
-  for (const s of d.s) { const o = { t: s.t || "", a: s.a || "", p: s.p || "", u: s.u || "", i: s.i || "", g: s.g || "" }; if ((o.p || o.u || o.i) && o.t && bySlug.has(o.g) && !isFavS(o)) { favS.push(o); ns++; } }
+  for (const s of d.s) { if (!s) continue; const o = { t: s.t || "", a: s.a || "", p: s.p || "", u: s.u || "", i: s.i || "", g: s.g || "" }; if ((o.p || o.u || o.i) && o.t && bySlug.has(o.g) && !isFavS(o)) { favS.push(o); ns++; } }
   saveFavs(); closeSheet(); toast(`Added ${plural(ng, "genre")} and ${plural(ns, "song")}.`); renderLibrary(); renderNow();
 }
 $("importBtn").onclick = importSheet;

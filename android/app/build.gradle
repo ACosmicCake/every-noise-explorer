@@ -7,7 +7,7 @@ android {
         applicationId 'com.everynoise.jelly'
         minSdk 26
         targetSdk 34
-        versionCode 36
+        versionCode 37
         versionName '3.7'
     }
     buildTypes { release { minifyEnabled false } }

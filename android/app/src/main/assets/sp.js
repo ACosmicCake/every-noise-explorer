@@ -324,13 +324,18 @@ const step = async d => {
   try { return await control("POST", "/me/player/" + (d > 0 ? "next" : "previous")); }
   catch (e) { // Spotify was closed meanwhile: opened again, on that song
     const body = window.Android && [404, 502, "nodevice"].includes(e.kind) && remote.again(d); if (!body) throw e;
-    return wakeThenPlay(() => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), body));
+    return starting(wakeThenPlay(() => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), body)));
   }
 };
+// Play was pressed and Spotify may have to open first: until it answers, and for 4 seconds after, "not playing" isn't news
+let going = 0;
+const pauseIt = () => control("PUT", "/me/player/pause").catch(e => { if (![403, 404, "nodevice"].includes(e.kind)) throw e; }); // closed meanwhile: it is quiet already
+const starting = p => { const mine = going = Infinity; return p.then(x => { if (going === mine) going = Date.now() + 4000; return x; }, e => { going = 0; throw e; }); };
 const remote = {
-  pause: () => control("PUT", "/me/player/pause").catch(e => { if (![403, 404, "nodevice"].includes(e.kind)) throw e; }), // closed meanwhile: it is quiet already
+  going: () => going > Date.now(),
+  pause: () => { going = 0; return pauseIt(); },
   again: () => null, // what to play when Spotify was closed meanwhile; app.js knows
-  resume: () => goOn(remote.again()).then(() => { if (S.onresumed) S.onresumed(); }),
+  resume: () => { const g = starting(goOn(remote.again())); return g.then(() => { if (!going) return pauseIt(); if (S.onresumed) S.onresumed(); }); }, // paused again while Spotify opened: then it stays quiet
   next: () => step(1), // a song on or back in the album
   prev: () => step(-1),
   seek: s => control("PUT", "/me/player/seek", { position_ms: Math.round(s * 1000) }),
