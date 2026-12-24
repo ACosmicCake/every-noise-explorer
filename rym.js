@@ -1246,6 +1246,8 @@
     if (i < 0 || i === was) return;
     p.songIdx = i; p.track = p.songs[i].uri; checkSaved(p); announce();
   }
+  const inSpotify = () => { const p = state.player; return p && p.type === "spotify" && IN_APP ? p : null; }; // an album the Spotify app plays: app.js watches it there
+  function spotifyIs(on) { const p = inSpotify(); if (p && p.playing !== on) { p.playing = on; announce(); } }
   function albumOver(p) { // an album played to its end: with Keep playing on (the bar's setting, R), the genre's next album
     if (state.player !== p || p.over) return; p.over = true;
     let keep = true; try { keep = !/^(0|false)$/.test(localStorage.getItem("en-keep")); } catch {} // the phone keeps it as true or false
@@ -1736,7 +1738,7 @@
     ahead: n => { const l = state.player || state.last; if (!l) return []; const list = playableIn(l.g), at = list.indexOf(l.a); return list.slice(at + 1, at + 1 + n).map(a => ({ album: a.album || "Untitled", artist: a.artist || "", key: keyA(l.g, a) })); },
     onGenreEnd: fn => { state.genreEnd = fn || null; },
     setOnly: fn => { state.only = fn || null; if (state.pack && state.open) { renderList(); if (state.mount) state.mount.list.scrollTop = 0; } },
-    load: () => loadPack().then(p => p.genres), playOn, setHost: el => { nowBox = el; }, onNow: () => !!(state.onNow && (state.player || state.last)),
+    load: () => loadPack().then(p => p.genres), playOn, spotifyIs, spotifyOver: () => { const p = inSpotify(); if (p) albumOver(p); }, spotifyId: () => { const p = inSpotify(); return p && p.a.spotify ? p.a.spotify.id : ""; }, setHost: el => { nowBox = el; }, onNow: () => !!(state.onNow && (state.player || state.last)),
     isFav: k => isFav(k), favNow: () => { const p = state.player || state.last; if (!p) return false; favA(p.g, p.a); announce(); return isFav(keyA(p.g, p.a)); },
     favKey: () => { const p = state.player || state.last; return p ? keyA(p.g, p.a) : ""; }, playable: g => g._play > 0,
     enOf: g => enGenre(g), open_: slug => select(slug),

@@ -65,10 +65,14 @@ public class MainActivity extends Activity implements PlayerService.Listener {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1); // for the controls on the lock screen
     }
 
+    private boolean youTube, following; // what the page has to stay awake for
+    private void keepPage() { if (web != null) web.keepAlive(youTube || following); }
+
     /** The page, made new: at the start, and again if Android stopped it. */
     private void freshPage() {
         if (isFinishing() || isDestroyed()) return;
         final WebView old = web;
+        youTube = following = false; stopService(new Intent(this, FollowService.class)); // the new page asks again
         if (old != null && PlayerService.me != null) PlayerService.me.endExternal(); // YouTube played in the old page, and stopped with it
         web = new KeepAliveWebView(this);
         web.setBackgroundColor(0xFF0D0D10);
@@ -178,6 +182,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     protected void onDestroy() {
         if (PlayerService.listener == this) PlayerService.listener = null;
         if (isFinishing()) stopService(new Intent(this, PlayerService.class));
+        stopService(new Intent(this, FollowService.class));
         rym.destroy();
         if (web != null) web.destroy();
         web = null;
@@ -208,14 +213,24 @@ public class MainActivity extends Activity implements PlayerService.Listener {
                                 .putExtra("title", title).putExtra("artist", artist).putExtra("genre", genre).putExtra("on", true));
                     } catch (RuntimeException e) { /* not allowed from the background */ }
                 }
-                if (web != null) web.keepAlive(on || p != null); // YouTube goes on when the app is behind another app
+                youTube = on || p != null; keepPage(); // YouTube goes on when the app is behind another app
+            });
+        }
+
+        /** Spotify plays, and the page follows it: keep the page awake while another app is in front or the screen is off. */
+        @JavascriptInterface
+        public void follow(boolean on) {
+            main.post(() -> {
+                following = on; keepPage();
+                Intent i = new Intent(MainActivity.this, FollowService.class);
+                try { if (on) startService(i); else stopService(i); } catch (RuntimeException e) { /* not allowed from the background */ }
             });
         }
 
         @JavascriptInterface
         public void ytEnd() {
             main.post(() -> {
-                if (web != null) web.keepAlive(false);
+                youTube = false; keepPage();
                 if (PlayerService.me != null) PlayerService.me.endExternal();
             });
         }
