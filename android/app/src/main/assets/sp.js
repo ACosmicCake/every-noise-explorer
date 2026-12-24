@@ -167,7 +167,7 @@ async function lookDevice() {
 const hand = list => { ahead = list; write(K.ahead, list); }; // kept, for a page made new meanwhile
 async function start(id, next = []) { // plays id, then the songs in next by itself, also while this page sleeps
   if (!okId(id)) throw new SpErr("", "id");
-  cur = id; hand(next.filter(okId)); begun = false; st = { paused: false, pos: 0, dur: 0, at: Date.now() }; gen++; startedAt = Date.now(); asked = 0;
+  cur = id; hand(next.filter(okId)); begun = false; st = { paused: false, pos: 0, dur: 0, at: Date.now() }; gen++; startedAt = Date.now(); asked = 0; before = lastId;
   const body = playBody = { uris: [id, ...ahead].map(x => "spotify:track:" + x) };
   const go = () => inTurn(async () => { if (cur !== id) return; const dev = device || known() || await findDevice(); if (cur !== id) return; return api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: dev }), body); }); // a newer song may have been asked for meanwhile; this phone's Spotify from last time is tried without a lookup
   try { await go(); }
@@ -195,14 +195,18 @@ function poll(ms) { stopWatch(); if (cur) watch = setTimeout(check, ms); }
 const songOf = t => ({ id: t.id || "", alt: (t.linked_from && t.linked_from.id) || "", title: t.name || "", artist: (t.artists || []).map(x => x.name).join(", ") });
 function ourId(t) {
   const s = songOf(t), all = [cur, ...ahead].filter(Boolean);
-  return all.includes(s.id) ? s.id : all.includes(s.alt) ? s.alt : all.find(id => S.sameSong && S.sameSong(id, s)) || s.id;
+  const of = all.includes(s.id) ? s.id : all.includes(s.alt) ? s.alt : all.includes(aliases.get(s.id)) ? aliases.get(s.id) : ["", "near"].map(how => S.sameSong && all.find(id => S.sameSong(id, s, how))).find(Boolean);
+  const fresh = cur && !begun && s.id !== before && Date.now() - startedAt < 15000 && (t.at || 0) < Date.now() - startedAt + 2000; // what began just after our start, by the same artist: that song, whatever Spotify calls it
+  const id = of || (fresh && S.sameSong && S.sameSong(cur, s, "artist") ? cur : ""); if (id && id !== s.id) aliases.set(s.id, id);
+  return id || s.id;
 }
+const aliases = new Map(); let lastId = "", before = ""; // aliases: Spotify's id for a song -> the one it was asked for by. before: what Spotify was on when a song was started
 async function check() { // what the Spotify app is doing
   watch = 0; if (!cur) return;
   const g0 = gen, want = cur, left = st.dur - st.pos - (Date.now() - st.at), was0 = !st.paused && begun && st.dur > 0 && left < 3000 && left > -45000; // was0: its song ran out just now, not an hour ago while this page slept
   let d; try { d = heardOn(await api("GET", "/me/player")); } catch { if (g0 === gen) poll(5000); return; }
   if (g0 !== gen || cur !== want) return; // asked before another song started: that start keeps its own watch
-  const id = d && d.item && ourId(d.item);
+  const id = d && d.item && ourId({ ...d.item, at: d.progress_ms }); if (d && d.item) lastId = d.item.id;
   if (!d || !id) { // nothing playing: it ended, or Spotify was closed
     if (begun) { const was = cur; cur = ""; st.paused = true; if (was0) tell("onended", was); else tell("onstate"); }
     else poll(1500);

@@ -294,6 +294,29 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       expect(await p.evaluate(() => __app.nowIs().src) === "song", "shown as a song from outside"); expect(f.plays.length === n, "the song was started over"); await isOn(p); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
+    for (const [how, name] of [["spelled a little differently", t => t.slice(0, -2) + t.slice(-1) + t.slice(-2, -1)], ["under a quite different title", () => "Something else entirely"]])
+      await check("a song Spotify has under another id and " + how + " is followed: a pause there shows, and it isn't started again", async () => {
+        const f = spotify(); f.rename = name; const { p, ctx, errors } = await page(browser, { storage: SP, routes: c => f.routes(c) }); await spGenre(p); await p.waitForTimeout(300);
+        const id = f.list[0], s = await p.evaluate(id => { const s = __app.playing().songs.find(s => s.track_id === id); return { t: s.track, a: s.artist }; }, id), n = f.plays.length;
+        f.other = { [id]: { id: "L".repeat(22), name: name(s.t), artists: s.a.split(", ").map(name => ({ name })) } }; f.pos = 1;
+        await p.waitForTimeout(7000); expect(f.plays.length === n, "the song was started again"); await isOn(p);
+        f.on = false; await btn(p, "Play", 6000); expect(await p.evaluate(() => __app.nowIs().src) === "song", "shown as a song from outside"); expect(!errors.length, errors.join("; ")); await ctx.close();
+      });
+
+    await check("while you type, the small player and the tabs make way, and a page scrolled down keeps Back and its name", async () => {
+      const { p, ctx } = await page(browser, { storage: last }); await p.click("#toggle"); await isOn(p); await p.click("#t-explore"); await p.click("#q"); await p.setViewportSize({ width: 216, height: 220 });
+      await p.waitForFunction(() => getComputedStyle(document.querySelector("nav")).display === "none" && getComputedStyle(document.querySelector("#mini")).display === "none", null, { timeout: 2000 });
+      await p.setViewportSize({ width: 216, height: 432 }); await p.waitForFunction(() => getComputedStyle(document.querySelector("nav")).display !== "none", null, { timeout: 2000 });
+      await p.evaluate(s => __app.openPage(__app.G.find(g => g.slug === s)), G.slug); await p.waitForSelector("#page .list li >> nth=8"); await p.evaluate(() => { document.querySelector("#page").scrollTop = 400; });
+      await p.waitForSelector(".pBar .iconBtn", { state: "visible" }); expect(await p.textContent(".pBarName") === G.genre, "another name"); await p.click(".pBar .iconBtn"); expect(await p.isHidden("#page"), "Back didn't close it"); await ctx.close();
+    });
+
+    await check("with a video, everything that steers it is on the screen of a 3-inch phone", async () => {
+      const { p, ctx } = await page(browser, { storage: last }); await p.setViewportSize({ width: 216, height: 360 });
+      const low = await p.evaluate(() => { document.querySelector("#v-now").classList.add("ytOn"); document.querySelector("#face").hidden = true; document.querySelector("#ytCard").hidden = false; const h = document.querySelector("nav").getBoundingClientRect().top; return ["gear", "prev", "toggle", "next", "nowMore"].filter(id => document.getElementById(id).getBoundingClientRect().bottom > h + 1); });
+      expect(!low.length, "under the edge: " + low.join(", ")); await ctx.close();
+    });
+
     await check("a request that hung while the phone slept doesn't hold up the next look at Spotify", async () => {
       const f = spotify(); f.hang = true; const { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) });
       f.foreign = RADIO; f.on = true; await p.waitForTimeout(3000); f.hang = false; await reopen(p); await showsRadio(p, 5000); await ctx.close();

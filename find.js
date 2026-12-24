@@ -44,11 +44,14 @@ function slips(a, b, most) { // letters wrong, missing, extra or swapped with th
   }
   return one[b.length];
 }
+const alike = (a, b) => a === b || Math.min(a.length, b.length) > 5 && a.replace(/\D/g, "") === b.replace(/\D/g, "") && slips(a, b, 2) < 3; // one name spelled two ways; "part 1" isn't "part 2"
 function near(list, q, key, by, n) { // names a slip or two away from what was typed
   const most = q.length < 4 ? 0 : q.length < 8 ? 1 : 2, out = []; if (!most) return out;
   for (const x of list) { if (Math.abs(x[key].length - q.length) > most) continue; const d = slips(q, x[key], most); if (d <= most) out.push([d, x]); }
   return out.sort((a, b) => a[0] - b[0] || by(a[1], b[1])).slice(0, n);
 }
+
+const once = (list, key) => [...new Map(list.map(x => [key(x), x])).values()]; // each thing once
 
 const KEY = "en-searches", read = () => { try { const l = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(l) ? l.filter(x => typeof x === "string") : []; } catch { return []; } };
 const write = l => { try { localStorage.setItem(KEY, JSON.stringify(l)); } catch {} };
@@ -56,5 +59,5 @@ const recent = {
   list: read, clear: () => write([]),
   add(q) { q = q.trim(); if (q.length > 1) write([q, ...read().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 8)); },
 };
-return { fits, best, albumsBy, near, recent };
+return { fits, best, albumsBy, near, alike, once, recent };
 })();

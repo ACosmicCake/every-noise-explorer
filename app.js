@@ -2271,7 +2271,7 @@ function soundBar() { return air === "sound" || !air && inRealm(); } // the bar 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const RYM_V = "20261224b";
+const RYM_V = "20261224c";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2786,7 +2786,8 @@ function whoPage(pg) {
   const h = HIS && gs.map(g => (hisOf(g).h || []).find(x => fold(x[0]) === f)).find(Boolean), g0 = gs[0];
   const rg = [...new Map(albums.flatMap(x => x.at.map(y => [y.g.slug, y]))).values()].sort((x, y) => x.rank - y.rank);
   if (g0 && !pg.songs) { // their songs, from the first genre they are in
-    pg.songs = []; artistSongs(g0, name).then(l => { pg.songs = l.filter(canHear); pg.found = true; if (S.pg === pg) drawPage(); }, () => { pg.found = true; if (S.pg === pg) drawPage(); });
+    pg.songs = []; loadSongs(g0).then(() => { const own = Find.once([g0, ...(g0.songs || [])].filter(x => !x.want && x.artist && Apple.norm(x.artist) === Apple.norm(name) && canHear(x)), x => x.track_id); if (!pg.found && own.length) { pg.songs = own; if (S.pg === pg) drawPage(); } }, () => {}); // the ones already here, at once
+    artistSongs(g0, name).then(l => { pg.songs = l.filter(canHear); pg.found = true; if (S.pg === pg) drawPage(); }, () => { pg.found = true; if (S.pg === pg) drawPage(); });
   }
   const sub = [h ? "Started in " + h[1] : "", gs.length ? `${num(gs.length)} genre${gs.length === 1 ? "" : "s"}` : "", albums.length ? `${num(albums.length)} album${albums.length === 1 ? "" : "s"} on RYM` : ""].filter(Boolean).join(" · ");
   const first = albums.find(x => x.play), q = encodeURIComponent(name);

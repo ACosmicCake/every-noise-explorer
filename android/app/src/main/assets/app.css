@@ -38,7 +38,8 @@ main { position: absolute; inset: 0 0 calc(var(--nav) + var(--mini)) 0; }
 #glyph { flex: 1 1 0; min-height: 0; width: auto; max-width: 100%; height: 100%; max-height: 260px; } #glyph.petals { fill: currentColor; fill-opacity: .6; } #glyph.ic { max-height: 110px; stroke-width: 1.2; opacity: .7; }
 #fWhere { flex: none; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; font-weight: 600; opacity: .85; }
 .nLine { display: flex; align-items: center; gap: 4px; margin-right: -6px; } .nLine > div { flex: 1; min-width: 0; }
-#sTitle { font-size: 17px; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#sTitle { font-size: 17px; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.now.ytOn #sTitle { -webkit-line-clamp: 1; }
 .sArtist { display: block; max-width: 100%; min-height: 20px; font-size: 13px; color: var(--ink2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .sArtist:disabled { opacity: 1; }
 .heart { color: var(--ink2); } .heart[aria-pressed=true] { color: var(--hot); }
 #ytCard { height: 200px; border-radius: 14px; overflow: hidden; background: #000; }
@@ -358,3 +359,23 @@ button { transition: transform .08s, background-color .15s, color .15s; } button
 .seg button { white-space: nowrap; } .foot > .quiet, .foot > .link { white-space: nowrap; }
 @media (max-width: 299px) { .showBtn .pre { display: none; } .playPill { padding: 0 18px 0 13px; } .playPill .who { display: none; } .showBtn { padding: 0 9px; font-size: 11.5px; } .showBtn .ic { display: none; } .views button { width: 29px; } .exBar { gap: 4px; } .exBar .iconBtn { width: 31px; } .pActs { gap: 5px; } .iconBtn.ring { width: 38px; height: 38px; } #fWhere { display: none; } #sheet .card .opt small { display: none; } }
 body .rymAlbum.on .rymATitle, body .rymAKind, body .rymStar, body .rymSongs li.on .n, body .rymLinks .link { color: var(--accentInk); }
+
+/* Back and the name of a page, once its header has scrolled away */
+.pBar { position: sticky; top: 0; z-index: 3; height: 0; } .pBar > div { display: none; align-items: center; height: 34px; background: var(--base); } .past .pBar > div { display: flex; } .past .tabs { top: 33px; }
+.pBarName { flex: 1; min-width: 0; height: 34px; padding-right: 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 650; font-size: 14px; }
+/* the keyboard is up: all of what is left is for what you type */
+body.typing { --nav: 0px; --mini: 0px !important; } body.typing nav, body.typing #mini { display: none; }
+@media (max-width: 319px) {
+  .pHead { padding: 2px 6px 10px; } .pHead .what { margin: -27px 44px 9px; } .pHead h1 { font-size: 22px; } .pActs { margin-top: 7px; } .tabs button { min-height: 38px; }
+  #face { min-height: 44px; } .showBtn { padding: 0 7px !important; font-size: 11px !important; }
+  #mini:not(.vid) .miniOpen i { display: none; } #mini:not(.vid) .miniOpen { padding-left: 12px; }
+}
+/* a small screen with a video: everything that steers it in one row under it, so nothing has to be scrolled to */
+@media (max-width: 319px), (max-height: 559px) {
+  .now.ytOn { display: grid; grid-template-columns: 34px 1fr 46px 1fr 34px; grid-auto-rows: max-content; align-content: start; align-items: center; gap: 2px 0; padding: 0 8px 6px; }
+  .now.ytOn > *, .now.ytOn .rymNow > * { grid-column: 1 / -1; } .now.ytOn > #ytCard, .now.ytOn .rymNow > .rymYt { grid-row: 1; margin: 0 -4px; }
+  .now.ytOn > .nLine { grid-row: 2; } .now.ytOn > #seekRow { grid-row: 3; } .now.ytOn > #seekRow[hidden] { display: flex !important; visibility: hidden; } .now.ytOn .scrub { height: 20px; }
+  .now.ytOn > .nTop, .now.ytOn > .ctl { display: contents; } .now.ytOn :is(#gear, #prev, #toggle, #next, #nowMore) { grid-row: 4; width: auto; justify-self: center; }
+  .now.ytOn #gear { grid-column: 1; } .now.ytOn #prev { grid-column: 2; } .now.ytOn #toggle { grid-column: 3; width: 44px; height: 44px; } .now.ytOn #next { grid-column: 4; } .now.ytOn #nowMore { grid-column: 5; }
+  .now.ytOn > .nextCard { grid-row: 5; margin-top: 3px; } .now.ytOn #nPage { grid-row: 6; grid-column: 1 / -1; justify-self: center; margin-top: 3px; } .now.ytOn #sTitle { font-size: 15px; } .now.ytOn .sArtist { min-height: 17px; font-size: 12px; }
+}
