@@ -1614,26 +1614,6 @@ const loadIndex = () => ixAsked ||= script("data/search.js", () => {
   const sounds = Object.entries(d.sounds).flatMap(([realm, list]) => list.map(l => { const [id, name, alt, top, n, country, says] = l.split("\t"); return { realm, id, name, alt, top, n: +n, country, says: says ? says.split(",") : [], f: fold(name), fa: fold(alt) }; }));
   return IX = { rym, albums, sounds, places: placesOf(d.places, sounds) };
 }).catch(e => { ixAsked = null; throw e; });
-function fits(name, q) { // how well a name fits what was typed: 0 the whole name, 1 its start, 2 the start of a word in it, 3 inside a word, 9 not at all
-  const at = name.indexOf(q); if (at < 0) return 9; if (name === q) return 0; if (at === 0) return 1;
-  for (let i = at; i >= 0; i = name.indexOf(q, i + 1)) if (/[^\p{L}\p{N}]/u.test(name[i - 1])) return 2;
-  return q.length < 3 ? 9 : 3;
-}
-function best(list, q, keys, by, n) { // the n that fit best; by: which comes first among equals
-  const out = [];
-  for (const x of list) { let f = 9; for (const k of keys) { const v = fits(x[k], q); if (v < f) f = v; if (!f) break; } if (f < 9) out.push([f, x]); }
-  const exact = out.some(x => !x[0]), sq = squeezed(NICK[q] || q);
-  if (!exact && sq.length > 2) { // "hiphop", "drum & bass" or "guns n roses": the same letters, however the name is spaced and dotted
-    const had = new Set(out.map(x => x[1])), name = keys[0];
-    for (const x of list) { const k = x._sq ??= squeezed(x[name]); if (k.startsWith(sq) && (k === sq || !had.has(x))) { if (had.has(x)) out.splice(out.findIndex(o => o[1] === x), 1); out.push([k === sq ? .1 : 2.5, x]); } }
-  }
-  return out.sort((a, b) => a[0] - b[0] || by(a[1], b[1])).slice(0, n);
-}
-const squeezed = s => s.replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, ""), NICK = { rnb: "r&b", dnb: "drum and bass", "d&b": "drum and bass" };
-function albumBy(q, n) { // "radiohead ok computer": the artist and the album typed together
-  const words = q.split(" ").filter(Boolean); if (words.length < 2) return [];
-  return IX.albums.filter(a => words.every(w => fits(a.f, w) < 3 || fits(a.fa, w) < 3)).sort((a, b) => b.ratings - a.ratings).slice(0, n).map(a => [2.2, a]);
-}
 const albumKey = (slug, a) => { const f = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim(); return "a|" + slug + "|" + f(a.artist) + "|" + f(a.album); }; // as rym.js names it
 const plus = (...t) => t.filter(Boolean).join(" · ");
 const rymHit = (r, only) => ({ icon: "disc", color: rymColor(r.slug), title: r.name, sub: plus(only ? "Genre on RYM" : "Genre, albums only", plural(r.n, "album")), open: () => openRym(r.slug), play: (r._play ?? r.play) ? () => playRym(r.slug, null) : null, on: () => rymOn() && RYMMode.now().slug === r.slug, more: () => [keepRow(() => isFavRym(r.slug), r.name, () => rymGenreFav(r.slug))] });
@@ -1643,22 +1623,26 @@ const albumHit = (a, sub) => ({ icon: "disc", color: rymColor(a.at[0].g.slug), t
 function searchAll(raw) { // -> [{ name, rows, fit }], the best fitting kind first
   const q = fold(raw.trim()), only = isRym() && world === "music", out = [], genres = [], had = new Set();
   const add = (name, list) => { if (list.length) out.push({ name, rows: list.map(x => x[1]), fit: list[0][0] }); };
-  if (!only) for (const [fit, g] of best(G, q, ["text"], (a, b) => a.rank - b.rank, 5)) { had.add(EN_GENRES.key(g.genre)); genres.push([fit, genreHit(g)]); }
-  if (IX && hasRym()) for (const [fit, r] of best(IX.rym, q, ["f"], (a, b) => b.play - a.play, 6)) if (!had.has(EN_GENRES.key(r.name))) genres.push([fit + .5, rymHit(r, only)]);
+  if (!only) for (const [fit, g] of Find.best(G, q, ["text"], (a, b) => a.rank - b.rank, 5)) { had.add(EN_GENRES.key(g.genre)); genres.push([fit, genreHit(g)]); }
+  if (IX && hasRym()) for (const [fit, r] of Find.best(IX.rym, q, ["f"], (a, b) => b.play - a.play, 6)) if (!had.has(EN_GENRES.key(r.name))) genres.push([fit + .5, rymHit(r, only)]);
   add("Genres", genres.sort((a, b) => a[0] - b[0]).slice(0, 5));
-  let albums = IX && hasRym() ? best(IX.albums, q, ["f", "fa"], (a, b) => b.ratings - a.ratings, 4) : []; if (IX && hasRym() && !albums.length) albums = albumBy(q, 4);
-  add("Albums", albums.map(([fit, a]) => [fit + (fits(a.f, q) === fit ? .2 : .4), albumHit(a)]));
-  if (!only) add("Artists", best(AL, q, ["f"], (a, b) => b.many - a.many || a.n.length - b.n.length, 4).map(([fit, a]) => [fit + .1, artistHit(a)]));
+  let albums = IX && hasRym() ? Find.best(IX.albums, q, ["f", "fa"], (a, b) => b.ratings - a.ratings, 4) : []; if (IX && hasRym() && !albums.length) albums = Find.albumsBy(IX.albums, q, 4);
+  add("Albums", albums.map(([fit, a]) => [fit + (Find.fits(a.f, q) === fit ? .2 : .4), albumHit(a)]));
+  if (!only) add("Artists", Find.best(AL, q, ["f"], (a, b) => b.many - a.many || a.n.length - b.n.length, 4).map(([fit, a]) => [fit + .1, artistHit(a)]));
   if (IX && !only) {
-    add("Places", best([...IX.places.values()], q, ["f"], (a, b) => b.n - a.n, 3).map(([fit, x]) => [fit + .3, { icon: "pin", color: "#5f640c", title: x.name, sub: "Place: its music, radio and sounds", open: () => openPage({ k: "in", id: x.name }) }]));
-    add("Sounds", best(IX.sounds, q, ["f", "fa"], (a, b) => b.n - a.n, 6).map(([fit, x]) => [fit + (world === x.realm ? 0 : .6), soundHit(x)]));
+    add("Places", Find.best([...IX.places.values()], q, ["f"], (a, b) => b.n - a.n, 3).map(([fit, x]) => [fit + .3, { icon: "pin", color: "#5f640c", title: x.name, sub: "Place: its music, radio and sounds", open: () => openPage({ k: "in", id: x.name }), play: () => playPage("in", x.name) }]));
+    add("Sounds", Find.best(IX.sounds, q, ["f", "fa"], (a, b) => b.n - a.n, 6).map(([fit, x]) => [fit + (world === x.realm ? 0 : .6), soundHit(x)]));
+  }
+  if (!out.length && IX && (only || AL.length)) { // nothing by that name: one a slip of the finger away
+    const l = [...(only ? Find.near(IX.rym, q, "f", (a, b) => b.play - a.play, 5).map(([d, r]) => [d, rymHit(r, only)]) : [...Find.near(G, q, "text", (a, b) => a.rank - b.rank, 3).map(([d, g]) => [d, genreHit(g)]), ...Find.near(AL, q, "f", (a, b) => b.many - a.many, 4).map(([d, a]) => [d + .1, artistHit(a)])])];
+    add("Did you mean", l.sort((a, b) => a[0] - b[0]));
   }
   return out.sort((a, b) => a.fit - b.fit);
 }
 let qTimer = 0, hitTurn = 0;
 const genresNamed = q => { const gr = parseQuery(q); let n = 0; for (const g of G) if (gr.some(x => x.every(t => t.test(g.text) !== t.not))) n++; return n; };
 function showHits() {
-  const q = $("q").value.trim(), t = ++hitTurn, box = $("hits"); if (q.length < 2) return hideHits();
+  const q = $("q").value.trim(), t = ++hitTurn, box = $("hits"); if (q.length < 2) return $("q").value ? void (box.hidden = true) : showRecent();
   const paint = () => {
     if (t !== hitTurn) return;
     const parts = searchAll(q), done = IX && AL.length, foot = [];
@@ -1671,9 +1655,17 @@ function showHits() {
   if (!AL.length) loadArtists().then(paint, () => {});
   if (!IX) loadIndex().then(paint, () => {});
 }
+function showRecent() { // the box is empty: what you looked for before
+  const l = Find.recent.list(), box = $("hits"); hitTurn++; if (!l.length) return void (box.hidden = true);
+  box.replaceChildren(el("div", { className: "foot" }, el("h3", { textContent: "Your last searches" }), btn("link", "Forget them", () => { Find.recent.clear(); hideHits(); })),
+    ...l.map(t => { const b = el("button", { className: "hit" }, el("i", { className: "tile" }, ic("clock")), el("span", {}, el("b", { textContent: t }))); b.onclick = () => { $("q").value = t; $("qClear").hidden = false; showHits(); }; return el("div", { className: "hrow" }, b); }));
+  box.hidden = false; box.scrollTop = 0; $("qClear").hidden = false;
+}
+$("hits").addEventListener("click", e => { if ($("q").value && e.target.closest(".hrow button")) Find.recent.add($("q").value); }, true); // it led somewhere: kept
+$("q").onfocus = () => { if (!$("q").value) showRecent(); };
 function hideHits() { hitTurn++; clearTimeout(qTimer); $("hits").hidden = true; $("q").value = ""; $("qClear").hidden = true; $("q").blur(); }
 $("q").oninput = () => { $("qClear").hidden = !$("q").value; clearTimeout(qTimer); qTimer = setTimeout(showHits, 160); };
-$("qClear").onclick = () => { hideHits(); $("q").focus(); };
+$("qClear").onclick = () => { const again = !!$("q").value; hideHits(); if (again) $("q").focus(); };
 $("q").addEventListener("keydown", e => { if (e.key === "Enter") { showHits(); $("q").blur(); } });
 function pickArtist(a) { // from an artist's page: shows only this artist's genres, and plays them
   closePage(true); world = "music"; if (!isExplore()) setMode("explore"); clearFilters(); S.artist = a; applyFilters(); LW.scrollTop = 0; exView = "list"; show("explore");

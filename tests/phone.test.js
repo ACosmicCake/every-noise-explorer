@@ -316,6 +316,14 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       expect((await hits(p, "hip hop"))[0] === "hip hop", "the exact name isn't first"); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
+    await check("a slip in a name gets Did you mean, and the last searches come back with an empty box", async () => {
+      const { p, ctx, errors } = await page(browser); await p.click("#t-explore");
+      const l = await hits(p, "radiohaed"); expect(/Did you mean/.test(await p.textContent("#hits")) && l.includes("Radiohead"), "no Radiohead: " + l.join(", ")); expect((await hits(p, "shoegazze"))[0] === "shoegaze", "no shoegaze");
+      await p.click("#hits .hit >> nth=0"); await p.waitForSelector("#page:not([hidden])"); await p.evaluate(() => __app.show("explore")); await p.click("#q");
+      expect(/Your last searches/.test(await p.textContent("#hits")), "no last searches"); await p.click("#hits .hit >> nth=0"); await p.waitForFunction(() => /shoegaze/.test([...document.querySelectorAll("#hits .hit b")].map(b => b.textContent).join()));
+      await p.fill("#q", ""); await p.click("#hits .link"); expect(await p.isHidden("#hits"), "they stay after Forget them"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
     await check("a part folded out in the filters stays open when something in it is pressed off again", async () => {
       const { p, ctx } = await page(browser, { storage: { "en-view": '"list"' } }); await p.click("#t-explore"); await p.click("#filterBtn");
       const d = "#sheetBody details", open = () => p.$eval(d, x => x.open); await p.click(d + " summary"); for (let i = 0; i < 3; i++) await p.click(d + " .pills button >> nth=0");

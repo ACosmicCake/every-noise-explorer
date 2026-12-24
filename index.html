@@ -9,7 +9,7 @@
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#faf8f7"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://p.scdn.co" crossorigin><link rel="preconnect" href="https://open.spotify.com"><link rel="dns-prefetch" href="https://api.spotify.com"><link rel="dns-prefetch" href="https://www.youtube.com"><link rel="dns-prefetch" href="https://www.googleapis.com"><!-- songs start sooner: the connections are ready before the first click -->
-<link rel="stylesheet" href="style.css?v=20261223h">
+<link rel="stylesheet" href="style.css?v=20261224c">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -81,7 +81,7 @@
   </div>
   <div class="search">
     <svg class="ic"><use href="#i-search"/></svg>
-    <input id="q" type="search" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits" aria-label="Search genres, artists, albums, sounds and places" placeholder="Search genres, artists, albums, sounds and places" title="Search everything (/)">
+    <input id="q" type="search" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits" aria-label="Search genres, artists, albums, sounds and places" placeholder="Search genres, artists, albums, sounds" title="Search everything (/)">
     <div id="hits" hidden></div>
   </div>
   <button id="favBtn" class="btn" aria-pressed="false" title="What you saved, what you heard, and picks for you"><svg class="ic"><use href="#i-lib"/></svg><span class="lbl">Library</span></button>
@@ -293,7 +293,8 @@
 <script src="sync.js?v=20261223f"></script>
 <script src="genre-links.js?v=20261211a"></script>
 <script src="places.js?v=20261223g"></script>
-<script src="app.js?v=20261224b"></script>
+<script src="find.js?v=20261224c"></script>
+<script src="app.js?v=20261224c"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {})); // sw.js: opens fast, works offline, installable</script>
 </body>
 </html>

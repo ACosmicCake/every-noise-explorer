@@ -16,7 +16,7 @@ import shutil
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "android", "app", "src", "main", "assets")
 DATA = ["genres.js", "extra.js", "history.js", "artists.js", "search.js", "worldmap.js"]
-LIBS = ["weird-metrics.js", "underground.js", "world.js", "apple.js", "archive.js", "yt.js", "sync.js", "rym.js", "genre-links.js", "places.js"]
+LIBS = ["weird-metrics.js", "underground.js", "world.js", "apple.js", "archive.js", "yt.js", "sync.js", "rym.js", "genre-links.js", "places.js", "find.js"]
 
 
 def fresh(path):

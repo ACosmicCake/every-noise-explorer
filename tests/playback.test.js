@@ -514,6 +514,23 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       expect(await p.getAttribute("#detail .face .fav", "aria-pressed") === "true", "Undo didn't put it back");
       expect(!errors.length, errors.join("; ")); await ctx.close();
     });
+
+    await check("the search forgives spacing, dots and slips, and offers the last searches", async () => {
+      const { p, ctx, errors } = await page(browser);
+      const found = async (q, want) => { await p.fill("#q", ""); await p.click("#q"); await p.keyboard.type(q); await p.waitForFunction(w => [...document.querySelectorAll("#hits .hit strong")].some(b => b.textContent === w), want, { timeout: 8000 }).catch(() => { throw new Error(q + " doesn't find " + want); }); };
+      for (const x of [["hiphop", "hip hop"], ["acdc", "AC/DC"], ["drum & bass", "drum and bass"], ["radiohead ok computer", "OK Computer"], ["radiohaed", "Radiohead"]]) await found(...x);
+      await p.keyboard.press("Enter"); await p.waitForFunction(() => /Radiohead/.test(document.querySelector("#detail").textContent));
+      await p.fill("#q", ""); await p.click("#q"); await p.waitForFunction(() => /Your last searches/.test(document.querySelector("#hits").textContent)); await p.click("#hits .hit >> nth=0");
+      await p.waitForFunction(() => /Did you mean/.test(document.querySelector("#hits").textContent)); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("the bar offers the song you left off at, and plays it", async () => {
+      const seed = await page(browser); await playSpotifySong(seed.p);
+      await seed.p.waitForFunction(() => JSON.parse(localStorage.getItem("en-history") || "[]").length > 0, null, { timeout: 15000 }); const h = await seed.p.evaluate(() => localStorage.getItem("en-history")), t = JSON.parse(h)[0].track; await seed.ctx.close();
+      const { p, ctx, errors } = await page(browser, { storage: { "en-history": h } });
+      expect(await p.textContent("#dTrack") === t, "the bar says " + await p.textContent("#dTrack")); expect(!(await p.isDisabled("#skip")), "Next is grey");
+      await p.click("#dPlay"); await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 8000 }); expect(await p.textContent("#dTrack") === t, "another song plays"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
   } finally {
     await browser.close(); server.kill();
   }
