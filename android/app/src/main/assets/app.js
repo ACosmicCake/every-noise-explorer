@@ -962,7 +962,7 @@ function glance(wait) {
     if (!seen || document.hidden) return; // visibility() starts it again
     let ok = true;
     if (!anyOn()) ok = await pickUp();
-    else if (SPP.on() && !outside && !spAlbum() && (soundsOn() || !(full && eng === SPP && SPP.current())) && !nowIs().on) { // something of the app's own is paused, not just starting
+    else if (SPP.on() && !outside && !spAlbum() && (soundsOn() || rymOn() || !(full && eng === SPP && SPP.current())) && !nowIs().on) { // something of the app's own is paused, not just starting
       const t = turn; if (quietFor === t) ok = await overPaused(t); else ok = false; quietFor = t;
     } else quietFor = -1;
     if (SPP.on()) glance(ok ? 8000 : 2000);
