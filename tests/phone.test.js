@@ -263,6 +263,36 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       expect(await p.evaluate(() => JSON.parse(localStorage.getItem("en-last")).s.i) === f.list[3], "another song"); expect(!f.on, "it started playing"); await ctx.close();
     });
 
+    const native = (p, ev) => p.evaluate(ev => fromNative(ev), ev), player = p => p.evaluate(() => JSON.parse(JSON.stringify(__player)));
+    await check("the notification while Spotify plays has the song, and its buttons pause, play, go on and keep", async () => {
+      const f = spotify(), { p, ctx, errors } = await page(browser, { storage: SP, routes: c => f.routes(c) }); await spGenre(p); await p.waitForTimeout(1500);
+      let P = await player(p); expect(P.following && P.sp.on && P.sp.title === await title(p) && P.sp.kept === 0, "it shows " + JSON.stringify(P.sp));
+      await native(p, "keep"); await p.waitForFunction(() => __player.sp.kept === 1, null, { timeout: 2000 });
+      await native(p, "sp-pause"); await p.waitForFunction(() => !__player.sp.on, null, { timeout: 3000 }); expect(!f.on, "Spotify plays on");
+      await native(p, "sp-pause"); await p.waitForTimeout(500); expect(!f.on, "a second Pause started it again");
+      await native(p, "sp-play"); await p.waitForFunction(() => __player.sp.on, null, { timeout: 3000 }); await p.waitForTimeout(300); expect(f.on, "Play did nothing");
+      const was = await title(p); await native(p, "sp-next"); await p.waitForFunction(t => __player.sp.title !== t && __player.sp.title === document.querySelector("#sTitle").textContent, was, { timeout: 4000 });
+      await native(p, "sp-prev"); await p.waitForFunction(t => __player.sp.title === t, was, { timeout: 4000 }); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("the notification while YouTube plays: a loading video counts as on, has its time, and pauses, plays and seeks", async () => {
+      const { p, ctx, errors } = await page(browser, {}); await p.evaluate(() => { // YouTube's player, faked: it loads until __yt.go()
+        const Y = window.__yt = { at: 0, st: -1, paused: 0, seeks: [], go() { Y.set(1); }, set(s) { Y.st = s; Y.o.events.onStateChange({ data: s }); } };
+        window.YT = { Player: function (el, o) { Y.o = o; Object.assign(this, { setVolume() {}, getVideoData: () => ({ video_id: o.videoId }), loadVideoById() { Y.set(3); }, cueVideoById() {}, playVideo() { Y.set(Y.at ? 1 : 3); }, pauseVideo() { Y.paused++; Y.set(2); }, stopVideo() {}, seekTo(s) { Y.at = s; Y.seeks.push(s); }, getCurrentTime: () => Y.at, getDuration: () => Y.at ? 240 : 0 }); setTimeout(() => o.events.onReady({ target: this })); } };
+      });
+      await p.evaluate(s => { const g = __app.G.find(x => x.slug === s); g.songs = [1, 2].map(i => ({ track: "Video " + i, artist: "Someone", track_id: "v" + i, preview: "", url: "", page: "", via: "", yt: "abcdefghijk" })); Object.assign(g, g.songs[0]); __app.startGenre(g); }, G.slug); await p.waitForFunction(() => window.__yt.st === 3, null, { timeout: 5000 }); await p.waitForTimeout(200);
+      let P = await player(p); expect(P.yt && P.yt.on && !P.at.runs, "a loading video shows " + JSON.stringify([P.yt, P.at])); expect(/^#/.test(P.look.color) && P.look.kept === 0, "no colour or heart");
+      await native(p, "ext-pause"); await p.waitForFunction(() => __player.yt && !__player.yt.on, null, { timeout: 2000 }); await p.evaluate(() => __yt.go()); await p.waitForTimeout(1200); expect(await p.evaluate(() => __yt.st === 2 && !__player.yt.on), "paused while loading, it started anyway");
+      await native(p, "ext-play"); await p.evaluate(() => { __yt.at = 30; __yt.go(); }); await p.waitForFunction(() => __player.yt.on && __player.at.runs && __player.at.ms >= 30000 && __player.at.length === 240000, null, { timeout: 4000 });
+      await native(p, "ext-seek:90000"); expect(await p.evaluate(() => __yt.seeks.at(-1)) === 90, "it didn't seek");
+      await native(p, "prev"); expect(await p.evaluate(() => __yt.seeks.at(-1)) === 0, "Back with nothing before it isn't from the top"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("with Keep playing off, the notification shows a preview that ended as paused", async () => {
+      const { p, ctx } = await page(browser, { storage: { "en-keep": false } }); await pick(p); await isOn(p); await p.evaluate(() => { __player.calls.length = 0; fromNative("ended"); });
+      await p.waitForTimeout(300); expect((await player(p)).calls.includes("pause"), "the player wasn't told"); await ctx.close();
+    });
+
     const canWake = async (p, f) => { await p.exposeFunction("wakeUp", () => { f.wakes = (f.wakes || 0) + 1; f.dev = "d9"; f.open = true; }); await p.evaluate(() => { Android.wakeSpotify = () => wakeUp(); }); };
     const btn = (p, label, ms) => p.waitForFunction(l => document.querySelector("#toggle").getAttribute("aria-label") === l, label, { timeout: ms });
     await check("Play after the phone closed Spotify opens it and goes on with the album", async () => {

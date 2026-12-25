@@ -428,9 +428,9 @@ function ytChosen(g) { // the video is known: no search, so no key is needed
   YTP.start(g.yt).catch(e => { if (t !== turn || playing !== g || g.track_id !== id) return; toast(e.message || "YouTube's player didn't start."); missed(g, id); });
 }
 function ytStart(g) { // look the song up on YouTube (once; it is remembered), play it there, or fall back to the preview
-  const id = g.track_id, t = turn; full = true; eng = YTP; stopNative(); SPP.stop(); renderNow();
-  const back = msg => { if (t !== turn || playing !== g || g.track_id !== id) return; if (msg) toast(msg); clip(g); };
-  (g.full ? Promise.resolve(g.full) : YTP.find(g)).then(v => { if (t !== turn || playing !== g || g.track_id !== id) return; if (!v) return back(""); const s = YTP.start(v); if (ytHold) YTP.pause(); return s.catch(e => back(e.message)); }, e => back(e.message));
+  const id = g.track_id, t = turn; full = true; eng = YTP; ytFinding = t; stopNative(); SPP.stop(); renderNow();
+  const back = msg => { if (ytFinding === t) ytFinding = 0; if (t !== turn || playing !== g || g.track_id !== id) return; if (msg) toast(msg); clip(g); };
+  (g.full ? Promise.resolve(g.full) : YTP.find(g)).then(v => { if (t !== turn || playing !== g || g.track_id !== id) return; if (!v) return back(""); ytFinding = 0; const s = YTP.start(v); if (ytHold) YTP.pause(); return s.catch(e => back(e.message)); }, e => back(e.message));
 }
 let asNew = false; // set while something from the queue, or "Play it now", starts: a genre already playing goes on to another song instead of pausing
 const anew = fn => { const was = asNew; asNew = true; try { return fn(); } finally { asNew = was; } };
@@ -501,7 +501,7 @@ function advanced() { // the player went on to the song it was handed
 
 // ---- when a song ends: the next in the list, the artist's next, a step further in the mode, or the genre's next
 function ended() {
-  if (!keep && !queue.length) return renderNow();
+  if (!keep && !queue.length) { if (nativeOn) NP.pause(); return renderNow(); } // nothing follows: the notification shows it paused
   goNext(true);
 }
 function next() {
@@ -1071,19 +1071,22 @@ function listNext(isAuto) { if (!ctx) return; if (ctx.at + 1 >= ctx.list.length)
 // ---- events from the phone's player (and the <audio> stand-in)
 window.fromNative = ev => {
   if (ev === "shown" || ev === "hidden") return visibility(ev === "shown");
+  if (ev === "keep") { const n = nowIs(); if (n.keep) { n.keep(); renderNow(); } return; } // the notification's heart
+  if (/^sp-/.test(ev)) return spDo(ev);
   if (extKey && /^(ext-|next$|prev$)/.test(ev)) return extDo(ev); // the lock screen's buttons, while YouTube has the sound
   if (window.Sounds && Sounds.on()) return Sounds.ev(ev); // the Sounds tab has the player
-  if (full) { if (ev === "playing") { NP.stop(); nativeOn = false; } if (ev === "next") next(); if (ev === "prev") goBack(); return; } // another player has it (and a preview that got going late stops)
+  if (full) { if (ev === "playing") { NP.stop(); nativeOn = false; } if (ev === "next") next(); if (ev === "prev") backOrTop(); return; } // another player has it (and a preview that got going late stops)
   if (ev === "advanced") return advanced();
   if (ev === "stuck") { toast("Can't reach the songs. Check the internet connection."); return renderNow(); }
   if (ev === "ended") return ended();
   if (ev === "error") return playing ? missed(playing, playing.track_id) : null;
   if (ev === "next") return next();
-  if (ev === "prev") return goBack();
+  if (ev === "prev") return backOrTop();
   if (ev === "playing" && !anyOn()) return void pickUp(); // Play pressed on the notification, after the page was made new
   if (ev === "playing") { if (outside) leaveOutside(true); began(); } // the app's own song, from the notification: Spotify makes way
   renderNow();
 };
+const backOrTop = () => { if (playing && !outside && !rymOn() && !back.length) (full ? eng : NP).seek(0); else goBack(); }; // Back on the lock screen with nothing before it: from the top, since the words that say so can't be seen there
 function visibility(on) { // YouTube plays on with the screen off or another app in front (the phone keeps the page and player awake)
   seen = on; SPP.seen(on); if (on) SPP.warm(); // back on screen: Spotify made ready before the next press of play
   if (on && ytHeld && full && eng === YTP) { ytHeld = false; YTP.resume(); }
@@ -1095,45 +1098,73 @@ function visibility(on) { // YouTube plays on with the screen off or another app
 }
 // ---- a YouTube player has the sound (an Every Noise song or a RYM album): the phone's media service shows it on the
 // lock screen and keeps the app awake; its buttons come back here as "ext-..." events, "next" and "prev"
-let extKey = "", extSrc = "";
+let extKey = "", extSrc = "", extTime = null;
+let ytFinding = 0, busyFrom = 0; // ytFinding: the turn whose video is being looked up
+function onItsWay() { // a video being looked up, or loading; not for ever, when the internet is gone
+  if (ytHold || !(ytFinding === turn && failed !== playing || YTP.loading())) { busyFrom = 0; return false; }
+  return Date.now() - (busyFrom ||= Date.now()) < 90000;
+}
 function extNow() {
   if (nativeOn && NP.on() || window.Sounds && Sounds.on()) return null; // the phone's own player has the sound
   const r = window.RYMMode && RYMMode.now && RYMMode.now(), rym = r && r.type === "youtube" ? r : null;
-  const en = full && eng === YTP && playing ? playing : null, enOn = en && !YTP.paused();
+  const en = full && eng === YTP && playing ? playing : null, enBusy = en && onItsWay(), enOn = en && (!YTP.paused() || enBusy); // a video on its way counts as on, or the phone falls asleep between two songs
   const song = s => s ? s.title : "";
-  if (rym && (rym.playing || !enOn)) return { src: "rym", t: song(rym.song) || rym.album, a: rym.artist, g: rym.song ? rym.album : rym.genre, on: !!rym.playing };
-  if (en) return { src: "en", t: en.track || en.genre, a: en.artist || "", g: en.genre || "", on: !!enOn };
+  if (rym && (rym.playing || !enOn)) return { src: "rym", t: song(rym.song) || rym.album, a: rym.artist, g: rym.song ? rym.album : rym.genre, on: !!rym.playing, runs: !!rym.playing, time: () => { const p = RYMMode.progress && RYMMode.progress(); return p ? [p.pos, p.dur] : [0, 0]; } };
+  if (en) return { src: "en", t: en.track || en.genre, a: en.artist || "", g: en.genre || "", on: !!enOn, runs: !YTP.paused(), time: () => YTP.paused() && enBusy ? [0, 0] : [YTP.pos(), YTP.dur()] };
   return null;
 }
-let followed = false, idleAt = 0;
+let followed = false, idleAt = 0, followKey = "", lookKey = "";
+const hexOf = c => /^#[0-9a-f]{6}$/i.test(c || "") ? c : "", keptOf = n => n.keep ? n.kept ? 1 : 0 : -1; // for the notification: its colour and its heart
 function syncFollow() { // while Spotify plays, a small notification keeps Android from putting this page to sleep, so it goes on following
   if (!NATIVE || !NATIVE.follow) return;
   const on = !!outside && outside.on || spAlbum() && RYMMode.now().playing || !!playing && full && eng === SPP && !SPP.paused();
   if (on) idleAt = 0; else if (followed) idleAt ||= Date.now();
-  const want = on || followed && !seen && Date.now() - idleAt < 600000; // paused with the app out of sight: for ten minutes more, since it can't be started again from there
-  if (want !== followed) { followed = want; NATIVE.follow(want); }
+  const its = !!outside || spAlbum() || !!playing && full && eng === SPP; // what is shown is Spotify's, playing or not
+  const want = on || followed && (its || !seen) && Date.now() - idleAt < 600000; // paused: for ten minutes more, so its Play stays there; out of sight it can't be started again
+  if (want !== followed) { followed = want; followKey = ""; NATIVE.follow(want); }
+  if (!want || !NATIVE.followNow) return;
+  const n = its && !soundsOn() ? nowIs() : {}, /* {}: something else plays, with its own buttons */ key = [n.title, n.by, on, keptOf(n), n.color].join("|");
+  if (key !== followKey) { followKey = key; NATIVE.followNow(n.title || "", n.by || "", on, keptOf(n), hexOf(n.color)); }
 }
 setInterval(syncFollow, 30000);
+function spDo(ev) { // the buttons of the notification shown while Spotify plays
+  followKey = ""; // the button already shows the new state: say again how it is
+  if (ev === "sp-next") next(); else if (ev === "sp-prev") backOrTop();
+  else if (!!nowIs().on !== (ev === "sp-play")) toggle();
+  renderNow(); setTimeout(syncFollow, 1500);
+}
 function syncExt() {
   syncFollow();
   if (!NATIVE || !NATIVE.ytNow) return;
+  if (NATIVE.look) { const n = nowIs(), look = hexOf(n.color) + "|" + keptOf(n); if (look !== lookKey) { lookKey = look; NATIVE.look(hexOf(n.color), keptOf(n)); } }
   const x = extNow(), key = x ? [x.src, x.t, x.a, x.g, x.on].join("|") : "";
-  if (key === extKey) return;
-  extKey = key; extSrc = x ? x.src : "";
+  if (key === extKey) return syncTime();
+  extKey = key; extTime = null; extSrc = x ? x.src : "";
   if (x) NATIVE.ytNow(x.t || "", x.a || "", x.g || "", x.on); else NATIVE.ytEnd();
+  syncTime();
 }
+function syncTime() { // the lock screen's bar: told only when the video isn't where it would be by now
+  const x = extKey && NATIVE.ytAt && extNow(); if (!x) return;
+  const [p, d] = x.time(), was = extTime, due = was ? was.p + (was.runs ? (Date.now() - was.at) / 1000 : 0) : 0;
+  if (was && was.runs === x.runs && Math.abs(was.d - d) < 1 && Math.abs(due - p) < 2) return;
+  extTime = { p, d, runs: x.runs, at: Date.now() };
+  NATIVE.ytAt(Math.round(p * 1000), Math.round(d * 1000), x.runs);
+}
+if (NATIVE) setInterval(() => { if (extKey) syncExt(); }, 2000);
 function extDo(ev) {
   const x = extNow(); if (!x) return;
+  if (/^ext-seek:/.test(ev)) { const s = +ev.slice(9) / 1000; if (x.src === "rym") RYMMode.seek(s); else YTP.seek(s); extTime = { ...x, p: s, d: x.time()[1], at: Date.now() }; return void setTimeout(syncTime, 1500); }
   const want = ev === "ext-play" ? true : ev === "ext-pause" ? false : null;
   if (outside && !x.on && want !== false && /^ext-/.test(ev)) leaveOutside(true); // the video goes on, over what Spotify plays
   if (x.src === "rym") {
     if (ev === "next" || ev === "prev") RYMMode.skipSong(ev === "next" ? 1 : -1);
     else if (want === null || want !== x.on) RYMMode.toggle();
   } else {
-    if (ev === "next") next(); else if (ev === "prev") goBack();
+    if (ev === "next") next(); else if (ev === "prev") backOrTop();
+    else if (want === false) { pauseAll(); renderNow(); } // also one that is still loading
     else if (want === null || want !== x.on) play(playing);
   }
-  setTimeout(syncExt, 400);
+  setTimeout(() => { extKey = extKey && "?"; syncExt(); }, 900); // the button already shows the new state: say again how it is
 }
 addEventListener("rym-now", () => syncExt());
 document.addEventListener("visibilitychange", () => { if (!NATIVE) visibility(!document.hidden); });

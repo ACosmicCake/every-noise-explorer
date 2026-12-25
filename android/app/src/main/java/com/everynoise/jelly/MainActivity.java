@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
@@ -65,8 +66,26 @@ public class MainActivity extends Activity implements PlayerService.Listener {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1); // for the controls on the lock screen
     }
 
-    private boolean youTube, following; // what the page has to stay awake for
-    private void keepPage() { if (web != null) web.keepAlive(youTube || following); }
+    private boolean youTube, following, asked; // what the page has to stay awake for
+    private void keepPage() { if (web != null) web.keepAlive(youTube || following || asked); }
+
+    private PowerManager.WakeLock awake;
+    private final Runnable answered = () -> { asked = false; keepPage(); };
+    /** The page has to find the next song, or answer a button on the lock screen: awake for as long as that takes. */
+    private void askPage() {
+        if (awake == null) { awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EveryNoise:next"); awake.setReferenceCounted(false); }
+        awake.acquire(20000);
+        asked = true; keepPage();
+        main.removeCallbacks(answered);
+        main.postDelayed(answered, 20000);
+    }
+
+    /** Starts a player's service. From the background Android can refuse one in the foreground: then a plain one, which
+     *  it allows while the app still counts as in use (Spotify being followed). */
+    private void startPlayer(Intent i) {
+        try { startForegroundService(i); }
+        catch (RuntimeException e) { try { startService(i); } catch (RuntimeException x) { /* not allowed: the next press starts it */ } }
+    }
 
     /** The page, made new: at the start, and again if Android stopped it. */
     private void freshPage() {
@@ -153,10 +172,15 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         catch (ActivityNotFoundException e) { /* nothing on the phone opens it */ }
     }
 
-    /** From the player: "playing", "state", "advanced", "ended", "error", "next", "prev" or "stuck"; from here: "shown", "hidden". */
+    /** From the player: "playing", "state", "advanced", "ended", "error", "next", "prev", "keep", "ext-..." or "stuck"; from the
+     *  one that follows Spotify: "sp-..."; from here: "shown", "hidden". "idle" is for this screen: paused for so long that the player stopped. */
     @Override
     public void event(String ev) {
-        main.post(() -> { if (web != null) web.evaluateJavascript("window.fromNative && fromNative('" + ev + "')", null); });
+        main.post(() -> {
+            if (ev.equals("idle")) { youTube = false; keepPage(); return; } // the page may sleep again
+            if (!ev.equals("shown") && !ev.equals("hidden") && !ev.equals("state") && !ev.equals("playing")) askPage();
+            if (web != null) web.evaluateJavascript("window.fromNative && fromNative('" + ev + "')", null);
+        });
     }
 
     @Override
@@ -182,6 +206,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     protected void onDestroy() {
         if (PlayerService.listener == this) PlayerService.listener = null;
         if (isFinishing()) stopService(new Intent(this, PlayerService.class));
+        else if (PlayerService.me != null) PlayerService.me.endExternal(); // YouTube stops with the page
+        main.removeCallbacksAndMessages(null);
         stopService(new Intent(this, FollowService.class));
         rym.destroy();
         if (web != null) web.destroy();
@@ -198,7 +224,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
                 if (p != null) { p.play(url, title, artist, genre); return; }
                 Intent i = new Intent(MainActivity.this, PlayerService.class).setAction(PlayerService.PLAY)
                         .putExtra("url", url).putExtra("title", title).putExtra("artist", artist).putExtra("genre", genre);
-                try { startForegroundService(i); } catch (RuntimeException e) { /* not allowed from the background: the next press starts it */ }
+                startPlayer(i);
             });
         }
 
@@ -207,14 +233,23 @@ public class MainActivity extends Activity implements PlayerService.Listener {
             main.post(() -> {
                 PlayerService p = PlayerService.me;
                 if (p != null) p.external(title, artist, genre, on);
-                else if (on) {
-                    try {
-                        startForegroundService(new Intent(MainActivity.this, PlayerService.class).setAction(PlayerService.EXT)
-                                .putExtra("title", title).putExtra("artist", artist).putExtra("genre", genre).putExtra("on", true));
-                    } catch (RuntimeException e) { /* not allowed from the background */ }
-                }
+                else if (on) startPlayer(new Intent(MainActivity.this, PlayerService.class).setAction(PlayerService.EXT)
+                        .putExtra("title", title).putExtra("artist", artist).putExtra("genre", genre).putExtra("on", true));
                 youTube = on || p != null; keepPage(); // YouTube goes on when the app is behind another app
             });
+        }
+
+        @JavascriptInterface
+        public void ytAt(int ms, int length, boolean running) { main.post(() -> { if (PlayerService.me != null) PlayerService.me.extTime(ms, length, running); }); }
+
+        /** The colour ("#rrggbb" or "") of what plays, and whether it is in the Library (1, 0, or -1 when it can't be). */
+        @JavascriptInterface
+        public void look(String color, int kept) { main.post(() -> PlayerService.look(color, kept)); }
+
+        /** What Spotify plays, for the notification with this app's own buttons. */
+        @JavascriptInterface
+        public void followNow(String title, String artist, boolean on, int kept, String color) {
+            main.post(() -> FollowService.now(title, artist, on, kept, color));
         }
 
         /** Spotify plays, and the page follows it: keep the page awake while another app is in front or the screen is off. */
@@ -241,7 +276,13 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         }
 
         @JavascriptInterface
-        public void toggle() { main.post(() -> { if (PlayerService.me != null) PlayerService.me.toggle(); }); }
+        public void toggle() {
+            main.post(() -> {
+                if (PlayerService.me != null) { PlayerService.me.toggle(); return; }
+                Intent i = PlayerService.again(MainActivity.this); // paused so long ago that the service stopped
+                if (i != null) startPlayer(i);
+            });
+        }
 
         @JavascriptInterface
         public void pause() { main.post(() -> { if (PlayerService.me != null) PlayerService.me.pause(); }); }
