@@ -2,4 +2,5 @@
 <resources>
     <color name="base">#FF0D0D10</color>
     <color name="icon_bg">#FF16161B</color>
+    <color name="note_ink">#DE000000</color> <!-- the buttons in the notification shown while Spotify plays; white at night -->
 </resources>

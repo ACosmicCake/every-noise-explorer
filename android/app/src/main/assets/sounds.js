@@ -309,7 +309,7 @@ async function neighbour() { // Keep playing, at the end of a list: a sound from
 }
 function goOn() {
   if (K.queue.any()) return K.queue.run();
-  if (!K.keep()) { paint(); return K.renderNow(); }
+  if (!K.keep()) { if (NATIVE) NATIVE.pause(); paint(); return K.renderNow(); }
   const nx = nextIn(cur, how(cur).live);
   if (nx) return playItem(nx, list);
   if (!how(cur).live) return neighbour();

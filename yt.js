@@ -124,7 +124,7 @@ const Y = window.YouTubePlayer = {
   find, start,
   warm() { if (Y.on() && !player && !making) make("").catch(() => {}); }, // YouTube's player made while nothing waits for it
   prefind(g) { if (Y.ready() && g && g.artist && g.track && !(songKey(g.artist, g.track) in ids)) find(g).catch(() => {}); }, // the next song's video, looked up while this one plays
-  paused: () => st !== "playing", begun: () => begun,
+  paused: () => st !== "playing", begun: () => begun, loading: () => !hold && st === "loading",
   pos: () => { try { return player ? player.getCurrentTime() || 0 : 0; } catch { return 0; } },
   dur: () => { try { return player ? player.getDuration() || 0 : 0; } catch { return 0; } },
   pause() { if (!want) return; hold = true; st = "paused"; if (player) try { player.pauseVideo(); } catch {} tell("onchange"); },
