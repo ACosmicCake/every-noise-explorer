@@ -229,7 +229,7 @@ details[open] > summary::after { content: "−"; }
 
 /* ---------- mini player, nav, sheet, toast */
 #mini { position: absolute; left: 6px; right: 6px; bottom: calc(var(--nav) + 4px); height: 42px; z-index: 4; display: flex; align-items: center; border-radius: 14px; background: var(--accent); color: var(--on); overflow: hidden; box-shadow: 0 6px 20px rgb(0 0 0 / .4); transition: background .35s; }
-#miniBar { position: absolute; left: 0; bottom: 0; height: 2px; width: var(--p, 0%); background: currentColor; opacity: .75; transition: width .5s linear; pointer-events: none; }
+#miniBar { position: absolute; left: 0; bottom: 0; height: 2px; width: var(--p, 0%); background: currentColor; opacity: .75; pointer-events: none; }
 .miniBtn[hidden] { display: none; }
 /* the YouTube video rides along into the small player: edge to edge on top, 16:9, at most 200 px tall; it can be folded away */
 body.mini.minivid { --vidH: min(200px, calc((100vw - 12px) * 9 / 16)); --mini: calc(var(--vidH) + 50px); }
@@ -364,11 +364,12 @@ body .rymAlbum.on .rymATitle, body .rymAKind, body .rymStar, body .rymSongs li.o
 .pBar { position: sticky; top: 0; z-index: 3; height: 0; } .pBar > div { display: none; align-items: center; height: 34px; background: var(--base); } .past .pBar > div { display: flex; } .past .tabs { top: 33px; }
 .pBarName { flex: 1; min-width: 0; height: 34px; padding-right: 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 650; font-size: 14px; }
 /* the keyboard is up: all of what is left is for what you type */
-body.typing { --nav: 0px; --mini: 0px !important; } body.typing nav, body.typing #mini { display: none; }
+body.typing { --nav: 0px; --mini: 0px !important; } body.typing nav, body.typing #mini { display: none; } .hits:not([hidden]) ~ * { visibility: hidden; }
 @media (max-width: 319px) {
   .pHead { padding: 2px 6px 10px; } .pHead .what { margin: -27px 44px 9px; } .pHead h1 { font-size: 22px; } .pActs { margin-top: 7px; } .tabs button { min-height: 38px; }
   #face { min-height: 44px; } .showBtn { padding: 0 7px !important; font-size: 11px !important; }
   #mini:not(.vid) .miniOpen i { display: none; } #mini:not(.vid) .miniOpen { padding-left: 12px; }
+  #mini.vid.folded .miniOpen i { display: none; } #mini.vid .miniOpen { padding: 0 0 0 11px !important; } #mini.vid .miniBtn { width: 30px; } #mini:not(.vid) .miniBtn { width: 36px; }
 }
 /* a small screen with a video: everything that steers it in one row under it, so nothing has to be scrolled to */
 @media (max-width: 319px), (max-height: 559px) {

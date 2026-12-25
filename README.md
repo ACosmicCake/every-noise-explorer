@@ -40,7 +40,7 @@ To run your own copy, double-click `Start Every Noise.bat` (needed for Spotify),
 - **Where they began** (fourth view button): a world map shaded by how many genres among the results began in each country (829 genres have one). Scroll or pinch to zoom, drag to move, or use the + and − buttons, so small countries can be picked; click a country for its genres. Russia's far east and Fiji, which cross the 180° line, are drawn at the map's left edge. Both views follow the filters and modes.
 - **List**: the same results as a sortable table. **Download these results** in Settings saves them as CSV.
 - Filters are kept in the address bar, so a link reproduces the view.
-- Keys: `Space` play or pause, `J` next song in this genre, `X` random song, `R` stop after this one, or go on, `N` random genre from the results, `P` previous, `S` save to Spotify, `/` search, `F` filters, `W` Weird, `U` Underground, `G` World, `Esc` close.
+- Keys: `Space` play or pause, `J` next song in this genre, `X` random song, `R` stop after this one, or go on, `N` random genre from the results, `P` previous, `S` save to Spotify, left and right arrows 10 seconds back or on, `,` and `.` a song back or on in an album, `/` search, `F` filters, `W` Weird, `U` Underground, `G` World, `?` the list of keys, `Esc` close.
 
 ## Weird mode
 

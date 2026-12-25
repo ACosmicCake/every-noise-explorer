@@ -1612,7 +1612,7 @@ const loadIndex = () => ixAsked ||= script("data/search.js", () => {
   const rym = d.rym.map(l => { const [slug, name, play, n, near] = l.split("\t"); return { slug, name, f: fold(name), play: +play, n: +n, near }; });
   const albums = d.albums.map(l => { const [album, artist, year, play, ratings, in_] = l.split("\t"); return { album, artist, year, play: !!play, ratings: +ratings || 0, in_, f: fold(album), fa: fold(artist), get at() { return this.in_.split(",").map(x => { const [i, rank] = x.split(":"); return { g: rym[parseInt(i, 36)], rank: +rank }; }); } }; });
   const sounds = Object.entries(d.sounds).flatMap(([realm, list]) => list.map(l => { const [id, name, alt, top, n, country, says] = l.split("\t"); return { realm, id, name, alt, top, n: +n, country, says: says ? says.split(",") : [], f: fold(name), fa: fold(alt) }; }));
-  return IX = { rym, albums, sounds, places: placesOf(d.places, sounds) };
+  return IX = { rym, albums, artists: Find.artistsOf(albums), sounds, places: placesOf(d.places, sounds) };
 }).catch(e => { ixAsked = null; throw e; });
 const albumKey = (slug, a) => { const f = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim(); return "a|" + slug + "|" + f(a.artist) + "|" + f(a.album); }; // as rym.js names it
 const plus = (...t) => t.filter(Boolean).join(" · ");
@@ -1620,22 +1620,26 @@ const rymHit = (r, only) => ({ icon: "disc", color: rymColor(r.slug), title: r.n
 const artistHit = a => ({ icon: "person", color: "#7a5283", title: a.n, sub: [...a.set].map(i => G[i].genre).slice(0, 3).join(", ") + (a.set.size > 3 ? ` and ${a.set.size - 3} more` : ""), open: () => openPage({ k: "who", id: a.n }), play: () => playArtist(G[[...a.set][0]], a.n) });
 const soundHit = x => ({ icon: x.realm, color: REALM_TINT[x.realm], title: x.name, sub: plus(REALM_SAY[x.realm], x.top && x.top !== x.name ? x.top : "", x.alt && x.alt !== x.top && x.alt !== x.name ? x.alt : ""), open: () => Sounds.openFav({ r: x.realm, node: x.id }), play: () => Sounds.playNode(x.realm, x.id) });
 const albumHit = (a, sub) => ({ icon: "disc", color: rymColor(a.at[0].g.slug), title: a.album, sub: sub || plus(a.artist, a.year), open: () => openPage({ k: "album", id: a.album, by: a.artist }), play: a.play ? () => playRym(a.at[0].g.slug, albumKey(a.at[0].g.slug, a)) : null, on: () => rymOn() && RYMMode.now().album === a.album });
+const makerHit = a => { const x = byThem(a.f).find(y => y.play); return { icon: "person", color: "#7a5283", title: a.name, sub: plural(a.n, "album") + " on RYM", open: () => openPage({ k: "who", id: a.name }), play: x ? albumHit(x).play : null }; }; // someone known by their albums only
+const placeHit = x => ({ icon: "pin", color: "#5f640c", title: x.name, sub: "Place: its music, radio and sounds", open: () => openPage({ k: "in", id: x.name }), play: () => playPage("in", x.name) });
 function searchAll(raw) { // -> [{ name, rows, fit }], the best fitting kind first
-  const q = fold(raw.trim()), only = isRym() && world === "music", out = [], genres = [], had = new Set();
+  const q = fold(raw.trim()), only = isRym() && world === "music", out = [], genres = [], had = new Set(), byKnown = (a, b) => b.many - a.many, makers = !IX || !hasRym() ? [] : only ? IX.artists : IX.artists.filter(a => !findArtist(a.name));
   const add = (name, list) => { if (list.length) out.push({ name, rows: list.map(x => x[1]), fit: list[0][0] }); };
   if (!only) for (const [fit, g] of Find.best(G, q, ["text"], (a, b) => a.rank - b.rank, 5)) { had.add(EN_GENRES.key(g.genre)); genres.push([fit, genreHit(g)]); }
   if (IX && hasRym()) for (const [fit, r] of Find.best(IX.rym, q, ["f"], (a, b) => b.play - a.play, 6)) if (!had.has(EN_GENRES.key(r.name))) genres.push([fit + .5, rymHit(r, only)]);
   add("Genres", genres.sort((a, b) => a[0] - b[0]).slice(0, 5));
   let albums = IX && hasRym() ? Find.best(IX.albums, q, ["f", "fa"], (a, b) => b.ratings - a.ratings, 4) : []; if (IX && hasRym() && !albums.length) albums = Find.albumsBy(IX.albums, q, 4);
   add("Albums", albums.map(([fit, a]) => [fit + (Find.fits(a.f, q) === fit ? .2 : .4), albumHit(a)]));
-  if (!only) add("Artists", Find.best(AL, q, ["f"], (a, b) => b.many - a.many || a.n.length - b.n.length, 4).map(([fit, a]) => [fit + .1, artistHit(a)]));
+  add("Artists", [...(only ? [] : Find.best(AL, q, ["f"], (a, b) => b.many - a.many || a.n.length - b.n.length, 4).map(([fit, a]) => [fit + .1, artistHit(a)])), ...Find.best(makers, q, ["f"], byKnown, 4).map(([fit, a]) => [fit + (only ? .1 : .15), makerHit(a)])].sort((a, b) => a[0] - b[0]).slice(0, 4));
   if (IX && !only) {
-    add("Places", Find.best([...IX.places.values()], q, ["f"], (a, b) => b.n - a.n, 3).map(([fit, x]) => [fit + .3, { icon: "pin", color: "#5f640c", title: x.name, sub: "Place: its music, radio and sounds", open: () => openPage({ k: "in", id: x.name }), play: () => playPage("in", x.name) }]));
+    add("Places", Find.best([...IX.places.values()], q, ["f"], (a, b) => b.n - a.n, 3).map(([fit, x]) => [fit + .3, placeHit(x)]));
     add("Sounds", Find.best(IX.sounds, q, ["f", "fa"], (a, b) => b.n - a.n, 6).map(([fit, x]) => [fit + (world === x.realm ? 0 : .6), soundHit(x)]));
   }
   if (!out.length && IX && (only || AL.length)) { // nothing by that name: one a slip of the finger away
-    const l = [...(only ? Find.near(IX.rym, q, "f", (a, b) => b.play - a.play, 5).map(([d, r]) => [d, rymHit(r, only)]) : [...Find.near(G, q, "text", (a, b) => a.rank - b.rank, 3).map(([d, g]) => [d, genreHit(g)]), ...Find.near(AL, q, "f", (a, b) => b.many - a.many, 4).map(([d, a]) => [d + .1, artistHit(a)])])];
-    add("Did you mean", l.sort((a, b) => a[0] - b[0]));
+    const near = (list, key, by, n, less, hit) => Find.near(list, q, key, by, n).map(([d, x]) => [d + less, hit(x)]);
+    const l = [...(only ? near(IX.rym, "f", (a, b) => b.play - a.play, 4, 0, r => rymHit(r, only)) : [...near(G, "text", (a, b) => a.rank - b.rank, 3, 0, genreHit), ...near(AL, "f", byKnown, 4, .1, artistHit), ...near([...IX.places.values()], "f", (a, b) => b.n - a.n, 2, .3, placeHit), ...near(IX.sounds, "f", (a, b) => b.n - a.n, 2, .6, soundHit)]),
+      ...near(makers, "f", byKnown, 3, .2, makerHit), ...(hasRym() ? near(IX.albums, "f", (a, b) => b.ratings - a.ratings, 3, .4, a => albumHit(a)) : [])];
+    add("Did you mean", l.sort((a, b) => a[0] - b[0]).slice(0, 8));
   }
   return out.sort((a, b) => a.fit - b.fit);
 }
@@ -1647,7 +1651,7 @@ function showHits() {
     if (t !== hitTurn) return;
     const parts = searchAll(q), done = IX && AL.length, foot = [];
     if (world !== "music") foot.push(btn("btn wide", `Everything in ${REALM_SAY[world]} with “${q}”`, () => { hideHits(); Sounds.search(world, q); }, world));
-    else { const n = isRym() ? RYMMode.all().filter(g => (g.name || "").toLowerCase().includes(q.toLowerCase())).length : genresNamed(q); if (!parts.length && done && isRym()) foot.push(btn("btn wide", "Look in all genres", () => { setMode("explore"); $("q").value = q; $("qClear").hidden = false; showHits(); }, "search")); if (n) foot.push(btn("btn wide", `Show only the ${plural(n, "genre")} with “${q}” in the name`, () => { hideHits(); S.q = q; refilter(); }, "filter")); }
+    else { const n = isRym() ? RYMMode.all().filter(g => (g.name || "").toLowerCase().includes(q.toLowerCase())).length : genresNamed(q); if (done && isRym() && (!parts.length || parts[0].name === "Did you mean")) foot.push(btn("btn wide", "Look in all genres", () => { setMode("explore"); $("q").value = q; $("qClear").hidden = false; showHits(); }, "search")); if (n) foot.push(btn("btn wide", `Show only the ${plural(n, "genre")} with “${q}” in the name`, () => { hideHits(); S.q = q; refilter(); }, "filter")); }
     box.replaceChildren(...parts.flatMap(p => [el("h3", { textContent: p.name }), ...p.rows.map(hitRow)]), ...(parts.length ? [] : [el("p", { className: "empty", textContent: done ? `Nothing here is called “${q}”.` : "Searching…" })]), ...foot);
     box.hidden = false; markRows();
   };
