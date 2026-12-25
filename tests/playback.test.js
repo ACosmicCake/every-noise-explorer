@@ -524,6 +524,36 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.waitForFunction(() => /Did you mean/.test(document.querySelector("#hits").textContent)); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
+    await check("Only RYM's search has artists, also for a slip in their name", async () => {
+      const { p, ctx, errors } = await page(browser); await p.evaluate(() => document.querySelector("#mRym").click()); await p.waitForFunction(() => /Only RYM/.test(document.querySelector("#showLbl").textContent));
+      await p.click("#q"); await p.keyboard.type("radiohaed"); await p.waitForFunction(() => /Did you mean/.test(document.querySelector("#hits").textContent) && document.querySelector("#hits .hit strong").textContent === "Radiohead", null, { timeout: 8000 });
+      expect(await p.locator("#hits .link:has-text('Look in all genres')").count(), "no way to all genres"); await p.keyboard.press("Enter"); await p.waitForFunction(() => /OK Computer/.test(document.querySelector("#detail").textContent), null, { timeout: 8000 });
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("nothing on screen says null: Only RYM's Tune panel, and a sound map under the mouse", async () => {
+      const { p, ctx, errors } = await page(browser); await p.evaluate(() => document.querySelector("#mRym").click()); await p.waitForSelector("#rymPanel h3", { state: "attached" }); await p.waitForTimeout(500);
+      expect(!/null/.test(await p.textContent("#rymPanel")), "in Tune"); await p.click("#realmMenu [data-realm=earth]"); await p.waitForTimeout(2500); let tips = 0; const { width: w, height: h } = p.viewportSize();
+      for (let x = .25; x < .8; x += .06) for (let y = .25; y < .75; y += .1) { await p.mouse.move(w * x, h * y); const s = await p.evaluate(() => (() => { const t = document.querySelector("#rTip"); return t && !t.hidden ? t.textContent : ""; })()); if (s) tips++; expect(!/null/.test(s), "a label says " + s); }
+      expect(tips, "no label came up"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("two tabs keep one Library: a heart in one doesn't write over the other's", async () => {
+      const { p, ctx, errors } = await page(browser), q = await ctx.newPage(); q.on("pageerror", e => errors.push(e.message));
+      await p.goto(BASE + "#genre=shoegaze"); await p.waitForSelector("#gFav"); await q.goto(BASE + "#genre=slowcore"); await q.waitForSelector("#gFav");
+      await p.click("#gFav"); await q.waitForTimeout(300); await q.click("#gFav"); await p.waitForTimeout(300);
+      const l = await p.evaluate(() => JSON.parse(localStorage.getItem("en-fav-genres"))); expect(l.length === 2, "kept: " + l); await p.click("#favBtn"); await p.waitForFunction(() => /slowcore/.test(document.querySelector("#favList").textContent) && /shoegaze/.test(document.querySelector("#favList").textContent), null, { timeout: 4000 });
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("the arrow keys go 10 seconds back or on, and ? shows the keys", async () => {
+      const { p, ctx, errors } = await page(browser);
+      await ctx.route(/^https:\/\/(p\.scdn\.co|audio-ssl\.itunes\.apple\.com)\//, r => { const from = +(/bytes=(\d+)/.exec(r.request().headers().range || "") || [0, 0])[1]; r.fulfill({ status: 206, contentType: "audio/wav", headers: { "accept-ranges": "bytes", "content-range": `bytes ${from}-${AUDIO.length - 1}/${AUDIO.length}`, "access-control-allow-origin": "*" }, body: AUDIO.subarray(from) }); }); // a server that can be asked for a later part
+      await playSpotifySong(p); await p.waitForFunction(() => /^0:0[1-9]/.test(document.querySelector("#tPos").textContent), null, { timeout: 8000 }); await p.evaluate(() => document.activeElement.blur());
+      await p.keyboard.press("ArrowRight"); await p.waitForFunction(() => /^0:1\d/.test(document.querySelector("#tPos").textContent), null, { timeout: 3000 }); await p.keyboard.press("ArrowLeft"); await p.waitForFunction(() => /^0:0\d/.test(document.querySelector("#tPos").textContent), null, { timeout: 3000 });
+      await p.keyboard.press("?"); expect(await p.isVisible("#aboutDialog"), "no help"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
     await check("the bar offers the song you left off at, and plays it", async () => {
       const seed = await page(browser); await playSpotifySong(seed.p);
       await seed.p.waitForFunction(() => JSON.parse(localStorage.getItem("en-history") || "[]").length > 0, null, { timeout: 15000 }); const h = await seed.p.evaluate(() => localStorage.getItem("en-history")), t = JSON.parse(h)[0].track; await seed.ctx.close();

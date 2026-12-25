@@ -1229,7 +1229,7 @@ function pulse() { // runs only while something is playing
     if (!full && audio.duration && !audio.paused) { const n = Math.min(BARS - 1, Math.floor(audio.currentTime / audio.duration * BARS)); peaks[n] = Math.max(peaks[n], Math.min(1, Math.sqrt(s / wav.length) / 42 / Math.max(.15, audio.volume))); }
   }
   drawWave(); if (S.view === "map") paintFx();
-  if (!isPaused() && !document.hidden) beat = requestAnimationFrame(pulse);
+  if (!isPaused() && !document.hidden) beat = full ? setTimeout(pulse, 250) : requestAnimationFrame(pulse); // a whole song has no waveform to follow, only the time: four times a second will do
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !isPaused() && !beat) beat = requestAnimationFrame(pulse); });
 const wc = $("wave").getContext("2d");
@@ -1315,13 +1315,30 @@ function mediaSync() {
   const snd = soundBar() && window.EN_REALM ? EN_REALM.now() : null, rym = soundBar() || rymBar(), n = snd ? { album: snd.title, artist: snd.by, genre: snd.where, playing: snd.playing } : rymBar() && window.RYMMode && RYMMode.now(), g = rym ? null : dockG();
   const title = rym ? n && n.album : g && g.track, artist = rym ? n && n.artist : g && g.artist, album = rym ? n && n.genre : g && g.genre;
   const key = [title, artist, album].join("|");
-  if (key !== msKey) { msKey = key; try { MS.metadata = title ? new MediaMetadata({ title, artist: artist || "", album: album || "", artwork: [{ src: "logo.svg", sizes: "any", type: "image/svg+xml" }] }) : null; } catch {} }
+  if (key !== msKey) { msKey = key; try { MS.metadata = title ? new MediaMetadata({ title, artist: artist || "", album: album || "", artwork: [{ src: "icon-192.png", sizes: "192x192", type: "image/png" }, { src: "icon-512.png", sizes: "512x512", type: "image/png" }] }) : null; } catch {} }
   try { MS.playbackState = !(title) ? "none" : (rym ? n && n.playing : isOn(g)) ? "playing" : "paused"; } catch {}
+  mediaPlace();
 }
+// what the bar plays, whoever plays it: [where, how long], or null when it can't be told (a radio station), and a jump in it
+const barTime = () => {
+  if (soundBar()) return window.EN_REALM ? EN_REALM.time() : null;
+  if (rymBar()) { const pr = window.RYMMode && RYMMode.progress && RYMMode.progress(); return pr && pr.dur ? [pr.pos, pr.dur] : null; }
+  return playing && dur() > 0 && isFinite(dur()) ? [pos(), dur()] : null;
+};
+function barSeek(s) {
+  if (soundBar()) { if (window.EN_REALM) EN_REALM.seek(s); } else if (rymBar()) { if (window.RYMMode && RYMMode.seek) RYMMode.seek(s); } else if (full && !bridging() && dur()) eng.seek(s); else if (!full) audio.currentTime = s;
+  setTimeout(mediaPlace, 400);
+}
+const jump = d => { const t = barTime(); if (t) barSeek(Math.max(0, Math.min(t[1] - 1, t[0] + d))); };
+function mediaPlace() { // the computer's own media panel shows how far it is
+  if (!MS || !MS.setPositionState) return;
+  const t = barTime(); try { t ? MS.setPositionState({ position: Math.min(t[0], t[1]), duration: t[1], playbackRate: 1 }) : MS.setPositionState(); } catch {}
+}
+setInterval(() => { if (MS && MS.playbackState === "playing") mediaPlace(); }, 5000);
 if (MS) {
   const SND = { dPlay: "rPlay", skip: "rNext", prev: "rPrev" }, click = id => () => { const b = $(soundBar() ? SND[id] : id); if (b && !b.disabled && !b.hidden) b.click(); };
   for (const [what, fn] of [["play", click("dPlay")], ["pause", click("dPlay")], ["nexttrack", click("skip")], ["previoustrack", click("prev")],
-    ["seekto", d => { if (soundBar()) { if (window.EN_REALM) EN_REALM.seek(d.seekTime); } else if (rymBar()) { if (window.RYMMode && RYMMode.seek) RYMMode.seek(d.seekTime); } else if (full && !bridging() && dur()) eng.seek(d.seekTime); else if (!full) audio.currentTime = d.seekTime; }]])
+    ["seekto", d => barSeek(d.seekTime)], ["seekbackward", d => jump(-(d.seekOffset || 10))], ["seekforward", d => jump(d.seekOffset || 10)]])
     try { MS.setActionHandler(what, fn); } catch {}
 }
 // ---------- favorites: genres and songs, kept in this browser only
@@ -1474,6 +1491,19 @@ GistSync.setup({
     if (libIs("saved")) renderFavList();
   },
   onchange: () => { if ($("spDialog").open) renderSync(); if (libIs("saved")) renderFavs(); },
+});
+// Every Noise open in another tab too: what is kept, heard or taken out there counts here at once. Otherwise this tab's next
+// heart would write its older list over it, and sync would take the missing ones out on the phone as well
+let tabT = 0; const tabKeys = new Set();
+addEventListener("storage", e => {
+  tabKeys.add(e.key); clearTimeout(tabT); tabT = setTimeout(() => {
+    const all = tabKeys.has(null), has = k => all || tabKeys.has(k), fav = ["en-fav-genres", "en-fav-songs", "en-fav-pages", "en-realm-favs", "en-rym-favs"].some(has), past = has("en-history");
+    if (past) hist = favLoad("en-history"); if (has("en-heard")) heard = new Set(favLoad("en-heard")); tabKeys.clear();
+    if (!fav) { if (past && libIs("history")) renderHist(); return; }
+    if (libIs("history")) renderHist(); syncFav(); redraw();
+  }, 60);
+  if (e.key === "en-fav-genres" || !e.key) favG = favLoad("en-fav-genres"); if (e.key === "en-fav-songs" || !e.key) favS = favLoad("en-fav-songs"); if (e.key === "en-fav-pages" || !e.key) favP = favLoad("en-fav-pages");
+  if (e.key === "en-realm-favs" || e.key === "en-rym-favs" || e.key === "en-rym-added" || !e.key) dispatchEvent(new Event("en-synced"));
 });
 function renderSync() { $("syncHost").replaceChildren(syncBox()); } // in Settings, under Your phone
 $("spBtn").addEventListener("click", renderSync);
@@ -1814,7 +1844,7 @@ function renderDetail(g) {
       el("p", { className: "born" }, ...bornLine(g)), el("div", { className: "acts" }, pb, star, moreMenu(g))),
     tabBar, el("div", { className: "in" },
       el("div", { className: "pane", id: "pane-listen", role: "tabpanel" },
-        el("p", { className: "err", id: "playErr", hidden: true, textContent: "This song can't be played here. Try the Spotify link below." }),
+        el("p", { className: "err", id: "playErr", hidden: true, textContent: "This song can't be played here." }),
         el("div", { id: "favBox" }), ...moves, songsBox, alsoBox, freeBox),
       ...(HAS_RYM() ? [el("div", { className: "pane", id: "pane-albums", role: "tabpanel" }, el("p", { className: "quiet", textContent: "Loading the albums…" }))] : []),
       el("div", { className: "pane", id: "pane-story", role: "tabpanel" }, ...why, ...about(g), el("div", { id: "tree" }), el("div", { id: "rymStory" })),
@@ -2271,7 +2301,7 @@ function soundBar() { return air === "sound" || !air && inRealm(); } // the bar 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const RYM_V = "20261224c";
+const RYM_V = "20261225a";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2605,7 +2635,7 @@ const similarIn = (g, pool) => { let best = null, bd = Infinity; for (const o of
 // ---------- artists: every artist in the data and the genres they are in (data/artists.js, fetched when first needed)
 let artistsAsked = null, AL = [], AM = new Map();
 const fold = s => { s = s.toLowerCase(); return /^[ -~]*$/.test(s) ? s : s.normalize("NFKD").replace(/\p{M}/gu, ""); };
-const DATA_V = "20261207a", SEARCH_V = "20261223b"; // SEARCH_V: change it when scripts/build_search.py has written a new data/search.js
+const DATA_V = "20261207a", SEARCH_V = "20261225a"; // SEARCH_V: change it when scripts/build_search.py has written a new data/search.js
 const loadArtists = () => artistsAsked = artistsAsked || new Promise((ok, no) => {
   const s = el("script", { src: "data/artists.js?v=" + DATA_V });
   s.onload = () => { // 118,000 lines: read a slice at a time, so the page never stops to do it
@@ -2637,7 +2667,7 @@ const loadIndex = () => ixAsked ||= new Promise((ok, no) => {
     const rym = d.rym.map(l => { const [slug, name, play, n, near] = l.split("\t"); return { slug, name, f: fold(name), play: +play, n: +n, near }; });
     const albums = d.albums.map(l => { const [album, artist, year, play, ratings, in_] = l.split("\t"); return { album, artist, year, play: !!play, ratings: +ratings || 0, in_, f: fold(album), fa: fold(artist), get at() { return this.in_.split(",").map(x => { const [i, rank] = x.split(":"); return { g: rym[parseInt(i, 36)], rank: +rank }; }); } }; });
     const sounds = Object.entries(d.sounds).flatMap(([realm, list]) => list.map(l => { const [id, name, alt, top, n, country, says] = l.split("\t"); return { realm, id, name, alt, top, n: +n, country, says: says ? says.split(",") : [], f: fold(name), fa: fold(alt) }; }));
-    ok(IX = { rym, albums, sounds, places: placesOf(d.places, sounds) });
+    ok(IX = { rym, albums, artists: Find.artistsOf(albums), sounds, places: placesOf(d.places, sounds) });
   };
   s.onerror = () => { ixAsked = null; s.remove(); no(); };
   document.head.append(s);
@@ -2652,6 +2682,11 @@ function searchAll(raw) { // -> [{ name, rows: [{ fit, title, sub, icon, color, 
   const genreRow = (fit, g) => ({ fit, title: g.genre, sub: plus("Genre", [...g.fam].filter(f => f !== UNTAGGED)[0]), icon: "map", color: g.color, open: () => openGenre(g), play: () => play(g), on: () => isOn(g) });
   const rymRow = (fit, r) => { const near = EN_GENRES.byName(r.near || r.name); return { fit, title: r.name, sub: plus(only ? "Genre on RYM" : "Genre, albums only", r.n + (r.n === 1 ? " album" : " albums")), icon: "disc", color: near ? near.color : "", open: () => openRymGenre(r.slug), play: r.play ? () => playRymAlbum(r.slug) : null }; };
   const artistRow = (fit, a) => { const of = [...a.set].map(i => G[i].genre); return { fit, title: a.n, sub: of.slice(0, 3).join(", ") + (of.length > 3 ? ` and ${of.length - 3} more` : ""), icon: "person", color: "#7a5283", open: () => openPage("who", a.n), play: () => playArtist(G[[...a.set][0]], a.n) }; };
+  const makerRow = (fit, a) => ({ fit, title: a.name, sub: `${num(a.n)} album${a.n === 1 ? "" : "s"} on RYM`, icon: "person", color: "#7a5283", open: () => openPage("who", a.name), play: byThem(a.f).some(x => x.play) ? () => { const x = byThem(a.f).find(y => y.play), { slug } = x.at[0].g; playRymAlbum(slug, albumKey(slug, x)); } : null }); // someone known by their albums only
+  const makers = !IX || !window.RYM_PACK ? [] : only ? IX.artists : IX.artists.filter(a => !AM.has(a.f)), byKnown = (a, b) => b.many - a.many;
+  const placeRow = (fit, x) => ({ fit: fit + .3, title: x.name, sub: "Place: its music, radio and sounds", icon: "pin", color: "#5f640c", open: () => openPage("in", x.name), play: () => playPage("in", x.name) });
+  const soundRow = (fit, x) => ({ fit: fit + .6, title: x.name, sub: [REALM_SAY[x.realm], x.top && x.top !== x.name ? x.top : "", x.alt && x.alt !== x.top && x.alt !== x.name ? x.alt : ""].filter(Boolean).join(" · "), icon: x.realm, color: REALM_TINT[x.realm], open: () => openSoundNode(x), play: () => playSoundNode(x) });
+  const albumHit = (fit, a) => { const { g } = a.at[0], key = albumKey(g.slug, a); return { fit, title: a.album, sub: [a.artist, a.year].filter(Boolean).join(" · "), icon: "disc", color: "#46617a", open: () => openPage("album", a.album, a.artist), play: a.play ? () => playRymAlbum(g.slug, key) : null }; };
   if (!only) for (const [fit, g] of Find.best(G, q, ["text"], (a, b) => a.rank - b.rank, 5)) {
     rymTwinned.add(EN_GENRES.key(g.genre));
     genres.push(genreRow(fit, g));
@@ -2662,18 +2697,15 @@ function searchAll(raw) { // -> [{ name, rows: [{ fit, title, sub, icon, color, 
   }
   add("Genres", 0, genres.sort((a, b) => a.fit - b.fit).slice(0, 5));
   let albums = IX && window.RYM_PACK ? Find.best(IX.albums, q, ["f", "fa"], (a, b) => b.ratings - a.ratings, 4) : []; if (IX && window.RYM_PACK && !albums.length) albums = Find.albumsBy(IX.albums, q, 4);
-  add("Albums", 0, albums.map(([fit, a]) => {
-    const { g } = a.at[0], key = albumKey(g.slug, a);
-    return { fit: fit + (Find.fits(a.f, q) === fit ? .2 : .4), title: a.album, sub: [a.artist, a.year].filter(Boolean).join(" · "), icon: "disc", color: "#46617a", open: () => openPage("album", a.album, a.artist), play: a.play ? () => playRymAlbum(g.slug, key) : null };
-  }));
-  if (!only) add("Artists", 0, Find.best(AL, q, ["f"], (a, b) => b.many - a.many || a.n.length - b.n.length, 4).map(([fit, a]) => artistRow(fit + .1, a)));
-  if (IX && !only) add("Places", 1, Find.best([...IX.places.values()], q, ["f"], (a, b) => b.n - a.n, 3).map(([fit, x]) => (
-    { fit: fit + .3, title: x.name, sub: "Place: its music, radio and sounds", icon: "pin", color: "#5f640c", open: () => openPage("in", x.name), play: () => playPage("in", x.name) })));
-  if (IX && !only) add("Sounds", 1, Find.best(IX.sounds, q, ["f", "fa"], (a, b) => b.n - a.n, 8).map(([fit, x]) => (
-    { fit: fit + .6, title: x.name, sub: [REALM_SAY[x.realm], x.top && x.top !== x.name ? x.top : "", x.alt && x.alt !== x.top && x.alt !== x.name ? x.alt : ""].filter(Boolean).join(" · "), icon: x.realm, color: REALM_TINT[x.realm], open: () => openSoundNode(x), play: () => playSoundNode(x) })));
+  add("Albums", 0, albums.map(([fit, a]) => albumHit(fit + (Find.fits(a.f, q) === fit ? .2 : .4), a)));
+  add("Artists", 0, [...(only ? [] : Find.best(AL, q, ["f"], (a, b) => b.many - a.many || a.n.length - b.n.length, 4).map(([fit, a]) => artistRow(fit + .1, a))), ...Find.best(makers, q, ["f"], byKnown, 4).map(([fit, a]) => makerRow(fit + (only ? .1 : .15), a))].sort((a, b) => a.fit - b.fit).slice(0, 4));
+  if (IX && !only) add("Places", 1, Find.best([...IX.places.values()], q, ["f"], (a, b) => b.n - a.n, 3).map(([fit, x]) => placeRow(fit, x)));
+  if (IX && !only) add("Sounds", 1, Find.best(IX.sounds, q, ["f", "fa"], (a, b) => b.n - a.n, 8).map(([fit, x]) => soundRow(fit, x)));
   if (!out.length && IX && (only || AL.length)) { // nothing by that name: one a slip of the finger away
-    const l = only ? Find.near(IX.rym, q, "f", (a, b) => b.play - a.play, 5).map(([fit, r]) => rymRow(fit, r)) : [...Find.near(G, q, "text", (a, b) => a.rank - b.rank, 3).map(([fit, g]) => genreRow(fit, g)), ...Find.near(AL, q, "f", (a, b) => b.many - a.many, 4).map(([fit, a]) => artistRow(fit + .1, a))];
-    add("Did you mean", 0, l.sort((a, b) => a.fit - b.fit));
+    const near = (list, key, by, n, row) => Find.near(list, q, key, by, n).map(([fit, x]) => row(fit, x));
+    const l = [...(only ? near(IX.rym, "f", (a, b) => b.play - a.play, 4, rymRow) : [...near(G, "text", (a, b) => a.rank - b.rank, 3, genreRow), ...near(AL, "f", byKnown, 4, (fit, a) => artistRow(fit + .1, a)), ...near([...IX.places.values()], "f", (a, b) => b.n - a.n, 2, placeRow), ...near(IX.sounds, "f", (a, b) => b.n - a.n, 2, soundRow)]),
+      ...near(makers, "f", byKnown, 3, (fit, a) => makerRow(fit + .2, a)), ...(window.RYM_PACK ? near(IX.albums, "f", (a, b) => b.ratings - a.ratings, 3, (fit, a) => albumHit(fit + .4, a)) : [])];
+    add("Did you mean", 0, l.sort((a, b) => a.fit - b.fit).slice(0, 8));
   }
   return out.sort((a, b) => a.fit - b.fit);
 }
@@ -2704,9 +2736,9 @@ function showHits() {
     const cols = [col(0), col(1)].filter(c => c.childNodes.length), named = isRym() || inRealm() ? 0 : genresNamed(q);
     const foot = named ? el("button", { className: "link", textContent: `Show only the ${num(named)} genre${named === 1 ? "" : "s"} with “${q.trim()}” in the name` }) : null;
     if (foot) foot.onclick = () => { hideHits(); S.q = $("qf").value = q.trim(); applyFilters(); fit(); };
-    if (!cols.length) { box.replaceChildren(el("p", { className: "quiet", textContent: IX && AL.length ? `Nothing here is called “${q.trim()}”.` : "Searching…" }));
-      if (isRym() && IX) { const all = el("button", { className: "link", textContent: "Look in all genres" }); all.onclick = () => { $("q").focus(); setMode("explore", true); showHits(); }; box.append(el("div", { className: "hfoot" }, all)); } }
+    if (!cols.length) box.replaceChildren(el("p", { className: "quiet", textContent: IX && AL.length ? `Nothing here is called “${q.trim()}”.` : "Searching…" }));
     else box.replaceChildren(el("div", { className: "hcols" + (cols.length > 1 ? " two" : "") }, ...cols), ...(foot ? [el("div", { className: "hfoot" }, foot)] : []));
+    if (isRym() && IX && (!cols.length || parts[0].name === "Did you mean")) { const all = el("button", { className: "link", textContent: "Look in all genres" }); all.onclick = () => { $("q").focus(); setMode("explore", true); showHits(); }; box.append(el("div", { className: "hfoot" }, all)); }
     box.hidden = false; $("q").setAttribute("aria-expanded", "true");
   };
   paint();
@@ -2909,7 +2941,7 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
   document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261223f" }));
-  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261223f", async: false }); // in this order
+  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261225a", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
 });
@@ -2946,6 +2978,11 @@ function toRealm(k, p) {
 }
 $("nHome").onclick = () => { closeMenus(); closeLib(); toRealm("music"); };
 $("realmMenu").addEventListener("click", e => { const b = e.target.closest("button[data-realm]"); if (b) { closeLib(); toRealm(b.dataset.realm); } });
+document.addEventListener("keydown", e => { // in every world: 10 seconds back or on, and the list of keys
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]") || menuOpen() || e.target.matches("input, select, textarea, canvas")) return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") jump(e.key === "ArrowLeft" ? -10 : 10);
+  else if (e.key === "?") { e.preventDefault(); $("aboutDialog").showModal(); }
+});
 document.addEventListener("keydown", e => {
   if (document.body.dataset.realm) { if (e.key === "Escape" && menuOpen()) closeMenus(true); return; } // a realm has its own keys (realms.js)
   if (document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;

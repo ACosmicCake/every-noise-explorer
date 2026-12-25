@@ -51,6 +51,12 @@ function near(list, q, key, by, n) { // names a slip or two away from what was t
   return out.sort((a, b) => a[0] - b[0] || by(a[1], b[1])).slice(0, n);
 }
 
+function artistsOf(albums) { // who made them, the best known first; an album by several people stays with all of them
+  const m = new Map();
+  for (const a of albums) { if (!a.fa || a.fa === "various artists") continue; const x = m.get(a.fa); if (x) { x.n++; x.many += a.ratings; } else m.set(a.fa, { name: a.artist, f: a.fa, n: 1, many: a.ratings }); }
+  return [...m.values()].sort((a, b) => b.many - a.many);
+}
+
 const once = (list, key) => [...new Map(list.map(x => [key(x), x])).values()]; // each thing once
 
 const KEY = "en-searches", read = () => { try { const l = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(l) ? l.filter(x => typeof x === "string") : []; } catch { return []; } };
@@ -59,5 +65,5 @@ const recent = {
   list: read, clear: () => write([]),
   add(q) { q = q.trim(); if (q.length > 1) write([q, ...read().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 8)); },
 };
-return { fits, best, albumsBy, near, alike, once, recent };
+return { fits, best, albumsBy, artistsOf, near, alike, once, recent };
 })();

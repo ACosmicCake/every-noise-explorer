@@ -506,7 +506,7 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
   body[data-card] #dock { grid-template: "card card card" 80px "now ctl side" 1fr / minmax(0, 1fr) auto auto; padding-top: 6px; gap: 4px 6px; }
   body[data-card] #detail { max-height: 38dvh; }
 }
-@media (max-width: 720px) { .logo { display: none; } }
+@media (max-width: 720px) { .logo, #showBtn .quietly { display: none; } }
 @media (max-width: 560px) {
   #prev, #dSave, #dTile { display: none; }
   .bar :is(.ctl, .side) .btn.icon { width: 38px; } .bar .go { width: 46px; height: 46px; }

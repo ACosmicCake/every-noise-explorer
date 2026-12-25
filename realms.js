@@ -597,7 +597,7 @@ function bindMap() {
     if (drag) { cancelAnimationFrame(glideRaf); const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) moved = true; if (moved) { cam.x = drag.cx - dx / cam.k; cam.y = drag.cy - dy / cam.k; draw(); } return; }
     const n = nodeAt(e.clientX, e.clientY); if (n !== hover) { hover = n; draw(); }
     const t = $("rTip"); if (!n) { t.hidden = true; cv.style.cursor = ""; return; }
-    cv.style.cursor = "pointer"; t.hidden = false; t.replaceChildren(el("strong", { textContent: n.name }), n.alt ? el("em", { textContent: n.alt }) : null, el("div", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` : n.note || "Nothing to play yet" }));
+    cv.style.cursor = "pointer"; t.hidden = false; t.replaceChildren(el("strong", { textContent: n.name }), ...(n.alt ? [el("em", { textContent: n.alt })] : []), el("div", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` : n.note || "Nothing to play yet" }));
     t.style.left = Math.min(W - 280, e.clientX + 14) + "px"; t.style.top = e.clientY + 14 + "px";
   });
   cv.addEventListener("pointerup", e => { if (drag && !moved) { const n = nodeAt(e.clientX, e.clientY); select(n); if (n && n.items) playFirst(n); } drag = null; }); // a dot with sounds starts its first one
@@ -827,5 +827,6 @@ function close() { // back to music: what plays here goes on until music starts
 }
 window.EN_REALM = { open, close, pause, REALMS, openFav, playFav, playNode, key, showKeep, now: () => nowIs(), playing: () => !!cur && !isPaused(),
   seek: s => { if (cur && how(cur).audio && isFinite(audio.duration)) audio.currentTime = s; },
+  time: () => cur && how(cur).audio && audio.duration > 0 && isFinite(audio.duration) ? [audio.currentTime, audio.duration] : null,
   go: id => { const n = id && R[realm] && R[realm].byId.get(id); select(n || null); if (n) centre(n); } };
 })();

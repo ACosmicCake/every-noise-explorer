@@ -57,9 +57,15 @@
   // ---------- favorites: genres and albums, { k, slug, name, album?, artist?, year?, art? }
   const FAV = "en-rym-favs";
   const fold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim();
-  const favLoad = () => { try { const v = JSON.parse(localStorage.getItem(FAV)); return Array.isArray(v) ? v : []; } catch { return []; } };
-  let favs = favLoad();
+  const favLoad = () => {
+    let v; try { v = JSON.parse(localStorage.getItem(FAV)); } catch {} if (!Array.isArray(v)) return [];
+    let mended = false; // hearts from when some albums had RYM's rating and dates in the artist's name, or no name
+    for (const f of v) if (f && f.album != null) { const a = String(f.artist || "").replace(/ \d\.\d\d(?: [\d.,]+k?){2,} .*$/, "") || "Various Artists"; if (a !== f.artist) { f.artist = a; f.k = keyA(f, f); mended = true; } }
+    if (mended) try { localStorage.setItem(FAV, JSON.stringify(v)); } catch {}
+    return v;
+  };
   const keyG = g => "g|" + g.slug, keyA = (g, a) => "a|" + g.slug + "|" + fold(a.artist) + "|" + fold(a.album);
+  let favs = favLoad();
   const tail = k => k[0] === "a" ? "a|" + k.split("|").slice(2).join("|") : k; // one heart an album, whichever genre's chart it was kept from
   const isFav = k => favs.some(f => tail(f.k) === tail(k));
   // albums Find on Spotify matched, so they play from Spotify next time too: "artist|album" -> { id, playable }
@@ -1605,7 +1611,7 @@
     const order = el("div", { class: "facet rymFacet", role: "radiogroup", "aria-label": "Order" }, ...SORTS.map(([k, t]) =>
       el("label", {}, el("input", { type: "radio", name: "rymSort", value: k, checked: state.sort === k, onchange: () => setSort(k) }), t)));
     const pk = state.pack, withAlbums = pk ? pk.genres.filter(g => g.n).length : 0, ten = pk ? pk.genres.filter(g => g.n >= 10).length : 0;
-    p.replaceChildren(
+    p.replaceChildren(...[
       el("p", { class: "lead" }, "RateYourMusic's charts and genre pages, as the Wayback Machine archived them. Not live."),
       el("button", { class: "btn solid big", type: "button", title: "A random genre from the list, playing its top album (N)", onclick: shuffle }, ic("dig"), "Play a random genre"),
       el("h3", {}, "Which genres"), tier,
@@ -1616,7 +1622,7 @@
       runView(),
       helper ? el("p", { class: "note" }, "The RYM helper extension is installed: Fetch from RYM opens the genre's page, waits while you pass RYM's check, and brings it back by itself.")
         : el("p", { class: "note" }, "Fetch from RYM is automatic with the RYM helper extension (extension\\rym-helper: Load unpacked in chrome://extensions). Without it, this bookmark sends a RYM genre page back here: drag it to your bookmarks bar. ", bookmarkLink()),
-      el("p", { class: "note" }, "Charts, genres, ratings and descriptions are RateYourMusic's (", el("a", { href: "https://rateyourmusic.com/", target: "_blank", rel: "noopener" }, "rateyourmusic.com"), "), shared here with its developers' permission, from pages the Internet Archive's Wayback Machine saved."));
+      el("p", { class: "note" }, "Charts, genres, ratings and descriptions are RateYourMusic's (", el("a", { href: "https://rateyourmusic.com/", target: "_blank", rel: "noopener" }, "rateyourmusic.com"), "), shared here with its developers' permission, from pages the Internet Archive's Wayback Machine saved.")].filter(Boolean));
   }
 
   // ---------- actions
