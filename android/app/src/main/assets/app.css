@@ -45,7 +45,7 @@ main { position: absolute; inset: 0 0 calc(var(--nav) + var(--mini)) 0; }
 #ytCard { height: 200px; border-radius: 14px; overflow: hidden; background: #000; }
 #ytCard .yt, #ytCard iframe { width: 100%; height: 100%; border: 0; display: block; }
 /* a video goes first, then what steers it */
-.now.ytOn { gap: 4px; } .now.ytOn .nTop { order: 4; } .now.ytOn .nextCard { order: 3; } .now.ytOn .ctl .go { width: 46px; height: 46px; } .now.ytOn .ctl .sm { height: 38px; }
+.now.ytOn { gap: 4px; } .now.ytOn .nTop { order: 4; } .now.ytOn .nextRow { order: 3; } .now.ytOn .ctl .go { width: 46px; height: 46px; } .now.ytOn .ctl .sm { height: 38px; }
 .now.ytOn #ytCard { margin: 0 -4px; }
 /* an album from RYM: its player's parts take their places among the screen's own */
 .rymNow { display: contents; } .rymNow[hidden] { display: none; }
@@ -65,12 +65,14 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 5px; 
 .ctl .sm { width: 56px; height: 46px; display: grid; place-items: center; } .ctl .sm .ic { width: 26px; height: 26px; }
 .ctl .go { flex: none; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--base); }
 .ctl .go .ic { width: 28px; height: 28px; }
-.nextCard { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 5px 10px 6px 14px; border-radius: 16px; background: var(--panel); }
+.nextRow { display: flex; gap: 6px; } .diceBtn { flex: none; width: 46px; display: grid; place-items: center; border-radius: 16px; background: var(--panel); } .diceBtn .ic { width: 22px; height: 22px; }
+.nextCard { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 5px 10px 6px 14px; border-radius: 16px; background: var(--panel); }
 .nextCard span { flex: 1; min-width: 0; } .nextCard small, .nextCard b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.3; }
 .nextCard small { font-size: 11.5px; color: var(--ink2); } .nextCard b { font-size: 13px; font-weight: 650; } .nextCard .ic { width: 18px; height: 18px; color: var(--ink2); }
 @media (min-width: 320px) and (min-height: 560px) { /* a phone of the usual size: the same screen with room */
   .view.now { padding: 8px 20px 16px; gap: 16px; } .nTop { margin: 0 -12px; } .nChip { min-height: 40px; border-radius: 20px; font-size: 15px; padding: 0 12px 0 18px; } #face { border-radius: 26px; } #fWhere { font-size: 13px; }
   #sTitle { font-size: 25px; } .sArtist { font-size: 16px; min-height: 24px; } #like .ic { width: 27px; height: 27px; } .seek { font-size: 12.5px; } .ctl .go { width: 74px; height: 74px; } .ctl .go .ic { width: 34px; height: 34px; }
+  .nextRow { gap: 10px; } .diceBtn { width: 62px; border-radius: 20px; } .diceBtn .ic { width: 28px; height: 28px; }
   .nextCard { min-height: 62px; padding: 8px 14px 9px 18px; border-radius: 20px; } .nextCard small { font-size: 13.5px; } .nextCard b { font-size: 15.5px; } .now.ytOn { gap: 12px; } .now.ytOn #ytCard, .rymNow .rymYt { height: calc((100vw - 32px) * 9 / 16); min-height: 200px; } }
 
 /* ---------- explore */
@@ -378,5 +380,5 @@ body.typing { --nav: 0px; --mini: 0px !important; } body.typing nav, body.typing
   .now.ytOn > .nLine { grid-row: 2; } .now.ytOn > #seekRow { grid-row: 3; } .now.ytOn > #seekRow[hidden] { display: flex !important; visibility: hidden; } .now.ytOn .scrub { height: 20px; }
   .now.ytOn > .nTop, .now.ytOn > .ctl { display: contents; } .now.ytOn :is(#gear, #prev, #toggle, #next, #nowMore) { grid-row: 4; width: auto; justify-self: center; }
   .now.ytOn #gear { grid-column: 1; } .now.ytOn #prev { grid-column: 2; } .now.ytOn #toggle { grid-column: 3; width: 44px; height: 44px; } .now.ytOn #next { grid-column: 4; } .now.ytOn #nowMore { grid-column: 5; }
-  .now.ytOn > .nextCard { grid-row: 5; margin-top: 3px; } .now.ytOn #nPage { grid-row: 6; grid-column: 1 / -1; justify-self: center; margin-top: 3px; } .now.ytOn #sTitle { font-size: 15px; } .now.ytOn .sArtist { min-height: 17px; font-size: 12px; }
+  .now.ytOn > .nextRow { grid-row: 5; margin-top: 3px; } .now.ytOn #nPage { grid-row: 6; grid-column: 1 / -1; justify-self: center; margin-top: 3px; } .now.ytOn #sTitle { font-size: 15px; } .now.ytOn .sArtist { min-height: 17px; font-size: 12px; }
 }

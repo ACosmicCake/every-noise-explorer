@@ -446,9 +446,9 @@ function play(g, goingBack) { // the genre's current song: start it, or pause an
 // one queue of what you heard: Back steps back through it, Next steps forward again, and a new song goes on the end without losing any
 const remember = () => { back.push([playing, playing.track_id]); while (fwd.length) back.push(fwd.pop()); while (back.length > 200) back.shift(); };
 function playSong(g, n, goingBack) { if (playing && !goingBack) remember(); setSong(g, n); playing = g; start(g); renderNow(); }
-function playFrom(h, from, to) { // the queues change only once the song really plays, so quick taps can't lose or double one
+function playFrom(h, from, to, was = nowPage()) { // the queues change only once the song really plays, so quick taps can't lose or double one
   const [g, id] = h, t = turn; ctx = null;
-  loadSongs(g).then(() => { if (t !== turn) return; const i = from.lastIndexOf(h); if (i < 0) return; from.splice(i, 1); if (playing) to.push([playing, playing.track_id]); playSong(g, Math.max(0, g.songs.findIndex(o => o.track_id === id)), true); });
+  loadSongs(g).then(() => { if (t !== turn) return; const i = from.lastIndexOf(h); if (i < 0) return; from.splice(i, 1); if (playing) to.push([playing, playing.track_id]); playSong(g, Math.max(0, g.songs.findIndex(o => o.track_id === id)), true); followPage(genreAt(g), was); });
 }
 function goBack() {
   if (rymOn()) return outside ? rymAlbum(-1) : rymSong(-1);
@@ -505,7 +505,7 @@ function ended() {
   goNext(true);
 }
 function next() {
-  if (queue.length) return runQueue();
+  if (queue.length) return runQueue(false);
   if (rymOn()) return outside ? rymAlbum(1) : rymSong(1); // a RYM album: its next song (in the Spotify app, or YouTube's song marks), else what follows it
   if (!playing) return nextAfterLast();
   goNext(false);
@@ -515,15 +515,15 @@ function nextAfterLast() { // Next before anything has played: on from the song 
   const t = turn; loadSongs(g).then(() => { if (t !== turn || playing) return; setSong(g, adopt(g, songFrom(l.s))); playing = g; (g.played ||= new Set()).add(g.track_id); goNext(false); });
 }
 function goNext(byItself) { // Next, or a song that ended
-  if (queue.length) return runQueue();
+  if (queue.length) return runQueue(!!byItself);
   if (goOnHeld(byItself)) return;
   if (fwd.length) return goForward(); // back in the queue: go on to the song you stepped back from
   if (story && storyNext()) return;
   if (ctx) return listNext(byItself);
   if (!byItself) misses = 0;
-  if (isRym() && hasRym()) { const x = twins.get(playing.i) || rymClose(playing, 1)[0]; if (x) return playRym(x.slug, null); } // Only RYM: a song from before is followed by albums
+  if (isRym() && hasRym()) { const x = twins.get(playing.i) || rymClose(playing, 1)[0]; if (x) { const from = nowPage(); playRym(x.slug, null); return hopTo(rymAtPage(x.slug), from, byItself); } } // Only RYM: a song from before is followed by albums
   if (stay) return nextBy(true);
-  if (!autoStep()) nextSong(byItself);
+  if (!autoStep(byItself)) nextSong(byItself);
 }
 async function nextSong(isAuto) {
   const g = playing; if (!g) return shuffle();
@@ -780,24 +780,39 @@ function nextGenre(g) { // the genre the way chosen goes to from g; the same ans
   nextPick = { key, g: n }; return n;
 }
 const wentTo = (g, n) => { went.add(g.slug); if (nextKind !== "any" && n && NEXT[nextKind].moved) toast(NEXT[nextKind].moved(n.genre)); };
-function autoStep() {
+function autoStep(byItself) {
   const g = playing; if (!stepsNow() || !g || playedHere(g) < stepAfter()) return false;
   const n = nextGenre(g); if (!n) return false;
-  wentTo(g, n); startGenre(n); return true;
+  wentTo(g, n); startGenre(n); hopTo(genreAt(n), genreAt(g), byItself); return true;
+}
+// ---- into another genre (the dice, What plays next moving on, a queued genre): its page shows, over the page of the genre
+// it left, so Back goes there. When a song ends by itself, what you are in the middle of stays: a sheet, a search, the
+// Library, Settings or Sounds
+const genreAt = g => ({ k: "genre", g }), rymAtPage = slug => { const o = rymAt.get(slug); return o && twins.get(o.g.i) === o.r ? { k: "genre", g: o.g, tab: "albums" } : { k: "rym", slug, tab: "albums" }; };
+const nowPage = () => soundsOn() || outside ? null : rymOn() ? rymAtPage(RYMMode.now().slug) : playing ? genreAt(playing) : null; // the page of the genre that plays
+const inTheMiddle = () => !$("sheet").hidden || !pageNow() && (view === "library" || view === "more" || view === "explore" && (world !== "music" || !$("hits").hidden || document.activeElement === $("q")));
+function hopTo(to, from, byItself) {
+  if (byItself && inTheMiddle() || sameAs(pageNow(), to)) return;
+  if (from && !sameAs(from, to) && !sameAs(from, pageNow())) pageStack.push(from);
+  openPage(to); if (pageStack.length > 12) pageStack.splice(0, pageStack.length - 12); // hours of it don't pile up
+}
+function followPage(to, was) { // Back and forward through what you heard: the page goes along when it showed the genre that played
+  if (!was || !sameAs(pageNow(), was) || sameAs(to, was)) return;
+  sameAs(pageStack[pageStack.length - 2], to) ? closePage() : openPage(to);
 }
 // ---- the queue: what you asked to hear next, before anything else
 let queue = [];
 const anyOn = () => !!outside || !!playing || rymOn() || soundsOn();
-function addQueue(x) { // { title, sub, run }
+function addQueue(x) { // { title, sub, run, page }: page, of a genre, shows when its turn comes
   queue.push(x);
   if (!anyOn()) return runQueue();
   toast(queue.length === 1 ? `“${x.title}” plays next` : `“${x.title}” is number ${queue.length} in the queue`); queued();
 }
 let held = null; // the list (or one song by each artist) that what you queued came in between: it goes on once the queue is empty
-function runQueue() {
-  const x = queue.shift(); if (!x) return false;
+function runQueue(byItself = true) {
+  const x = queue.shift(), from = nowPage(); if (!x) return false;
   if (ctx || story) held = { ctx, story };
-  ctx = null; story = null; anew(x.run); queued(); return true;
+  ctx = null; story = null; anew(x.run); if (x.page) hopTo(x.page, from, byItself); queued(); return true;
 }
 function goOnHeld(byItself) { // the queue is empty: back to the list it came in between. false when there was none
   const h = held; held = null; if (!h) return false;
@@ -808,7 +823,7 @@ function goOnHeld(byItself) { // the queue is empty: back to the list it came in
 const letHeldGo = () => { if (!asNew) held = null; }; // something else was chosen: the list isn't gone back to
 function queued() { queueNext(); if (soundsOn()) Sounds.requeue(); spRefill(true); renderNow(); refill(); } // the player lets go of the song it was handed
 function rymNext(g, a, on) { // an album ended, or Next was pressed. true: this is what follows; false: the genre's next album
-  if (queue.length) return runQueue();
+  if (queue.length) return runQueue(on !== undefined);
   if (on === false) return false; // Stop after this one
   if (goOnHeld(false)) return true;
   if (nextKind === "genre") return false;
@@ -819,7 +834,7 @@ function rymNext(g, a, on) { // an album ended, or Next was pressed. true: this 
     playRym(n.at[0].g.slug, albumKey(n.at[0].g.slug, n)); return true;
   }
   const o = rymAt.get(g.slug), n = o && nextGenre(o.g); if (!n || !playsAlbums(n)) return false;
-  wentTo(o.g, n); playRym(twins.get(n.i).slug, null); return true;
+  wentTo(o.g, n); playRym(twins.get(n.i).slug, null); hopTo(rymAtPage(twins.get(n.i).slug), rymAtPage(g.slug), on !== undefined); return true;
 }
 function comingUp(n) { // -> [{ title, sub, run }] what follows the queue, as far as it is known
   if (held && !soundsOn()) { // the list the queue came in between
@@ -840,7 +855,7 @@ function comingUp(n) { // -> [{ title, sub, run }] what follows the queue, as fa
   let rest = [...list.slice(at + 1), ...list.slice(0, at)].filter(x => (x.want || canHear(x)) && !(g.played && g.played.has(x.track_id)));
   if (viaSpotify()) rest = [...rest.filter(onSpotify), ...rest.filter(x => !onSpotify(x))]; // as freshIn goes
   for (const x of rest.slice(0, Math.min(n, left))) out.push({ title: x.track || "A song by " + x.artist, sub: x.artist, run: () => x.want ? playArtist(g, x.artist) : playSong(g, list.indexOf(x)) });
-  if (stepsNow() && out.length < n) { const m = nextGenre(g); if (m) out.push({ title: m.genre, sub: "Genre", run: () => { wentTo(g, m); startGenre(m); } }); }
+  if (stepsNow() && out.length < n) { const m = nextGenre(g); if (m) out.push({ title: m.genre, sub: "Genre", run: () => { wentTo(g, m); startGenre(m); hopTo(genreAt(m), genreAt(g)); } }); }
   return out;
 }
 const nowBy = () => { const x = rymOn() && RYMMode.now(); return x ? [x.genre, x.artist] : playing ? [playing.genre, artistOf(playing)] : ["", ""]; };
@@ -868,7 +883,6 @@ function nextSheet() {
   if (stay && playing && !rymOn()) artistSongs(playing, artistOf(playing)).then(refill, () => {});
   sheet("What plays next", body => {
     const by = nowBy(), one = (k, icon, t, say, on, fn) => opt(icon, t, say, fn, on), kinds = Object.keys(NEXT).filter(k => k !== "place" || nextPlace), lined = !!ctx || !!story;
-    body.append(btn("btn primary wide", "Play something at random", () => { closeSheet(); shuffle(); show("now"); }, "shuffle"));
     if (queue.length) {
       body.append(el("div", { className: "foot" }, el("h3", { textContent: "In the queue" }), btn("link", "Empty it", () => { queue = []; queued(); })), el("ul", { className: "list qList" }, ...queue.map((x, i) => {
         const main = el("button", { className: "main" }, el("span", {}, el("b", { textContent: x.title }), x.sub ? el("small", { textContent: x.sub }) : null)); main.onclick = () => { queue.splice(i, 1); if (ctx || story) held = { ctx, story }; ctx = null; story = null; anew(x.run); queued(); };
@@ -890,17 +904,18 @@ function nextSheet() {
 const pickFresh = (pool, isNow, seenIt) => { let fresh = pool.filter(x => !isNow(x) && !seenIt(x)); if (!fresh.length) fresh = pool.length > 1 ? pool.filter(x => !isNow(x)) : pool; return fresh[Math.floor(Math.random() * fresh.length)]; };
 const rymHeard = new Set(); let rymLive = false, rymBack = []; // rymLive: a RYM album has the Now screen
 async function shuffle() {
+  const from = nowPage();
   if (isRym() && hasRym()) {
     try { await rymIndex(); } catch (e) { return toast(e.message); }
     const pool = (RYMMode.list().length ? RYMMode.list() : RYMMode.all()).filter(g => g._play > 0); if (!pool.length) return toast("Nothing in the list plays here.");
-    return playRym(pickFresh(pool, g => rymOn() && RYMMode.now().slug === g.slug, g => rymHeard.has(g.slug)).slug, null);
+    const x = pickFresh(pool, g => rymOn() && RYMMode.now().slug === g.slug, g => rymHeard.has(g.slug)); playRym(x.slug, null); return hopTo(rymAtPage(x.slug), from);
   }
-  playEnGenre(pickFresh(results.length ? results : G, g => g === playing && !rymOn(), g => !isExplore() && heard.has(g.slug)));
+  playEnGenre(pickFresh(results.length ? results : G, g => g === playing && !rymOn(), g => !isExplore() && heard.has(g.slug)), from);
 }
-function playEnGenre(g) {
+function playEnGenre(g, from) {
   if (!g) return;
   const t = turn; letHeldGo(); ctx = null; story = null;
-  loadSongs(g).then(list => { if (t !== turn) return; const n = Math.max(0, list.findIndex(s => !s.want && canHear(s))); /* from the top of its list: a checked key artist's song first */ if (playing) remember(); playing = g; misses = 0; setSong(g, n); start(g); renderNow(); });
+  loadSongs(g).then(list => { if (t !== turn) return; const n = Math.max(0, list.findIndex(s => !s.want && canHear(s))); /* from the top of its list: a checked key artist's song first */ if (playing) remember(); playing = g; misses = 0; setSong(g, n); start(g); renderNow(); hopTo(genreAt(g), from); });
 }
 // a RYM genre's top album (or the album kept), on the Now screen whatever tab shows: in the Spotify app, or YouTube's video
 function playRym(slug, key, goingBack, join) { // join: Spotify plays it already
@@ -1032,17 +1047,17 @@ function rymSong(d) {
   if (r.type === "youtube" && pr && pr.songs.length > 1) { const was = r.playing; RYMMode.skipSong(d); const n = RYMMode.now(); if (!was && n && n.type === "youtube" && !n.playing) RYMMode.toggle(); return; } // YouTube's video with song marks: on or back a song
   rymAlbum(d);
 }
-function rymAlbum(d) { // the genre's next (or previous) album; past its last, another RYM genre
+function rymAlbum(d, byItself) { // the genre's next (or previous) album; past its last, another RYM genre
   const r = RYMMode.now(); if (!r) return;
-  if (d < 0) { const b = rymBack.pop(); return b ? playRym(b.slug, b.key, true) : toast("Nothing to go back to."); }
+  if (d < 0) { const b = rymBack.pop(), was = nowPage(); if (b) { playRym(b.slug, b.key, true); return followPage(rymAtPage(b.slug), was); } return toast("Nothing to go back to."); }
   const key = RYMMode.stepKey(1);
-  if (rymNext({ slug: r.slug }, r)) return;
+  if (rymNext({ slug: r.slug }, r, byItself || undefined)) return;
   if (key) return playRym(r.slug, key);
-  rymIndex().then(rg => { const test = rymTest(rymFlt), pool = rg.filter(g => g._play > 0 && (!test || test(g))); if (!pool.length) return; const g = pickFresh(pool, g => g.slug === r.slug, g => rymHeard.has(g.slug)); toast(`That was ${r.genre}'s last album. On to ${g.name}.`); playRym(g.slug, null); }, e => toast(e.message));
+  rymIndex().then(rg => { const test = rymTest(rymFlt), pool = rg.filter(g => g._play > 0 && (!test || test(g))); if (!pool.length) return; const g = pickFresh(pool, g => g.slug === r.slug, g => rymHeard.has(g.slug)); toast(`That was ${r.genre}'s last album. On to ${g.name}.`); playRym(g.slug, null); hopTo(rymAtPage(g.slug), rymAtPage(r.slug), byItself); }, e => toast(e.message));
 }
 // What plays next goes on past an album, and past a genre's last one
 if (window.RYMMode) RYMMode.onNext(rymNext);
-if (window.RYMMode && RYMMode.onGenreEnd) RYMMode.onGenreEnd(() => { rymAlbum(1); return true; });
+if (window.RYMMode && RYMMode.onGenreEnd) RYMMode.onGenreEnd((g, byItself) => { rymAlbum(1, byItself); return true; });
 let rymWas = "", rymSp = false, albWas = "";
 addEventListener("rym-now", () => { // an album started from a page or a list too
   const r = RYMMode.now(); rymLive = !!(RYMMode.onNow() && r);
@@ -1360,6 +1375,7 @@ $("nPage").onclick = $("face").onclick = () => nowIs().open();
   face.addEventListener("pointercancel", () => { from = null; });
   face.addEventListener("click", e => { if (swiped) { swiped = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 }
+$("dice").onclick = $("miniDice").onclick = () => shuffle();
 $("miniOpen").onclick = () => show("now");
 $("sArtist").onclick = () => { const n = nowIs(); if (n.artist) openPage({ k: "who", id: n.artist }); };
 $("upNext").onclick = nextSheet; $("setNext").onclick = nextSheet;
@@ -1831,7 +1847,7 @@ function pageBar(head) { // Back and the name, once the header has scrolled away
 }
 const pastHead = () => { const h = $("page").querySelector(".pHead"); $("page").classList.toggle("past", !!h && $("page").scrollTop > h.offsetHeight + 4); };
 $("page").addEventListener("scroll", pastHead, { passive: true });
-const queueOpt = (title, sub, run) => opt("plus", "Add to the queue", queue.length ? `After ${plural(queue.length, "other")}` : "Plays when this one ends", () => { closeSheet(); addQueue({ title, sub, run }); });
+const queueOpt = (title, sub, run, page) => opt("plus", "Add to the queue", queue.length ? `After ${plural(queue.length, "other")}` : "Plays when this one ends", () => { closeSheet(); addQueue({ title, sub, run, page }); });
 function renderPage(top) {
   const pg = pageNow(), box = $("page"); if (!pg || box.hidden) return;
   const y = top ? 0 : box.scrollTop, stay = (head, ...rest) => { box.replaceChildren(head, pageBar(head), ...rest); box.scrollTop = y; pastHead(); markRows(); };
@@ -1861,7 +1877,7 @@ function genrePage(pg, stay) {
   const on = playing === g && !rymOn() && !soundsOn(), x = twins.get(g.i), lens = lensLine(g); pg.tab = cur;
   if (hasRym() && !rymIx) rymIndex().catch(() => {});
   const head = pageHead({ what: "Genre", title: g.genre, sub: lens ? [lens] : bornLine(g), color: g.color, on: on && !isPaused(), play: () => { on ? play(g) : startGenre(g); renderPage(); }, heart: heartBtn(() => isFavG(g.slug), g.genre, () => starGenre(g)), map: () => showOnMap(g),
-    menu: [queueOpt(g.genre, "Genre", () => startGenre(g)), ...(x && x._play > 0 ? [opt("disc", "Play its albums", "From RateYourMusic's chart of it", () => { closeSheet(); playRym(x.slug, null); })] : []), opt("dice", "Something like it", "A genre close to it, at random", () => { closeSheet(); const l = similar(g, 12), n = l[Math.floor(Math.random() * l.length)]; startGenre(n); openPage(n); }), ...(isExplore() ? [] : [opt("no", "Not this", "Hides it and the 100 that sound closest", () => { closeSheet(); notThis(g); closePage(); })])] });
+    menu: [queueOpt(g.genre, "Genre", () => startGenre(g), genreAt(g)), ...(x && x._play > 0 ? [opt("disc", "Play its albums", "From RateYourMusic's chart of it", () => { closeSheet(); playRym(x.slug, null); })] : []), opt("dice", "Something like it", "A genre close to it, at random", () => { closeSheet(); const l = similar(g, 12), n = l[Math.floor(Math.random() * l.length)]; startGenre(n); openPage(n); }), ...(isExplore() ? [] : [opt("no", "Not this", "Hides it and the 100 that sound closest", () => { closeSheet(); notThis(g); closePage(); })])] });
   const body = el("div", { className: "pBody" }); body.style.setProperty("--gc", g.color); body.style.setProperty("--gOn", onColor(g.color));
   let mount = null;
   if (cur === "songs") songsTab(g, body);
@@ -1879,7 +1895,7 @@ function rymPage(pg, stay) { // a genre only RYM has: albums and words, no songs
   const cur = ["albums", "story", "similar"].includes(pg.tab) ? pg.tab : "albums", on = rymOn() && RYMMode.now().slug === r.slug, color = rymColor(r.slug);
   const start = () => { on ? toggle() : playRym(r.slug, null); setTimeout(renderPage, 100); };
   const head = pageHead({ what: "Genre", title: r.name, sub: [plus(r.n ? plural(r.n, "album") : "No albums yet", "only on RateYourMusic")], color, on: on && RYMMode.now().playing, play: r._play > 0 ? start : null, heart: heartBtn(() => isFavRym(r.slug), r.name, () => rymGenreFav(r.slug)), map: o ? () => showOnMap(o.g, r) : null,
-    menu: [...(r._play > 0 ? [queueOpt(r.name, "Genre", () => playRym(r.slug, null))] : []), opt("globe", "Open it on RYM", "", () => openOut("https://rateyourmusic.com/genre/" + r.slug + "/"))] });
+    menu: [...(r._play > 0 ? [queueOpt(r.name, "Genre", () => playRym(r.slug, null), rymAtPage(r.slug))] : []), opt("globe", "Open it on RYM", "", () => openOut("https://rateyourmusic.com/genre/" + r.slug + "/"))] });
   const body = el("div", { className: "pBody" }); let mount = null; body.style.setProperty("--gc", color); body.style.setProperty("--gOn", onColor(color));
   if (cur === "similar") { if (o) { const near = rymClose(o.g, 12, r); if (near.length) body.append(el("h3", { textContent: "Close to it on RYM" }), el("div", { className: "pills" }, ...near.map(x => btn("", x.name, () => openRym(x.slug))))); body.append(el("h3", { textContent: "Close to it, with songs" }), el("div", { className: "pills" }, ...[o.g, ...similar(o.g, 7)].map(g => btn("", g.genre, () => openPage(g))))); } }
   else mount = albumHost(pg, r.slug)(body, cur);

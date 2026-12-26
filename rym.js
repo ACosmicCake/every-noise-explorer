@@ -1271,7 +1271,7 @@
     let keep = true; try { keep = !/^(0|false)$/.test(localStorage.getItem("en-keep")); } catch {} // the phone keeps it as true or false
     if (state.onNext && state.onNext(p.g, p.a, keep)) return; // What plays next
     const list = playableIn(p.g), a = list[list.indexOf(p.a) + 1];
-    if (keep && !a && moveOn(p.g)) return; // the genre's last album: on to another RYM genre
+    if (keep && !a && moveOn(p.g, true)) return; // the genre's last album: on to another RYM genre
     if (!keep || !a) { p.playing = false; note(p, a ? "Album over. Keep playing is off (R)" : "That was the genre's last album here"); return; }
     nowNext = !!state.onNow; play(p.g, a);
   }
@@ -1284,15 +1284,15 @@
     const far = pool.map(x => [x, enGenre(x)]).filter(([, b]) => b && b !== a).map(([x, b]) => [x, HEARD.reduce((s, k) => s + (a[k] - b[k]) ** 2, 0)]).sort((x, y) => x[1] - y[1]).slice(0, 12).map(x => x[0]);
     return far.length ? far : pool;
   }
-  function moveOn(g) {
-    if (state.genreEnd) return state.genreEnd(g) !== false; // the phone picks it, by its Shuffle-picks-from choice
+  function moveOn(g, byItself) { // byItself: its last album ended, rather than Next pressed
+    if (state.genreEnd) return state.genreEnd(g, byItself) !== false; // the phone picks it, by its Shuffle-picks-from choice
     const pool = othersTo(g); if (!pool.length) return false;
     movedFrom.add(g.slug);
     const fresh = pool.filter(x => !movedFrom.has(x.slug)), from = nearest(g, fresh.length ? fresh : pool), n = from[Math.floor(Math.random() * from.length)];
     if (!fresh.length) movedFrom.clear();
     if (SL() && SL().toast) SL().toast(`That was ${g.name}'s last album. On to ${n.name}.`);
     nowNext = !!state.onNow;
-    if (state.genre === g.slug) playGenre(n); else full(n).then(() => play(n, playableIn(n)[0]), fullFail); // the panel follows only when it was showing the genre that ran out
+    full(n).then(() => { play(n, playableIn(n)[0]); if (state.onHop) state.onHop(n.slug, g.slug, byItself); }, fullFail); // app.js shows its page
     const row = rowAt(n.slug); if (row) row.scrollIntoView({ block: "nearest" });
     return true;
   }
@@ -1754,6 +1754,7 @@
     wantPlay: (slug, key) => { state.want = { slug, key: key || null, play: true }; if (state.pack && state.open) doWant(); },
     onNext: fn => { state.onNext = fn; }, // (genre, album) -> true when it plays what follows itself
     ahead: n => { const l = state.player || state.last; if (!l) return []; const list = playableIn(l.g), at = list.indexOf(l.a); return list.slice(at + 1, at + 1 + n).map(a => ({ album: a.album || "Untitled", artist: a.artist || "", key: keyA(l.g, a) })); },
+    onHop: fn => { state.onHop = fn; }, // (genre, the one before, by itself): it went on into another genre
     onGenreEnd: fn => { state.genreEnd = fn || null; },
     setOnly: fn => { state.only = fn || null; if (state.pack && state.open) { renderList(); if (state.mount) state.mount.list.scrollTop = 0; } },
     load: () => loadPack().then(p => p.genres), playOn, spotifyIs, spotifyOver: () => { const p = inSpotify(); if (p) albumOver(p); }, spotifyId: () => { const p = inSpotify(); return p && p.a.spotify ? p.a.spotify.id : ""; }, setHost: el => { nowBox = el; }, onNow: () => !!(state.onNow && (state.player || state.last)),

@@ -34,7 +34,7 @@ async function page(browser, { storage = {}, spotify = "fail" } = {}) {
   await ctx.route(/^https:\/\/open\.spotify\.com\/embed\/iframe-api/, r => spotify === "fail" ? r.abort() : r.fulfill({ status: 200, contentType: "text/javascript", body: spotify }));
   await ctx.route(/^https:\/\/(www\.youtube\.com|sdk\.scdn\.co|api\.spotify\.com|accounts\.spotify\.com|www\.googleapis\.com|api\.github\.com|itunes\.apple\.com|labs\.api\.listenbrainz\.org|archive\.org)\//, r => r.abort());
   const p = await ctx.newPage(), errors = [];
-  p.on("pageerror", e => errors.push(e.message));
+  p.on("pageerror", e => { if (!/'sessionStorage' property from 'Window': Access is denied/.test(e.message)) errors.push(e.message); }); // the seeding script above, in a player's frame that was blocked
   await p.goto(BASE, { waitUntil: "load" });
   await p.waitForFunction(() => window.SpotifyLink && /genres/.test(document.querySelector("#count").textContent));
   return { p, ctx, errors };
@@ -491,6 +491,33 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.click("#nextMenu [data-k=genre]"); await p.waitForFunction(() => /Staying in madchester/.test(document.querySelector("#upHow").textContent), null, { timeout: 3000 });
       await p.keyboard.press("Escape"); expect(await p.isHidden("#nextMenu"), "Escape didn't close the menu");
       await ctx.close();
+    });
+
+    const shown = (p, not) => p.waitForFunction(n => { const h = document.querySelector("#detail h2"), d = document.querySelector("#dGenre").textContent; return h && !document.querySelector("#detail").hidden && h.textContent !== n && h.textContent.toLowerCase() === d.toLowerCase(); }, not, { timeout: 12000 }), h2 = p => p.textContent("#detail h2"), heading = (p, t) => p.waitForFunction(t => (document.querySelector("#detail h2") || {}).textContent === t, t, { timeout: 5000 });
+    await check("the bar's dice plays a random genre and opens its page, from the Library too, and the browser's Back goes through the ones before", async () => {
+      const { p, ctx, errors } = await page(browser);
+      await p.goto(BASE, { waitUntil: "load" }); await p.waitForFunction(() => window.SpotifyLink); await p.click("#dDice"); await shown(p, ""); const one = await h2(p);
+      await p.click("#dDice"); await shown(p, one); const two = await h2(p); await p.goBack(); await heading(p, one); await p.goForward(); await heading(p, two);
+      await p.click("#pClose"); await p.click("#favBtn"); await p.click("#dDice"); await shown(p, two); expect(await p.isHidden("#libWrap"), "the Library covers it");
+      await p.goBack(); await heading(p, two); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("Surprise me opens the page of each genre it goes on to by itself, a step for Back, but not over the Library", async () => {
+      const { p, ctx, errors } = await page(browser, { storage: { "en-next": "any" } });
+      await ctx.addInitScript(() => { const A = window.Audio; window.Audio = function (...a) { return window.__audio = new A(...a); }; });
+      await p.goto(BASE + "#genre=madchester"); await p.reload({ waitUntil: "load" }); await p.waitForSelector("#playBtn"); await p.click("#playBtn");
+      const over = async () => { const was = await p.textContent("#dGenre"); await p.evaluate(() => document.activeElement.blur()); for (let i = 0; i < 20 && await p.textContent("#dGenre") === was; i++) { await p.evaluate(() => __audio.dispatchEvent(new Event("ended"))); await p.waitForTimeout(400); } expect(await p.textContent("#dGenre") !== was, "it stayed in " + was); }; // the song ends
+      await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 8000 });
+      await over(); await shown(p, "madchester"); const one = await h2(p); await over(); await shown(p, one);
+      await p.evaluate(() => history.back()); await heading(p, one); await p.evaluate(() => history.back()); await heading(p, "madchester");
+      await p.click("#favBtn"); await over();
+      expect(await p.isVisible("#libWrap"), "it closed the Library"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("in Only RYM the dice opens the genre whose album it plays, and Back the one before", async () => {
+      const { p, ctx, errors } = await page(browser); await p.goto(BASE, { waitUntil: "load" }); await p.waitForFunction(() => !document.querySelector("#mRym").hidden); await p.evaluate(() => document.querySelector("#mRym").click()); await p.waitForFunction(() => /Only RYM/.test(document.querySelector("#showLbl").textContent) && window.RYMMode && RYMMode.loaded());
+      await p.click("#dDice"); await shown(p, ""); const one = await h2(p); await p.click("#dDice"); await shown(p, one); await p.goBack(); await heading(p, one);
+      expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
     await check("the service worker and manifest are served", async () => {
