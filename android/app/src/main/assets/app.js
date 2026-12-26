@@ -994,7 +994,7 @@ function outsideToggle() { const x = outside, on = !x.on; outside = { ...x, on, 
 Sp.onresumed = () => { if (outside) outsideCheck(700); else if (spAlbum()) spSongCheck(700); };
 Sp.remote.again = (d = 0) => { // for Play after the phone closed Spotify: the same song, where it was
   const x = outside || spAlbum() && spAlb, album = !outside && spAlbum() && RYMMode.spotifyId(), from = album ? "spotify:album:" + album : outside && /^spotify:(album|playlist):/.test(outside.from) ? outside.from : "";
-  const at = x && { position_ms: Math.round(spPos(x) * 1000) }, uri = x && x.id && "spotify:track:" + x.id;
+  const at = x && { position_ms: Math.round(spPos(x) * 1000) }, uri = x && x.id && `spotify:${x.episode ? "episode" : "track"}:` + x.id;
   if (d && album && x && x.n) return { context_uri: from, offset: { position: Math.max(0, x.n - 1 + d) }, position_ms: 0 }; // d: a song on or back in the album
   return from ? { context_uri: from, ...(uri ? { offset: { uri }, ...at } : {}) } : uri ? { uris: [uri], ...at } : null;
 };
@@ -1246,7 +1246,7 @@ function whereText(g) {
 function nowIs() {
   const s = soundsOn() && Sounds.now();
   if (s) return { src: "sound", title: s.title, by: s.by, chip: s.group, color: s.color, icon: s.realm, on: s.playing, where: s.where, kept: s.kept, keep: () => Sounds.heart(), open: () => Sounds.reveal(), prev: true, label: "sound" };
-  if (outside) return { src: "spotify", title: outside.title, by: outside.artist, artist: outside.artist, chip: "Spotify", icon: "wave", on: outside.on, where: "Playing in Spotify", open: () => outside && Sp.openApp(outside.id), prev: back.length > 0 || rymBack.length > 0, label: "song" };
+  if (outside) return { src: "spotify", title: outside.title, by: outside.artist, artist: outside.artist, chip: "Spotify", icon: "wave", on: outside.on, where: "Playing in Spotify", open: () => outside && Sp.openApp(outside.id, outside.episode), prev: back.length > 0 || rymBack.length > 0, label: "song" };
   if (rymOn()) {
     const r = RYMMode.now(), sp = r.type === "spotify" && spSong && spSong.album ? spSong : null, song = r.song ? r.song.title : sp ? sp.title : "", o = rymAt.get(r.slug), key = RYMMode.favKey();
     const songs = spAlbum() || r.type === "youtube" && ((RYMMode.progress && RYMMode.progress()) || { songs: [] }).songs.length > 1;
@@ -2236,14 +2236,18 @@ async function pickUp() {
   if (picking) return true; picking = true; // false: Spotify couldn't be asked
   const l = store.get("en-last"), g = l && l.s && bySlug.get(l.g), t = turn, free = () => t === turn && !anyOn();
   const go = (n, way) => { if (n < 0 || !free()) return; setSong(g, n); playing = g; (g.played ||= new Set()).add(g.track_id); way(); renderNow(); };
+  const held = () => !!(NATIVE && NATIVE.holds && NATIVE.holds()); // our own song is there, paused
+  const own = async () => {
+    const title = NATIVE.nowTitle(); if (window.Sounds && await Sounds.join(title) || !g || !free()) return true;
+    const list = await loadSongs(g); // the song this page started last, or one that followed it
+    go(l.s.t === title ? adopt(g, songFrom(l.s)) : list.findIndex(x => x.track === title), () => { nativeOn = true; queueNext(); }); return true;
+  };
   try {
-    if (NATIVE && NATIVE.nowTitle && NATIVE.isPlaying()) {
-      const title = NATIVE.nowTitle(); if (window.Sounds && await Sounds.join(title) || !g || !free()) return true;
-      const list = await loadSongs(g); // the song this page started last, or one that followed it
-      go(l.s.t === title ? adopt(g, songFrom(l.s)) : list.findIndex(x => x.track === title), () => { nativeOn = true; queueNext(); }); return true;
-    }
-    if (!NATIVE || !SPP.on()) return true;
-    const x = await Sp.remote.now(); if (!x || !free()) return true;
+    if (NATIVE && NATIVE.nowTitle && NATIVE.isPlaying()) return await own();
+    if (!NATIVE || !SPP.on()) return held() ? await own() : true;
+    const x = await Sp.remote.now(); if (!free()) return true;
+    if (held() && !(x && x.on)) return await own();
+    if (!x) return true;
     const r = store.get("en-last-src", "en") === "rym" && hasRym() && store.get("en-last-rym");
     if (!x.on) { // paused there, on a later song of the genre than this app saw: that is where you left off
       if (g && !r && x.id !== l.s.i) { const list = await loadSongs(g), id = mySong(list, x), o = id && id !== l.s.i && list.find(o => o.track_id === id); if (o && free()) { store.set("en-last", { g: g.slug, s: { t: o.track, a: o.artist, p: o.preview || "", u: o.url || "", i: o.track_id, g: g.slug, v: o.via || "" } }); renderNow(); } }

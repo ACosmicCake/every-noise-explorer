@@ -81,7 +81,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     }
 
     /** Starts a player's service. From the background Android can refuse one in the foreground: then a plain one, which
-     *  it allows while the app still counts as in use (Spotify being followed). */
+     *  it may allow while the app still counts as in use. */
     private void startPlayer(Intent i) {
         try { startForegroundService(i); }
         catch (RuntimeException e) { try { startService(i); } catch (RuntimeException x) { /* not allowed: the next press starts it */ } }
@@ -91,7 +91,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     private void freshPage() {
         if (isFinishing() || isDestroyed()) return;
         final WebView old = web;
-        youTube = following = false; stopService(new Intent(this, FollowService.class)); // the new page asks again
+        youTube = following = false; if (PlayerService.me != null) PlayerService.me.follow(false); // the new page asks again
         if (old != null && PlayerService.me != null) PlayerService.me.endExternal(); // YouTube played in the old page, and stopped with it
         web = new KeepAliveWebView(this);
         web.setBackgroundColor(0xFF0D0D10);
@@ -206,9 +206,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     protected void onDestroy() {
         if (PlayerService.listener == this) PlayerService.listener = null;
         if (isFinishing()) stopService(new Intent(this, PlayerService.class));
-        else if (PlayerService.me != null) PlayerService.me.endExternal(); // YouTube stops with the page
+        else if (PlayerService.me != null) { PlayerService.me.follow(false); PlayerService.me.endExternal(); } // YouTube stops with the page, and nobody follows Spotify
         main.removeCallbacksAndMessages(null);
-        stopService(new Intent(this, FollowService.class));
         rym.destroy();
         if (web != null) web.destroy();
         web = null;
@@ -249,7 +248,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         /** What Spotify plays, for the notification with this app's own buttons. */
         @JavascriptInterface
         public void followNow(String title, String artist, boolean on, int kept, String color) {
-            main.post(() -> FollowService.now(title, artist, on, kept, color));
+            main.post(() -> PlayerService.followNow(title, artist, on, kept, color));
         }
 
         /** Spotify plays, and the page follows it: keep the page awake while another app is in front or the screen is off. */
@@ -257,8 +256,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         public void follow(boolean on) {
             main.post(() -> {
                 following = on; keepPage();
-                Intent i = new Intent(MainActivity.this, FollowService.class);
-                try { if (on) startService(i); else stopService(i); } catch (RuntimeException e) { /* not allowed from the background */ }
+                if (PlayerService.me != null) PlayerService.me.follow(on);
+                else if (on) startPlayer(new Intent(MainActivity.this, PlayerService.class).setAction(PlayerService.FOLLOW));
             });
         }
 
@@ -295,6 +294,9 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
         @JavascriptInterface
         public boolean isPlaying() { PlayerService p = PlayerService.me; return p != null && p.isOn() && !p.ext; } // our own songs only, not YouTube
+
+        @JavascriptInterface
+        public boolean holds() { PlayerService p = PlayerService.me; return p != null && p.holds(); }
 
         @JavascriptInterface
         public String nowTitle() { PlayerService p = PlayerService.me; return p == null ? "" : p.title(); } // for a page made new while a song plays

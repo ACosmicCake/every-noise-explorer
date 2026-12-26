@@ -42,7 +42,7 @@ async function run(browser, seed) {
       if (!f.open || id && id !== f.dev) return json(404, { error: { status: 404, reason: "NO_ACTIVE_DEVICE" } });
       if (/play$/.test(u.pathname)) { const b = q.postDataJSON(); if (b) { f.plays++; f.src = b.context_uri ? { t: "album", id: b.context_uri.slice(14), at: b.offset && b.offset.uri && b.offset.uri[14] === 'A' ? +b.offset.uri[15] : b.offset && b.offset.position || 0 } : { t: "uris", list: b.uris.map(x => x.slice(14)), at: 0 }; if (/^R\d/.test(f.src.list && f.src.list[0] || '')) f.src = { t: 'radio', at: parseInt(f.src.list[0].slice(1)) }; f.pos = (b.position_ms || 0) / 1000; } else if (f.on) return json(403, { error: { status: 403 } }); if (!f.src) return json(403, { error: { status: 403 } }); f.on = true; }
       if (/pause$/.test(u.pathname)) { if (!f.on) return json(403, { error: { status: 403 } }); f.on = false; }
-      if (/next$/.test(u.pathname)) { fwd(); f.on = true; } if (/previous$/.test(u.pathname)) { f.pos = 0; if (f.src && f.src.at) f.src.at--; f.on = true; }
+      if (!f.src && /(next|previous)$/.test(u.pathname)) return json(404, { error: { status: 404, reason: "NO_ACTIVE_DEVICE" } }); if (/next$/.test(u.pathname)) { fwd(); f.on = true; } if (/previous$/.test(u.pathname)) { f.pos = 0; if (f.src && f.src.at) f.src.at--; f.on = true; }
       if (/seek$/.test(u.pathname)) f.pos = +u.searchParams.get("position_ms") / 1000;
       return json(200);
     }
@@ -68,7 +68,13 @@ async function run(browser, seed) {
     if (on + v.nat + y > 1) w.push("two things play at once: " + [on && "spotify", v.nat && "native " + nt, y && "youtube"].filter(Boolean)); v.nat = v.nat || y; if (nt && !on && !y && v.title !== nt) w.push(`plays ${nt}, shown ${v.title}`); if (v.nat && !on && v.btn !== "Pause") w.push("a song plays, the app shows Play");
     if (on && !v.nat && !(v.on && v.btn === "Pause")) w.push("Spotify plays, the app shows Play");
     if (!on && !v.nat && v.on) w.push("nothing plays, the app shows Pause");
-    if (on && !v.nat && v.on) { if (v.src === "song" ? v.id !== t.id : v.title !== t.name) w.push(`plays ${t.name} (${t.id}), shown ${v.src} ${v.title} (${v.id})`); }
+    if (on && !v.nat && v.on) { if (v.src === "song" ? v.id !== t.id : v.title !== t.name && !(f.names[t.id] && v.title.startsWith(f.names[t.id][0]))) w.push(`plays ${t.name} (${t.id}), shown ${v.src} ${v.title} (${v.id})`); }
+    const N = await p.evaluate(() => ({ yt: __player.yt, sp: __player.following && __player.sp })); // what Android's notification shows
+    if (on && !v.nat && !(N.sp && N.sp.on && N.sp.title === v.title)) w.push("Spotify plays " + v.title + ", the notification has " + JSON.stringify(N.sp));
+    if (y && !on && !(N.yt && N.yt.on && v.title.includes(N.yt.t))) w.push("YouTube plays " + v.title + ", the notification has " + JSON.stringify(N.yt));
+    if (!on && !v.nat && (N.yt && N.yt.on || N.sp && N.sp.on)) w.push("nothing plays, the notification has " + JSON.stringify(N));
+    if (nt && !y && N.yt) w.push("a preview plays, the notification has YouTube's " + JSON.stringify(N.yt));
+    if (/(ext|sp)-pause$/.test(what) && (what.includes("ext") ? N.yt && N.yt.on : N.sp && N.sp.on)) w.push("Pause on the notification did nothing");
     if (what === "press pause" && (on || v.nat)) w.push("still plays after Pause"); if (/^(press play|next|back|genre|album)/.test(what) && !on && !v.nat) w.push("nothing plays after " + what);
     const said = await p.evaluate(() => __said.splice(0)); if (said.some(t => /didn.t answer|won.t play that/.test(t))) w.push("said: " + said.join(" / "));
     if (w.length && !again) { await sleep(400); await go(3); if (said.length) await p.evaluate(x => __said.push(...x), said); return judge(what, true); } // files load in real time, which the fast clock can outrun: a second look
@@ -90,13 +96,17 @@ async function run(browser, seed) {
     sleep: async () => { const sec = [20, 200, 1500, 9000][rnd(4)]; await p.evaluate(() => fromNative("hidden")); sync(); const what = rnd(4); if (rnd(3)) await go(3); T += sec * 1000; await p.clock.fastForward(sec * 1000).catch(() => {}); sync(); if (what === 1) f.on = false; if (what === 2) { if (f.on) fwd(); } if (what === 3 && f.open && !(await ytOnEmbed())) { f.src = { t: "radio", at: ++f.radio * 10 }; f.pos = 3; f.on = true; await p.evaluate(() => { __player.playing = false; if (window.__ytp) __ytp.pauseVideo(); }); } await p.evaluate(() => fromNative("shown")); await go(12); return `slept ${sec} s (${["", "paused there", "skipped there", "picked there"][what]})`; },
     reload: async () => { T += 1000 * 60; sync(); await load(); await go(12); return "app closed and opened"; },
     sound: async () => { const n = ["Q395212", "Q78987", "Q5994"][rnd(3)]; await p.evaluate(n => Sounds.playNode("instruments", n), n); await go(9); return "sound " + n; },
+    keep: async () => { await p.evaluate(() => document.querySelector("#keep").click()); await go(4); await p.evaluate(() => document.querySelector("#keep").click()); await go(6); return "Keep playing off and on"; },
+    forget: async () => { sync(); if (f.on || !f.src) return "nothing"; f.src = null; await go(50); return "Spotify forgot the paused song"; },
     both: async () => { sync(); f.ghost = f.dev; f.ghostTo = T + 90000; f.open = false; f.on = false; f.src = null; f.dev = 'd' + (1000 + rnd(900)); T += 60000; await load(); await go(12); const l = await A.toggle(); await go(6); return 'blocker closed both, then ' + l; },
     burst: async () => { for (let i = 0; i < 4; i++) { const k = rnd(4), b = ['#next', '#prev', '#toggle', '#next'][k]; await p.evaluate(b => document.querySelector(b).click(), b); await go(0.25 * (1 + rnd(8)), 250); } await go(12); return 'burst'; },
-    lock: async () => { const e = ["ext-play", "ext-pause", "ext-toggle", "next", "prev"][rnd(5)]; await p.evaluate(e => fromNative(e), e); await go(9); return "lock screen " + e; },
+    lock: async () => { const e = await p.evaluate(k => { const P = __player, d = k >> 3, m = k & 7; // the buttons there are, by what the notification shows
+      const e = P.yt ? [P.yt.on ? "ext-pause" : "ext-play", "next", "prev", "keep", "ext-seek:60000"][m % 5] : P.following && !P.playing ? [P.sp && P.sp.on ? "sp-pause" : "sp-play", "sp-next", "sp-prev", "keep"][m % 4] : ["next", "prev", "keep"][m % 3];
+      if (d % 2) fromNative("hidden"); fromNative(e); if (d % 2) setTimeout(() => fromNative("shown"), 6000); return e; }, rnd(16)); await go(9); return "lock screen " + e; },
     back: async () => { await p.evaluate(() => document.querySelector("#prev").click()); await go(9); return "went back"; },
     offline: async () => { down = true; await go(15); down = false; await go(14); return "offline for 15 s"; },
   };
-  const names = Object.keys(A), weights = names.flatMap(n => Array({ next: 3, genre: 2, sleep: 3, play: 2, album: 2, toggle: 3 }[n] || 1).fill(n));
+  const names = Object.keys(A), weights = names.flatMap(n => Array({ next: 3, genre: 2, sleep: 3, play: 2, album: 2, toggle: 3, lock: 4 }[n] || 1).fill(n));
   let did = 0;
   try { await A.genre(); for (let i = 0; i < STEPS; i++) { const n = weights[rnd(weights.length)]; log.push(`[${T / 1000}] ${n}…`); const w = await A[n](); did++; const v = await see(); log.push(`[${T / 1000}] ${w} -> ${v.btn === "Pause" ? "on" : "off"} ${v.src} ${v.title} | Spotify ${f.on ? "on" : "off"} ${(f.open && song() || {}).name || "-"}${v.nat ? " | preview" : ""}${v.toast ? " | " + v.toast : ""}`); if (!await judge(w)) break; } }
   catch (e) { bad.push({ seed, what: "crash", w: [String(e.message).slice(0, 200)], log: log.slice(-5) }); }

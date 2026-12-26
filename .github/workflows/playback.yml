@@ -17,3 +17,5 @@ jobs:
       - run: node tests/playback.test.js
       - run: python3 scripts/build_phone.py && node tests/phone.test.js
         if: ${{ !cancelled() }}
+      - run: python3 tests/player/run.py 20000
+        if: ${{ !cancelled() }}

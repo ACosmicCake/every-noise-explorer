@@ -29,6 +29,8 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.view.View;
+import android.widget.RemoteViews;
 
 /**
  * Plays one song at a time and keeps going with the screen off. Shows the song with back, play/pause, next and the
@@ -37,12 +39,18 @@ import android.os.SystemClock;
  * notification went with it. What plays next is decided by the page,
  * which hands over the following song in advance (queue): with the screen off the page runs slowly, so the service
  * moves on by itself and tells the page "advanced". Without a queued song it says "ended", "error" or "next".
+ *
+ * It also keeps the app running while the Spotify app plays what the page started (follow): Android otherwise puts an
+ * app that is out of sight to sleep, and the page no longer sees which song is on, or picks the next one. Then the
+ * notification has this app's own buttons for Spotify: Spotify's Next only knows the songs it was handed. One service
+ * does both, because with the screen off Android refuses to start another one: going from Spotify to a video or back,
+ * the controls were gone and the music stopped a minute later.
  */
 public class PlayerService extends Service implements AudioManager.OnAudioFocusChangeListener {
     interface Listener { void event(String ev); }
 
-    static final String PLAY = "play", TOGGLE = "toggle", NEXT = "next", PREV = "prev", KEEP = "keep", GONE = "gone", EXT = "ext";
-    private static final String CHANNEL = "playing";
+    static final String PLAY = "play", TOGGLE = "toggle", NEXT = "next", PREV = "prev", KEEP = "keep", GONE = "gone", EXT = "ext", FOLLOW = "follow";
+    private static final String CHANNEL = "playing", SPOTIFY = "spotify";
     private static final int NOTE = 1;
     private static final long PAUSED_FOR = 60 * 60 * 1000L, LINGER = 2500, SETTLE = 10000;
 
@@ -62,6 +70,10 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
     private MediaSession session;
     private AudioManager audio;
     private AudioFocusRequest focus;
+    private static String spTitle = "", spArtist = "", spColor = ""; // what Spotify plays; no title: not known, or something else plays
+    private static boolean spOn = true;
+    private static int spKept = -1;
+    private boolean following; // Spotify plays, and the page follows it
     private int startAt; // a song taken up again starts here
     private boolean leaving; // told to stop: gone in a moment, unless something else plays by then
     private boolean moving; // YouTube: its time runs (not loading)
@@ -85,7 +97,12 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs).setOnAudioFocusChangeListener(this).build();
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Playing", NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
-        getSystemService(NotificationManager.class).createNotificationChannel(ch);
+        NotificationChannel sp = new NotificationChannel(SPOTIFY, "Playing in Spotify", NotificationManager.IMPORTANCE_LOW);
+        sp.setShowBadge(false);
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(ch);
+        nm.createNotificationChannel(sp);
+        nm.deleteNotificationChannel("following"); // it was hidden at the bottom of the list, and a channel can't be raised
         session = new MediaSession(this, "EveryNoise");
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { resume(); }
@@ -96,7 +113,6 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
             @Override public void onCustomAction(String a, android.os.Bundle b) { if (KEEP.equals(a)) send(KEEP); }
             @Override public void onSeekTo(long ms) { seek((int) ms); }
         });
-        session.setActive(true);
         registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
     }
 
@@ -105,11 +121,16 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
         String a = i == null ? null : i.getAction();
         if (PLAY.equals(a)) play(i.getStringExtra("url"), i.getStringExtra("title"), i.getStringExtra("artist"), i.getStringExtra("genre"), i.getIntExtra("at", 0));
         else if (EXT.equals(a)) external(i.getStringExtra("title"), i.getStringExtra("artist"), i.getStringExtra("genre"), i.getBooleanExtra("on", true));
+        else if (FOLLOW.equals(a)) follow(true);
+        else if (a != null && a.startsWith("sp-")) {
+            if (!a.equals("sp-next") && !a.equals("sp-prev")) { spOn = a.equals("sp-play"); update(); } // shown at once; the page then says how it really is
+            send(a);
+        }
         else if (TOGGLE.equals(a)) toggle();
         else if (NEXT.equals(a)) advance("next");
         else if (PREV.equals(a) || KEEP.equals(a)) send(a);
         else if (GONE.equals(a) && !playing && !loading) giveUp(); // swiped away while paused
-        if (!PLAY.equals(a) && !EXT.equals(a) && mp == null && !ext && !leaving) stopSelf(); // nothing to show
+        if (!PLAY.equals(a) && !EXT.equals(a) && mp == null && !ext && !leaving && !following) stopSelf(); // nothing to show
         return START_NOT_STICKY;
     }
 
@@ -144,6 +165,20 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
     static void look(String c, int k) {
         color = c == null ? "" : c; kept = k;
         if (me != null) me.update();
+    }
+
+    /** Spotify plays what the page started, or no longer. */
+    void follow(boolean on) {
+        if (on) { following = true; leaving = false; main.removeCallbacks(bye); update(); return; }
+        if (!following) return;
+        following = false;
+        if (mp != null || ext) update(); else leave();
+    }
+
+    /** What Spotify plays now, from the page. */
+    static void followNow(String t, String a, boolean on, int k, String c) {
+        spTitle = t == null ? "" : t; spArtist = a == null ? "" : a; spOn = on; spKept = k; spColor = c == null ? "" : c;
+        if (me != null && me.following) me.update();
     }
 
     /** YouTube let go: the notification goes too, unless one of our own songs plays. */
@@ -255,9 +290,14 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
         queued = null; wanted = false;
         release();
         audio.abandonAudioFocusRequest(focus);
-        leaving = true;
+        leave();
+    }
+
+    private void leave() {
         main.removeCallbacks(tired);
         main.removeCallbacks(bye);
+        if (following) { leaving = false; update(); return; } // Spotify's buttons take its place
+        leaving = true;
         main.postDelayed(bye, LINGER);
     }
 
@@ -269,6 +309,7 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
         if (playing || loading) return;
         send("idle");
         stopPlaying();
+        if (following) return;
         main.removeCallbacks(bye);
         close();
     }
@@ -290,6 +331,9 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
     boolean isOn() { return playing || loading && wanted; }
 
     String title() { return title; }
+    /** A song of our own is here, playing or paused: for a page made new. */
+    boolean holds() { return mp != null && !ext; }
+
     int position() {
         if (ext) { long p = extPos + (playing && moving ? SystemClock.elapsedRealtime() - extAt : 0); return (int) (extDur > 0 ? Math.min(p, extDur) : p); }
         try { return mp != null && prepared ? mp.getCurrentPosition() : 0; } catch (Exception e) { return 0; }
@@ -312,8 +356,11 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
 
     /** The lock screen, the notification and the media session follow what is playing. */
     private void update() {
+        boolean on = playing || wanted;
+        if (following && !((mp != null || ext) && on)) { spotifyNote(); return; } // a song of our own that is paused makes way for Spotify's
         if (mp == null && !ext) return; // nothing to show
-        boolean on = playing || wanted, running = playing && (!ext || moving);
+        if (!session.isActive()) session.setActive(true);
+        boolean running = playing && (!ext || moving);
         Bitmap art = art(this, color);
         session.setMetadata(new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
@@ -346,15 +393,43 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
                 .addAction(button(android.R.drawable.ic_media_next, "Next", NEXT))
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2));
         if (kept >= 0) b.addAction(button(heartIcon, heart, KEEP));
-        Notification n = b.build();
         main.removeCallbacks(tired);
         if (!on) main.postDelayed(tired, PAUSED_FOR);
+        show(b.build());
+    }
+
+    private void show(Notification n) {
         try { // paused too: see above
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             else startForeground(NOTE, n);
         } catch (RuntimeException e) { // Android 12+ refuses it while the app is in the background: show it without, rather than crash
             getSystemService(NotificationManager.class).notify(NOTE, n);
         }
+    }
+
+    /** While Spotify plays: its song, with this app's own buttons in a row, there without opening the notification out.
+     *  The media session rests, so headphone buttons stay with Spotify. */
+    private void spotifyNote() {
+        if (session.isActive()) session.setActive(false);
+        boolean known = !spTitle.isEmpty();
+        String name = known ? spTitle : "Following Spotify";
+        RemoteViews v = new RemoteViews(getPackageName(), R.layout.note_spotify);
+        v.setTextViewText(R.id.note_title, name);
+        v.setTextViewText(R.id.note_artist, spArtist.isEmpty() ? "Spotify" : spArtist + " · Spotify");
+        for (int b : new int[]{R.id.note_prev, R.id.note_toggle, R.id.note_next}) v.setViewVisibility(b, known ? View.VISIBLE : View.GONE);
+        v.setImageViewResource(R.id.note_toggle, spOn ? R.drawable.ic_pause : R.drawable.ic_play);
+        v.setContentDescription(R.id.note_toggle, spOn ? "Pause" : "Play");
+        v.setOnClickPendingIntent(R.id.note_prev, press("sp-prev"));
+        v.setOnClickPendingIntent(R.id.note_toggle, press(spOn ? "sp-pause" : "sp-play"));
+        v.setOnClickPendingIntent(R.id.note_next, press("sp-next"));
+        Notification.Builder b = new Notification.Builder(this, SPOTIFY).setSmallIcon(R.drawable.ic_note)
+                .setContentTitle(name).setContentText(spArtist)
+                .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                .setOngoing(true).setShowWhen(false).setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setCustomContentView(v).setStyle(new Notification.DecoratedCustomViewStyle());
+        try { if (!spColor.isEmpty()) b.setColor(Color.parseColor(spColor)); } catch (IllegalArgumentException e) { /* the usual one */ }
+        if (known && spKept >= 0) b.addAction(button(spKept == 1 ? R.drawable.ic_heart_on : R.drawable.ic_heart, spKept == 1 ? "Take it out of your Library" : "Keep it in your Library", KEEP));
+        show(b.build());
     }
 
     private PendingIntent press(String what) { return PendingIntent.getService(this, 1, new Intent(this, PlayerService.class).setAction(what), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT); }
