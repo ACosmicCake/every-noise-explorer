@@ -18,10 +18,10 @@ async function check(name, fn) {
 }
 const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
 
-async function page(browser, { storage = {}, on = "", routes } = {}) {
+async function page(browser, { storage = {}, on = "", paused = false, routes } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 216, height: 432 }, hasTouch: true, serviceWorkers: "block" });
   await ctx.addInitScript(s => { if (!sessionStorage.getItem("seeded")) { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v)); sessionStorage.setItem("seeded", "1"); } }, storage);
-  await ctx.addInitScript(ANDROID, on);
+  await ctx.addInitScript(ANDROID, on); if (paused) await ctx.addInitScript(() => { __player.playing = false; });
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, r => r.abort());
   if (routes) await routes(ctx);
   const p = await ctx.newPage(), errors = [];
@@ -137,6 +137,7 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
         if (q.method() !== "GET" && /\/me\/player\//.test(u.pathname)) {
           if (!f.open || id && id !== f.dev) return json(404, { error: { status: 404, reason: "NO_ACTIVE_DEVICE" } });
           if (/play$/.test(u.pathname)) { const b = q.postDataJSON(); if (b) { f.plays.push(b); f.foreign = null; f.album = b.context_uri || ""; f.list = b.uris ? b.uris.map(x => x.slice(14)) : []; f.at = 0; f.pos = (b.position_ms || 0) / 1000; } if (f.late) setTimeout(() => { f.on = true; }, f.late); else f.on = true; }
+          if (/seek$/.test(u.pathname)) f.pos = u.searchParams.get("position_ms") / 1000;
           if (/pause$/.test(u.pathname)) { if (f.late && !f.on) return json(403, { error: { status: 403, reason: "UNKNOWN" } }); f.on = false; }
           return json(200);
         }
@@ -294,6 +295,50 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
     });
 
     const canWake = async (p, f) => { await p.exposeFunction("wakeUp", () => { f.wakes = (f.wakes || 0) + 1; f.dev = "d9"; f.open = true; }); await p.evaluate(() => { Android.wakeSpotify = () => wakeUp(); }); };
+    await check("Spotify paused: a change to what follows doesn't start the music, and Play brings the new songs", async () => {
+      const f = spotify(), { p, ctx, errors } = await page(browser, { storage: SP, routes: c => f.routes(c) }); await spGenre(p); await p.waitForTimeout(1500);
+      await p.click("#toggle"); await p.waitForTimeout(500); expect(!f.on, "it wasn't paused"); const n = f.plays.length;
+      await p.evaluate(() => document.querySelector("#keep").click()); await p.waitForTimeout(700); expect(!f.on && f.plays.length === n, "changing Keep playing started the music");
+      await p.click("#toggle"); await p.waitForTimeout(600); expect(f.on && f.list.length === 1, "Play kept the old songs: " + f.list.length); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("Spotify under a new id: the bar still moves the song, and another player still silences it", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) }); await spGenre(p); await p.waitForTimeout(1800);
+      f.dev = "d2"; await p.evaluate(() => Sp.player.seek(90)); await p.waitForTimeout(600); expect(f.pos === 90, "it is at " + f.pos);
+      f.dev = "d3"; await p.evaluate(() => Sp.player.stop()); await p.waitForTimeout(600); expect(!f.on, "Spotify plays on"); await ctx.close();
+    });
+
+    await check("the songs after this one are handed over again when Spotify didn't take them", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) }); await spGenre(p); await p.waitForTimeout(1500);
+      let no = 2; await ctx.route(/me\/player\/play/, r => r.request().method() === "PUT" && no-- > 0 ? r.fulfill({ status: 500, headers: { "access-control-allow-origin": "*" }, body: "" }) : r.fallback());
+      await p.evaluate(() => document.querySelector("#keep").click()); for (let i = 0; i < 40 && f.list.length > 1; i++) await p.waitForTimeout(200);
+      expect(f.list.length === 1 && f.on, "Spotify still has " + f.list.length); await ctx.close();
+    });
+
+    await check("paused for so long that Spotify forgot the song: Play goes on where it was", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) }); await canWake(p, f); await spGenre(p); await p.waitForTimeout(500); f.pos = 90; await p.waitForTimeout(2500);
+      await p.click("#toggle"); await p.waitForTimeout(500); const id = f.list[0]; Object.assign(f, { open: false, on: false, list: [] }); await p.waitForTimeout(8000);
+      await p.click("#toggle"); for (let i = 0; i < 40 && !f.on; i++) await p.waitForTimeout(200); expect(f.on && f.list[0] === id && f.pos >= 89, `it plays ${f.list[0]} from ${f.pos}`); await ctx.close();
+    });
+
+    await check("Pause works right after an album in Spotify gave way to a song", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) }); await spGenre(p); await p.waitForTimeout(1500);
+      const id = await p.evaluate(async () => { const id = Sp.player.current(); Sp.playAlbum("b".repeat(22)); await new Promise(r => setTimeout(r, 600)); Sp.player.start(id, []); return id; });
+      await p.waitForTimeout(1300); expect(f.on && f.list[0] === id, "the song didn't start"); await p.evaluate(() => Sp.player.pause()); await p.waitForTimeout(600); expect(!f.on, "Spotify plays on"); await ctx.close();
+    });
+
+    await check("a podcast in Spotify shows, with its show", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: async c => { await f.routes(c); await c.route(/me\/player\?/, r => /episode/.test(r.request().url()) ? r.fallback() : r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"is_playing":true,"item":null}' })); } });
+      f.foreign = { id: "e".repeat(22), name: "Episode 5", type: "episode", show: { name: "The Show" }, artists: undefined }; f.on = true; await reopen(p);
+      await p.waitForFunction(() => document.querySelector("#sTitle").textContent === "Episode 5" && document.querySelector("#sArtist").textContent === "The Show", null, { timeout: 5000 }); await isOn(p); await ctx.close();
+    });
+
+    await check("a page made new over a paused preview takes it up, and Play goes on with it", async () => {
+      const { p, ctx } = await page(browser, { storage: last, on: s1.t }); await isOn(p); await ctx.close();
+      const b = await page(browser, { storage: last, on: s1.t, paused: true }); await b.p.waitForTimeout(2500); await b.p.click("#toggle"); await b.p.waitForTimeout(500);
+      const P = await player(b.p); expect(P.playing && !P.calls.some(c => /^play/.test(c)), "it started over: " + P.calls); await b.ctx.close();
+    });
+
     const btn = (p, label, ms) => p.waitForFunction(l => document.querySelector("#toggle").getAttribute("aria-label") === l, label, { timeout: ms });
     await check("Play after the phone closed Spotify opens it and goes on with the album", async () => {
       const f = spotify(), { p, ctx, errors } = await page(browser, { storage: { ...SP, "en-last-src": '"rym"', "en-last-rym": { slug: "schlager", key: null, name: "Schlager" } }, routes: c => f.routes(c) }); await canWake(p, f);

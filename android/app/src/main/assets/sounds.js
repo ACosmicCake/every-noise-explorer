@@ -362,7 +362,7 @@ async function join(title) { // the page was made new while the phone's player w
   const f = K.store.get("en-last-sound"); if (!f || !REALMS[f.r]) return false;
   const t = turn, d = await realmData(f.r).catch(() => null), n = d && d.byId.get(f.node), l = n ? await itemsOf(n).catch(() => []) : [];
   const from = l.findIndex(x => x.play === f.play), it = from < 0 ? null : [l[from], ...l.slice(from + 1)].find(x => (x.title || "") === title); // that one, or one that followed it
-  if (!it || on || t !== turn || !NATIVE.isPlaying() || NATIVE.nowTitle() !== title) return false;
+  if (!it || on || t !== turn || !(NATIVE.isPlaying() || NATIVE.holds && NATIVE.holds()) || NATIVE.nowTitle() !== title) return false;
   on = true; cur = it; list = l; queueNext(); paint(); K.renderNow(); return true;
 }
 function reveal() { // from the small player: the list the sound is in

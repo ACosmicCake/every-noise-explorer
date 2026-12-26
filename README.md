@@ -139,7 +139,7 @@ For other songs, finding the video needs a YouTube Data API key, which is free:
 
 **Finding Spotify songs ahead.** `python scripts/fetch_full.py --spotify` does for the first 4 songs of every genre (about 21,000, most popular genres first) what it does for Apple's: it finds the song on the artist's YouTube "Topic" channel or their own channel, without a key. It searches about once a second and can stop and pick up again, so the whole run takes most of a day. Then run `python scripts/audit_full.py`, `python scripts/build_songs.py` and `python scripts/build_phone.py`. Those songs then play whole from YouTube for anyone without Spotify, or whose Spotify only gives previews, with no key and no wait for a search.
 
-**Checks.** `node tests/playback.test.js` plays songs in a real browser with Spotify, YouTube and the previews faked (it needs `npm i playwright` and Python). `python scripts/build_phone.py && node tests/phone.test.js` does the same for the phone app's page, with Android's player faked. GitHub runs both on every pull request.
+**Checks.** `node tests/playback.test.js` plays songs in a real browser with Spotify, YouTube and the previews faked (it needs `npm i playwright` and Python). `python scripts/build_phone.py && node tests/phone.test.js` does the same for the phone app's page, with Android's player faked. GitHub runs both on every pull request. `python3 tests/player/run.py` runs the phone's own player (`PlayerService.java`) at random against a make-believe Android (it needs a JDK).
 
 ## Other kinds of sound (realms)
 

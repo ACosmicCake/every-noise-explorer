@@ -117,7 +117,6 @@ const inTurn = fn => { const p = chain.then(fn); chain = p.catch(() => {}); retu
 const on = () => !!token && token.premium !== false && play && /user-modify-playback-state/.test(token.scope || "");
 const now = () => st.paused ? st.pos : Math.min(st.dur || Infinity, st.pos + Date.now() - st.at);
 const known = () => { try { return device = localStorage.getItem("en-sp-device") || ""; } catch { return ""; } };
-const onDev = () => device ? "?device_id=" + encodeURIComponent(device) : ""; // pause this phone's Spotify, not whatever is active
 // This phone's Spotify, as Spotify Connect sees it. When it isn't there (the Spotify app isn't running), the app is
 // opened by itself and this waits up to 20 seconds for it to show up, so playing needs nothing from the person.
 let waking = null;
@@ -167,7 +166,7 @@ async function lookDevice() {
 const hand = list => { ahead = list; write(K.ahead, list); }; // kept, for a page made new meanwhile
 async function start(id, next = []) { // plays id, then the songs in next by itself, also while this page sleeps
   if (!okId(id)) throw new SpErr("", "id");
-  cur = id; hand(next.filter(okId)); begun = false; st = { paused: false, pos: 0, dur: 0, at: Date.now() }; gen++; startedAt = Date.now(); asked = 0; before = lastId;
+  cur = id; hand(next.filter(okId)); begun = false; st = { paused: false, pos: 0, dur: 0, at: Date.now() }; gen++; startedAt = Date.now(); landed = asked = going = 0; owed = false; before = lastId;
   const body = playBody = { uris: [id, ...ahead].map(x => "spotify:track:" + x) };
   const go = () => inTurn(async () => { if (cur !== id) return; const dev = device || known() || await findDevice(); if (cur !== id) return; return api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: dev }), body); }); // a newer song may have been asked for meanwhile; this phone's Spotify from last time is tried without a lookup
   try { await go(); }
@@ -177,22 +176,29 @@ async function start(id, next = []) { // plays id, then the songs in next by its
     try { device = ""; await lookDevice(); await go(); } // Spotify was opened anew, so it goes by another id
     catch (x) { if (![404, 502, "nodevice"].includes(x.kind)) throw x; if (cur !== id) return; await wakeThenPlay(go); } // it had gone to sleep: wake it by name, else open it
   }
-  if (cur !== id) { if (!cur) api("PUT", "/me/player/pause" + onDev()).catch(() => {}); return; } // stopped while it was starting: the late start is undone
-  if (st.paused) api("PUT", "/me/player/pause" + onDev()).catch(() => {}); // paused while it was starting
-  poll(1200);
+  if (cur !== id) { if (!cur) hush(); return; } // stopped while it was starting: the late start is undone
+  if (st.paused) hush(); // paused while it was starting
+  landed = Date.now(); poll(1200);
 }
 function setNext(next) { // the songs after changed: start again from where this one is, with the new ones after
   next = next.filter(okId);
   if (!cur || next.join() === ahead.join()) return;
-  hand(next);
-  if (!begun) return;
-  const id = cur, body = playBody = { uris: [cur, ...ahead].map(x => "spotify:track:" + x) };
-  inTurn(() => cur === id ? api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), { ...body, position_ms: Math.round(now()) }) : null).catch(() => {});
+  hand(next); owed = true; tries = 0;
+  if (begun && !st.paused) tellNext(); // paused, telling Spotify would start the music: it is told with the next Play. Not begun: check() tells it
 }
+let landed = 0; // when Spotify said yes to a start
+const lost = () => !begun && !st.paused && landed && Date.now() - landed > 12000 && going <= Date.now(); // it said yes, but closed before the song began
+function giveUp() { st = { ...st, paused: true, pos: 0, at: Date.now() }; tell("onstate"); } // shown paused; the next Play starts it again
+let owed = false, tries = 0; // owed: Spotify doesn't have the songs after this one yet
+function tellNext() {
+  const id = cur, g0 = gen, same = () => cur === id && g0 === gen; owed = false; tries++;
+  inTurn(() => { if (!same()) return; if (st.paused) { owed = true; return; } playBody = listBody(); return control("PUT", "/me/player/play", {}, { body: { ...playBody, position_ms: Math.round(now()) }, still: () => same() && !st.paused }); }).catch(() => { if (same()) owed = true; }); // it didn't take them: again at the next look
+}
+const listBody = () => ({ uris: [cur, ...ahead].map(x => "spotify:track:" + x) });
 function stopWatch() { clearTimeout(watch); watch = 0; }
 function poll(ms) { stopWatch(); if (cur) watch = setTimeout(check, ms); } 
 // Spotify can play a song under another id than it was asked for (another release of it, where the first isn't available)
-const songOf = t => ({ id: t.id || "", alt: (t.linked_from && t.linked_from.id) || "", title: t.name || "", artist: (t.artists || []).map(x => x.name).join(", ") });
+const songOf = t => ({ id: t.id || "", alt: (t.linked_from && t.linked_from.id) || "", title: t.name || "", artist: t.artists ? t.artists.map(x => x.name).join(", ") : (t.show && t.show.name) || "", ...(t.type === "episode" ? { episode: true } : {}) });
 function ourId(t) {
   const s = songOf(t), all = [cur, ...ahead].filter(Boolean);
   const of = all.includes(s.id) ? s.id : all.includes(s.alt) ? s.alt : all.includes(aliases.get(s.id)) ? aliases.get(s.id) : ["", "near"].map(how => S.sameSong && all.find(id => S.sameSong(id, s, how))).find(Boolean);
@@ -201,21 +207,28 @@ function ourId(t) {
   return id || s.id;
 }
 const aliases = new Map(); let lastId = "", before = ""; // aliases: Spotify's id for a song -> the one it was asked for by. before: what Spotify was on when a song was started
+const PLAYING = "/me/player?additional_types=track,episode"; // without this, a podcast looks like nothing playing
+let busy = 0; // times in a row Spotify said "too many requests"
 async function check() { // what the Spotify app is doing
   watch = 0; if (!cur) return;
   const g0 = gen, want = cur, left = st.dur - st.pos - (Date.now() - st.at), was0 = !st.paused && begun && st.dur > 0 && left < 3000 && left > -45000; // was0: its song ran out just now, not an hour ago while this page slept
-  let d; try { d = heardOn(await api("GET", "/me/player")); } catch { if (g0 === gen) poll(5000); return; }
+  let d; try { d = heardOn(await api("GET", PLAYING)); busy = 0; } catch (e) { if (g0 === gen) poll(e.kind === 429 ? Math.min(120000, 5000 * 2 ** ++busy) : 5000); return; }
   if (g0 !== gen || cur !== want) return; // asked before another song started: that start keeps its own watch
   const id = d && d.item && ourId({ ...d.item, at: d.progress_ms }); if (d && d.item) lastId = d.item.id;
   if (!d || !id) { // nothing playing: it ended, or Spotify was closed
-    if (begun) { const was = cur; cur = ""; st.paused = true; if (was0) tell("onended", was); else tell("onstate"); }
-    else poll(1500);
+    if (begun && was0) { cur = ""; st.paused = true; tell("onended", want); }
+    else if (begun) { // closed, or paused for so long that Spotify forgot the song: it is kept with its place, for the next Play
+      if (!st.paused) { const p = now(); st = { ...st, paused: true, pos: st.dur && p > st.dur - 3000 ? st.pos : p, at: Date.now() }; tell("onstate"); }
+      poll(hidden ? 20000 : 4000);
+    }
+    else { if (lost()) giveUp(); poll(st.paused ? (hidden ? 20000 : 4000) : 1500); }
     return;
   }
   if (id === cur) {
     st = { paused: !d.is_playing, pos: d.progress_ms || 0, dur: (d.item.duration_ms) || 0, at: Date.now() };
     if (d.is_playing) begun = true;
     if (was0 && !d.is_playing && st.pos === 0) { cur = ""; tell("onended", id); return; }
+    if (owed && begun && !st.paused && tries < 4) tellNext();
     tell("onstate");
   } else if (ahead.includes(id) && begun) { // went on by itself, one song or several
     const was = cur; cur = id; ahead = ahead.slice(ahead.indexOf(id) + 1); st = { paused: !d.is_playing, pos: d.progress_ms || 0, dur: d.item.duration_ms || 0, at: Date.now() };
@@ -224,7 +237,7 @@ async function check() { // what the Spotify app is doing
   else if (begun) { cur = ""; st.paused = true; tell("onstate", "elsewhere"); return; } // something else is playing in Spotify now
   else if (!st.paused && Date.now() - startedAt > 5000 && asked < 2 && playBody) { // still on another song: the start was lost or overtaken, so ask again
     asked++; const body = playBody; inTurn(() => cur === want ? api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), body) : null).catch(() => {});
-  }
+  } else if (lost()) giveUp();
   poll(st.paused ? (hidden ? 20000 : 4000) : Math.max(400, Math.min(hidden ? 20000 : 2000, st.dur - now() + 400))); // near the end, look again just after it: the next song shows as it starts
 }
 // Made ready before the first song: a fresh key, and this phone's Spotify found, so pressing play sends just the play
@@ -237,17 +250,17 @@ function warm() {
 // again where it is. mine(song): its id on the page, or "". Resolves to its id, or "" when Spotify plays something else
 async function join(mine) {
   if (!on() || cur) return "";
-  const g0 = gen, d = await api("GET", "/me/player"), id = d && d.is_playing && d.item && mine(songOf(d.item));
+  const g0 = gen, d = await api("GET", PLAYING), id = d && d.is_playing && d.item && mine(songOf(d.item));
   if (!id || cur || g0 !== gen) return "";
-  const had = read(K.ahead) || []; cur = id; ahead = had.slice(had.indexOf(id) + 1); begun = true; gen++; device = (d.device && d.device.id) || device; st = { paused: false, pos: d.progress_ms || 0, dur: d.item.duration_ms || 0, at: Date.now() };
+  const had = read(K.ahead) || []; cur = id; ahead = had.slice(had.indexOf(id) + 1); begun = true; owed = false; gen++; device = (d.device && d.device.id) || device; st = { paused: false, pos: d.progress_ms || 0, dur: d.item.duration_ms || 0, at: Date.now() };
   poll(1000); return id;
 }
 // A press of a control. Spotify gives this phone a new id now and then, and refuses the old one as if it weren't open:
 // find it again and repeat, and at last ask for wherever Spotify is playing, when that is this phone
 let playsOn = ""; // the device Spotify last said it plays on
 const heardOn = d => { playsOn = (d && d.is_playing && d.device && d.device.id) || (d ? playsOn : ""); return d; };
-async function control(method, path, q = {}) {
-  const go = dev => api(method, path + "?" + new URLSearchParams({ ...q, ...(dev ? { device_id: dev } : {}) }));
+async function control(method, path, q = {}, { body, still = () => true } = {}) { // still: whether it is still wanted, once the phone's new id is found
+  const go = dev => still() ? api(method, path + "?" + new URLSearchParams({ ...q, ...(dev ? { device_id: dev } : {}) }), body) : null;
   try { return await go(playsOn || device || known()); } // where it plays now, also when it was moved to a speaker or a computer
   catch (e) {
     if (e.kind !== 404) throw e;
@@ -258,12 +271,13 @@ async function control(method, path, q = {}) {
 }
 // Goes on with what is paused. The phone may have closed Spotify meanwhile, and then it has nothing to go on with: it is
 // opened, and body (the song or album, and where it was) is played there
-async function goOn(body) {
+const hush = () => { control("PUT", "/me/player/pause", {}, { still: () => st.paused && going <= Date.now() }).catch(() => {}); }; // unless something else was started meanwhile
+async function goOn(body, all) { // all: Spotify has to have the whole list, not just go on
   const again = () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), body);
-  try { return await control("PUT", "/me/player/play"); }
+  try { return await control("PUT", "/me/player/play", {}, all ? { body } : {}); }
   catch (e) {
     if (e.kind === 403) { // it plays already, or has nothing to play
-      const d = body && await api("GET", "/me/player"); if (!body || d && d.item) return;
+      const d = body && await api("GET", PLAYING); if (!body || d && d.item) return "as it was";
       if (!window.Android) throw e; return wakeThenPlay(again);
     }
     if (!body || !window.Android || e.kind !== 404 && e.kind !== 502 && e.kind !== "nodevice") throw e;
@@ -274,11 +288,12 @@ const player = {
   join,
   on, start, setNext, warm,
   paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000, current: () => cur, ahead: () => ahead,
-  pause() { if (!cur) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; control("PUT", "/me/player/pause").catch(() => {}); tell("onstate"); poll(3000); },
-  resume() { if (!cur) return; if (!begun) return start(cur, ahead).catch(e => tell("onfail", e)); const id = cur, g0 = gen; st = { ...st, paused: false, at: Date.now() }; stopWatch(); tell("onstate");
-    goOn({ uris: [id, ...ahead].map(x => "spotify:track:" + x), position_ms: Math.round(st.pos) }).then(() => { if (cur === id && g0 === gen) { if (st.paused) quiet(() => cur === id && g0 === gen && st.paused); poll(1500); } }, e => { if (cur === id && g0 === gen) tell("onfail", e); }); },
-  seek(s) { if (!cur) return; st = { ...st, pos: s * 1000, at: Date.now() }; api("PUT", "/me/player/seek?" + new URLSearchParams({ position_ms: Math.round(s * 1000), ...(device ? { device_id: device } : {}) })).catch(() => {}); },
-  stop() { if (cur && !st.paused) api("PUT", "/me/player/pause" + onDev()).catch(() => {}); cur = ""; ahead = []; begun = false; st = { paused: true, pos: 0, dur: 0, at: 0 }; stopWatch(); },
+  pause() { if (!cur) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; hush(); tell("onstate"); poll(3000); },
+  resume() { if (!cur) return; if (!begun) return start(cur, ahead).catch(e => tell("onfail", e)); const id = cur, g0 = gen, all = owed; owed = false; st = { ...st, paused: false, at: Date.now() }; stopWatch(); tell("onstate");
+    goOn({ ...listBody(), position_ms: Math.round(st.pos) }, all).then(how => { if (cur === id && g0 === gen) { if (all && how === "as it was") { owed = true; tries = 0; } // it played already, and didn't take the new list
+      if (st.paused) quiet(() => cur === id && g0 === gen && st.paused); poll(1500); } }, e => { if (cur === id && g0 === gen) tell("onfail", e); }); },
+  seek(s) { if (!cur) return; st = { ...st, pos: s * 1000, at: Date.now() }; const id = cur; control("PUT", "/me/player/seek", { position_ms: Math.round(s * 1000) }, { still: () => cur === id }).catch(() => {}); },
+  stop() { const on = cur && !st.paused; cur = ""; ahead = []; begun = owed = false; st = { paused: true, pos: 0, dur: 0, at: 0 }; stopWatch(); if (on) hush(); },
   seen(v) { hidden = !v; if (v) dropStale(); if (cur) poll(v ? 100 : 10000); }, // the page can be seen again: catch up with Spotify
 };
 
@@ -353,12 +368,12 @@ const remote = {
   prev: () => step(-1),
   seek: s => control("PUT", "/me/player/seek", { position_ms: Math.round(s * 1000) }),
   now: async () => { // what Spotify plays, whoever started it
-    const d = heardOn(await api("GET", "/me/player")), t = d && d.item; if (!t) return null;
-    return { ...songOf(t), n: t.track_number, album: (t.album && t.album.name) || "", albumId: (t.album && t.album.id) || "", from: (d.context && d.context.uri) || "",
+    const d = heardOn(await api("GET", PLAYING)), t = d && d.item; if (!t) return null;
+    return { ...songOf(t), n: t.track_number, album: (t.album && t.album.name) || (t.show && t.show.name) || "", albumId: (t.album && t.album.id) || "", from: (d.context && d.context.uri) || "",
       on: !!d.is_playing, pos: (d.progress_ms || 0) / 1000, dur: (t.duration_ms || 0) / 1000, at: Date.now(), here: !d.device || d.device.type === "Smartphone" };
   },
 };
 
-Object.assign(S, { link, unlink, status, setPlay, save, isSaved, byArtist, okId, player, redirect: REDIRECT, playAlbum, remote, openApp: id => openOut(okId(id) ? "https://open.spotify.com/track/" + id : "spotify:"), searchAlbum });
+Object.assign(S, { link, unlink, status, setPlay, save, isSaved, byArtist, okId, player, redirect: REDIRECT, playAlbum, remote, openApp: (id, episode) => openOut(okId(id) ? `https://open.spotify.com/${episode ? "episode" : "track"}/` + id : "spotify:"), searchAlbum });
 return S;
 })();

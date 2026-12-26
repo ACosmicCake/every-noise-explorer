@@ -30,6 +30,7 @@ const YT = "en-yt-ids";
 const readYt = () => Object.entries(get(YT, {}) || {}).map(([k, v]) => ({ k, v: v || "" }));
 const writeYt = list => { put(YT, Object.fromEntries(list.map(x => [x.k, x.v || ""]))); try { dispatchEvent(new Event("en-yt-ids")); } catch {} };
 const ytSame = (a, b) => { if ((a || []).length !== (b || []).length) return false; const m = new Map((a || []).map(x => [x.k, x.v || ""])); return (b || []).every(x => m.get(x.k) === (x.v || "")); };
+const room = () => { try { localStorage.setItem("en-sync-room", "x".repeat(20000)); localStorage.removeItem("en-sync-room"); return true; } catch { return false; } };
 let page = null, busy = false, again = false, error = "", timer = 0;
 
 // ---------- the merge
@@ -79,11 +80,17 @@ async function findGist(token) { // the gist an earlier device made, else a new 
 }
 const blank = () => ({ v: 1, at: 0, genres: [], songs: [], sounds: [], rym: [], rymAdded: [] });
 async function readGist(id) {
-  const g = await gh("GET", "/gists/" + id), f = g.files && g.files[FILE];
-  if (!f) return blank();
+  return docOf(await gh("GET", "/gists/" + id));
+}
+const revOf = (g, n = 0) => g && g.history && g.history[n] ? g.history[n].version : "";
+async function docOf(g) { // -> { doc, rev, none }. A file that can't be read is an error, never an empty list: the merge would take that as "all taken out", and empty this device too
+  const f = g.files && g.files[FILE], rev = revOf(g);
+  if (!f) return { doc: blank(), rev, none: true };
   let text = f.content;
-  if (f.truncated && f.raw_url) text = await (await fetch(f.raw_url, { cache: "no-store" })).text();
-  try { const d = JSON.parse(text); return d && typeof d === "object" ? { ...blank(), ...d } : blank(); } catch { return blank(); }
+  if (f.truncated && f.raw_url) { const r = await fetch(f.raw_url, { cache: "no-store" }); if (!r.ok) throw new Error("GitHub answered " + r.status + ". It will try again later."); text = await r.text(); }
+  let d; try { d = JSON.parse(text); } catch {}
+  if (!d || typeof d !== "object" || Array.isArray(d)) throw new Error("The favorites kept on GitHub couldn't be read, so nothing was changed. It will try again later.");
+  return { doc: { ...blank(), ...d }, rev };
 }
 
 // ---------- syncing
@@ -94,14 +101,22 @@ async function sync() {
   try {
     let id = get(K.gist);
     if (!id) { id = await findGist(get(K.tok)); put(K.gist, id); }
-    let remote;
-    try { remote = await readGist(id); } catch (e) { if (!e.gone) throw e; put(K.gist, null); put(K.base, null); id = await findGist(get(K.tok)); put(K.gist, id); remote = await readGist(id); }
-    const before = JSON.stringify(page.read()), local = { ...JSON.parse(before), ytIds: readYt() }, merged = merge(local, remote, get(K.base)), favs = Object.keys(LISTS).filter(n => n !== "ytIds");
-    if (!favs.every(n => same(merged[n], remote[n])) || !ytSame(merged.ytIds, remote.ytIds))
-      await gh("PATCH", "/gists/" + id, { files: { [FILE]: { content: JSON.stringify({ ...remote, v: 1, at: Date.now(), ...merged }, null, 1) } } });
+    let got;
+    try { got = await readGist(id); } catch (e) { if (!e.gone) throw e; put(K.gist, null); put(K.base, null); id = await findGist(get(K.tok)); put(K.gist, id); got = await readGist(id); }
+    if (got.none) put(K.base, null); // the file is gone: what is here goes into a new one
+    let { doc: remote, rev } = got;
+    const before = JSON.stringify(page.read()), local = { ...JSON.parse(before), ytIds: readYt() }, favs = Object.keys(LISTS).filter(n => n !== "ytIds");
+    let merged = merge(local, remote, get(K.base));
+    for (let n = 0; n < 4 && (got.none || !favs.every(n => same(merged[n], remote[n])) || !ytSame(merged.ytIds, remote.ytIds)); n++) {
+      const g = await gh("PATCH", "/gists/" + id, { files: { [FILE]: { content: JSON.stringify({ ...remote, v: 1, at: Date.now(), ...merged }, null, 1) } } }), under = revOf(g, 1);
+      if (!rev || !under || under === rev) break; // it went over what was read
+      const other = (await docOf(await gh("GET", `/gists/${id}/${under}`))).doc; // the other device wrote in between: its version is taken in as well, or its new favorites would be lost
+      const sent = merged; merged = merge(sent, other, keysOf(remote)); remote = { ...remote, ...sent }; rev = revOf(g); got = {};
+    }
     if (JSON.stringify(page.read()) !== before) { again = true; return; } // a favorite changed here while GitHub answered: writing now would lose it, so merge again
     if (!favs.every(n => same(merged[n], local[n]))) page.write(merged);
     if (!ytSame(merged.ytIds, local.ytIds)) writeYt(merged.ytIds);
+    if (!room()) throw new Error("There is no room left to save favorites here, so sync has stopped."); // what couldn't be saved here must not count as taken out
     put(K.base, keysOf(merged)); put(K.last, Date.now());
   } catch (e) {
     error = e.message || "Couldn't reach GitHub. It will try again later.";

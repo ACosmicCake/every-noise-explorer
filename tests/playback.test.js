@@ -132,6 +132,25 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await ctx.close();
     });
 
+    // GitHub, faked: a gist with its earlier versions
+    const FILE = "every-noise-favorites.json", gist = (ctx, revs, hook = {}) => ctx.route(/^https:\/\/api\.github\.com\/gists\/abc123/, async r => {
+      const at = r.request().url().match(/abc123\/v(\d+)/), json = n => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ files: { [FILE]: { content: revs[n] } }, history: revs.slice(0, n + 1).map((_, i) => ({ version: "v" + i })).reverse() }) });
+      if (at) return json(+at[1]);
+      if (r.request().method() === "PATCH") { if (hook.before) { const x = hook.before; hook.before = null; revs.push(x); } revs.push(JSON.parse(r.request().postData()).files[FILE].content); }
+      return json(revs.length - 1);
+    });
+    const SYNCED = keys => ({ "en-sync-token": JSON.stringify("ghp_" + "a".repeat(36)), "en-sync-gist": JSON.stringify("abc123"), "en-fav-genres": JSON.stringify(keys), "en-sync-base": JSON.stringify({ genres: keys }) });
+    const doc = genres => JSON.stringify({ v: 1, at: 1, genres, songs: [], sounds: [], rym: [], rymAdded: [] }), syncNow = async p => { await p.waitForFunction(() => window.GistSync && !GistSync.status().busy); await p.evaluate(() => GistSync.sync()); await p.waitForFunction(() => !GistSync.status().busy, null, { timeout: 8000 }); return p.evaluate(() => JSON.parse(localStorage.getItem("en-fav-genres") || "[]")); };
+    await check("sync with a file on GitHub that can't be read keeps every favorite", async () => {
+      const revs = ['{"v":1,"genres":["rock","ja'], { p, ctx } = await page(browser, { storage: SYNCED(["rock", "jazz"]) }); await gist(ctx, revs);
+      const here = await syncNow(p); expect(here.length === 2, "left here: " + here); expect(revs.length === 1, "it wrote over the file"); expect(/couldn.t be read/.test(await p.evaluate(() => GistSync.status().error)), "it says nothing"); await ctx.close();
+    });
+    await check("sync takes in what the other device wrote in the same moment", async () => {
+      const revs = [doc(["rock"])], { p, ctx } = await page(browser, { storage: SYNCED(["rock"]) }); await gist(ctx, revs, { before: doc(["rock", "polka"]) });
+      await p.evaluate(() => { localStorage.setItem("en-sync-base", JSON.stringify({ genres: [] })); }); revs[0] = doc([]);
+      const here = await syncNow(p), there = JSON.parse(revs.at(-1)).genres; expect(here.includes("polka") && here.includes("rock") && there.includes("polka") && there.includes("rock"), `here ${here}, on GitHub ${there}`); await ctx.close();
+    });
+
     // RYM mode: Spotify's album player drops play() until the album has loaded, and its + can't save when it isn't logged
     // in here, so the bar asks again until the album starts, and its heart saves through the linked account or keeps
     // the album in the favorites. The player names only the album (playingURI), so the song is told by its length.

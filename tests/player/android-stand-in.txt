@@ -1,0 +1,102 @@
+@@android/R.java
+public class R { public static class drawable { public static final int ic_media_pause=1,ic_media_play=2,ic_media_next=3,ic_media_previous=4; } }
+@@android/app/Activity.java
+public class Activity extends android.content.Context {}
+@@android/app/Notification.java
+import java.util.*; import android.content.*; import android.graphics.drawable.Icon; import android.graphics.Bitmap; import android.media.session.MediaSession;
+public class Notification { public static final int VISIBILITY_PUBLIC=1; public boolean ongoing; public String title,ch; public android.widget.RemoteViews v; public List<Action> acts=new ArrayList<>();
+ public static class Style{} public static class MediaStyle extends Style{ public MediaStyle setMediaSession(MediaSession.Token t){return this;} public MediaStyle setShowActionsInCompactView(int... i){return this;} }
+ public static class DecoratedCustomViewStyle extends Style{} public static class Action{ public String l; public PendingIntent p; public static class Builder{ Action a=new Action(); public Builder(Icon i,CharSequence l,PendingIntent p){a.l=""+l;a.p=p;} public Action build(){return a;} } }
+ public static class Builder{ Notification n=new Notification(); public Builder(Context c,String s){n.ch=s;} public Builder setColor(int c){return this;} public Builder setShowWhen(boolean b){return this;} public Builder setCustomContentView(android.widget.RemoteViews v){n.v=v;return this;} public Builder setSmallIcon(int i){return this;} public Builder setContentTitle(CharSequence s){n.title=""+s;return this;} public Builder setContentText(CharSequence s){return this;} public Builder setContentIntent(PendingIntent p){return this;} public Builder setVisibility(int i){return this;} public Builder setOngoing(boolean b){n.ongoing=b;return this;} public Builder setLargeIcon(Bitmap b){return this;} public Builder setDeleteIntent(PendingIntent p){return this;} public Builder addAction(Action a){n.acts.add(a);return this;} public Builder setStyle(Style s){return this;} public Notification build(){return n;} } }
+@@android/app/NotificationChannel.java
+public class NotificationChannel { public NotificationChannel(String a,CharSequence b,int c){} public void setShowBadge(boolean b){} }
+@@android/app/NotificationManager.java
+public class NotificationManager { public static final int IMPORTANCE_LOW=2,IMPORTANCE_MIN=1; public Notification shown; public void createNotificationChannel(NotificationChannel c){} public void deleteNotificationChannel(String c){} public void notify(int i,Notification n){shown=n;} public void cancel(int i){shown=null;} }
+@@android/app/PendingIntent.java
+import android.content.*;
+public class PendingIntent { public static final int FLAG_IMMUTABLE=1,FLAG_UPDATE_CURRENT=2; public Intent i; static PendingIntent m(Intent i){PendingIntent p=new PendingIntent();p.i=i;return p;} public static PendingIntent getActivity(Context c,int r,Intent i,int f){return m(i);} public static PendingIntent getService(Context c,int r,Intent i,int f){return m(i);} }
+@@android/app/Service.java
+import android.content.*;
+public abstract class Service extends Context { public static final int START_NOT_STICKY=2, STOP_FOREGROUND_REMOVE=1, STOP_FOREGROUND_DETACH=2; public boolean stopped, fg; public void onCreate(){} public void onDestroy(){} public int onStartCommand(Intent i,int f,int d){return 0;} public void onTaskRemoved(Intent i){} public abstract android.os.IBinder onBind(Intent i); public void stopSelf(){stopped=true;} public void startForeground(int i,Notification n){startForeground(i,n,0);} public void startForeground(int i,Notification n,int t){fg=true;nm.shown=n;} public void stopForeground(int i){fg=false;if(i==1)nm.shown=null;} }
+@@android/content/BroadcastReceiver.java
+public abstract class BroadcastReceiver { public abstract void onReceive(Context c, Intent i); }
+@@android/content/Context.java
+import android.app.*; import android.media.*; import android.os.*; import android.net.wifi.*; import android.graphics.drawable.*;
+public class Context { public static final String WIFI_SERVICE="wifi"; public static NotificationManager nm=new NotificationManager(); public static AudioManager am=new AudioManager(); static PowerManager pm=new PowerManager(); static WifiManager wm=new WifiManager(); public static BroadcastReceiver rec;
+ @SuppressWarnings("unchecked") public <T> T getSystemService(Class<T> c){ return (T)(c==NotificationManager.class?nm:c==AudioManager.class?am:pm);} public Object getSystemService(String s){return wm;} public Context getApplicationContext(){return this;} public Intent registerReceiver(BroadcastReceiver r,IntentFilter f){rec=r;return null;} public void unregisterReceiver(BroadcastReceiver r){rec=null;} public Drawable getDrawable(int i){return new Drawable();} public String getPackageName(){return "x";} }
+@@android/content/Intent.java
+import java.util.*;
+public class Intent { public String a; Map<String,Object> m=new HashMap<>(); public Intent(){} public Intent(Context c,Class<?> k){} public Intent setAction(String s){a=s;return this;} public String getAction(){return a;} public Intent putExtra(String k,String v){m.put(k,v);return this;} public Intent putExtra(String k,int v){m.put(k,v);return this;} public Intent putExtra(String k,boolean v){m.put(k,v);return this;} public String getStringExtra(String k){return (String)m.get(k);} public int getIntExtra(String k,int d){return (int)m.getOrDefault(k,d);} public boolean getBooleanExtra(String k,boolean d){return (boolean)m.getOrDefault(k,d);} }
+@@android/content/IntentFilter.java
+public class IntentFilter { public IntentFilter(String s){} }
+@@android/content/pm/ServiceInfo.java
+public class ServiceInfo { public static final int FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK=2; }
+@@android/graphics/Bitmap.java
+public class Bitmap { public enum Config{ARGB_8888} public static Bitmap createBitmap(int a,int b,Config c){return new Bitmap();} }
+@@android/graphics/Canvas.java
+public class Canvas { public Canvas(Bitmap b){} public void drawColor(int c){} }
+@@android/graphics/Color.java
+public class Color { public static int parseColor(String s){ if(!s.startsWith("#")) throw new IllegalArgumentException(); return (int)(0xFF000000L|Long.parseLong(s.substring(1),16)); } public static float luminance(int c){return .5f;} }
+@@android/graphics/drawable/Drawable.java
+public class Drawable { public Drawable mutate(){return this;} public void setTint(int c){} public void setBounds(int a,int b,int c,int d){} public void draw(android.graphics.Canvas c){} }
+@@android/graphics/drawable/Icon.java
+public class Icon { public static Icon createWithResource(android.content.Context c,int i){return new Icon();} }
+@@android/media/AudioAttributes.java
+public class AudioAttributes { public static final int USAGE_MEDIA=1,CONTENT_TYPE_MUSIC=2; public static class Builder{ public Builder setUsage(int i){return this;} public Builder setContentType(int i){return this;} public AudioAttributes build(){return new AudioAttributes();} } }
+@@android/media/AudioFocusRequest.java
+public class AudioFocusRequest { public static class Builder{ public Builder(int g){} public Builder setAudioAttributes(AudioAttributes a){return this;} public Builder setOnAudioFocusChangeListener(AudioManager.OnAudioFocusChangeListener l){return this;} public AudioFocusRequest build(){return new AudioFocusRequest();} } }
+@@android/media/AudioManager.java
+public class AudioManager { public interface OnAudioFocusChangeListener{void onAudioFocusChange(int c);} public static final String ACTION_AUDIO_BECOMING_NOISY="n"; public static final int AUDIOFOCUS_GAIN=1,AUDIOFOCUS_LOSS=-1,AUDIOFOCUS_LOSS_TRANSIENT=-2,AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK=-3,AUDIOFOCUS_REQUEST_GRANTED=1; public boolean refuse,held; public int requestAudioFocus(AudioFocusRequest r){if(refuse)return 0;held=true;return 1;} public int abandonAudioFocusRequest(AudioFocusRequest r){held=false;return 1;} }
+@@android/media/MediaMetadata.java
+public class MediaMetadata { public static final String METADATA_KEY_TITLE="t",METADATA_KEY_ARTIST="a",METADATA_KEY_ALBUM="b",METADATA_KEY_DURATION="d",METADATA_KEY_ALBUM_ART="r"; public String t; public static class Builder{ MediaMetadata m=new MediaMetadata(); public Builder putString(String k,String v){if(k.equals("t"))m.t=v;return this;} public Builder putLong(String k,long v){return this;} public Builder putBitmap(String k,android.graphics.Bitmap v){return this;} public MediaMetadata build(){return m;} } }
+@@android/media/MediaPlayer.java
+import java.util.*; import android.os.*;
+public class MediaPlayer { public interface OnPreparedListener{void onPrepared(MediaPlayer m);} public interface OnCompletionListener{void onCompletion(MediaPlayer m);} public interface OnErrorListener{boolean onError(MediaPlayer m,int a,int b);} public interface OnSeekCompleteListener{void onSeekComplete(MediaPlayer m);}
+ public static List<MediaPlayer> live=new ArrayList<>(); static Handler H=new Handler(null); public static java.util.Random R=new java.util.Random(1);
+ public String s="idle",url; public float vol=1; OnPreparedListener p;OnCompletionListener c;OnErrorListener e;OnSeekCompleteListener k; long pos,at,dur=30000; int g;
+ public MediaPlayer(){live.add(this);} void need(String... ok){ if(!Arrays.asList(ok).contains(s)){ throw new IllegalStateException(s);} }
+ public void setAudioAttributes(AudioAttributes a){} public void setWakeMode(android.content.Context c,int i){} public void setOnPreparedListener(OnPreparedListener l){p=l;} public void setOnCompletionListener(OnCompletionListener l){c=l;} public void setOnErrorListener(OnErrorListener l){e=l;} public void setOnSeekCompleteListener(OnSeekCompleteListener l){k=l;}
+ public void setDataSource(String u) throws java.io.IOException { need("idle"); url=u; if(u.contains("throw")) throw new java.io.IOException(); s="init"; }
+ public void prepareAsync(){need("init");s="preparing"; H.postDelayed(()->{ if(s.equals("end"))return; if(url.contains("bad")){s="error";e.onError(this,1,1);} else {s="prepared";p.onPrepared(this);} },url.contains("slow")?9000:300);}
+ void sched(){int G=++g; H.postDelayed(()->{ if(G!=g||!s.equals("started"))return; if(url.contains("mid")){s="error";e.onError(this,1,1);return;} pos=dur;s="done"; c.onCompletion(this);},dur-pos);}
+ public void start(){need("prepared","started","paused","done"); if(s.equals("started"))return; if(s.equals("done"))pos=0; s="started";at=SystemClock.now;sched();}
+ public void pause(){need("started","paused","done"); if(s.equals("started"))pos=cp(); s="paused";g++;}
+ long cp(){return s.equals("started")?pos+SystemClock.now-at:pos;}
+ public void seekTo(int ms){need("prepared","started","paused","done"); pos=Math.max(0,Math.min(ms,dur));at=SystemClock.now; if(s.equals("started"))sched(); H.postDelayed(()->{if(!s.equals("end"))k.onSeekComplete(this);},50);}
+ public int getCurrentPosition(){if(s.equals("error")||s.equals("end"))throw new IllegalStateException();return (int)cp();} public int getDuration(){need("prepared","started","paused","done");return (int)dur;}
+ public void setVolume(float a,float b){if(s.equals("end"))throw new IllegalStateException();vol=a;} public void release(){s="end";g++;live.remove(this);} }
+@@android/media/session/MediaSession.java
+public class MediaSession { public static class Token{} public static abstract class Callback{ public void onPlay(){} public void onPause(){} public void onStop(){} public void onSkipToNext(){} public void onSkipToPrevious(){} public void onSeekTo(long l){} public void onCustomAction(String a,android.os.Bundle b){} } public static Callback cb; public static PlaybackState st; public static android.media.MediaMetadata md; public static boolean gone; public MediaSession(android.content.Context c,String s){gone=false;act=false;} public void setCallback(Callback c){cb=c;} public static boolean act; public void setActive(boolean b){act=b;} public boolean isActive(){return act;} public void setMetadata(android.media.MediaMetadata m){md=m;} public void setPlaybackState(PlaybackState s){st=s;} public Token getSessionToken(){return new Token();} public void release(){gone=true;} }
+@@android/media/session/PlaybackState.java
+public class PlaybackState { public static final long ACTION_PLAY=1,ACTION_PAUSE=2,ACTION_PLAY_PAUSE=4,ACTION_SKIP_TO_NEXT=8,ACTION_SKIP_TO_PREVIOUS=16,ACTION_SEEK_TO=32; public static final int STATE_PAUSED=2,STATE_PLAYING=3,STATE_BUFFERING=6; public int s; public long pos;
+ public static class CustomAction{ public static class Builder{ public Builder(String a,CharSequence n,int i){} public CustomAction build(){return new CustomAction();} } }
+ public static class Builder{ PlaybackState p=new PlaybackState(); public Builder setActions(long l){return this;} public Builder setState(int s,long pos,float f){p.s=s;p.pos=pos;return this;} public Builder addCustomAction(CustomAction a){return this;} public PlaybackState build(){return p;} } }
+@@android/net/wifi/WifiManager.java
+public class WifiManager { public static final int WIFI_MODE_FULL_HIGH_PERF=3; public static class WifiLock{boolean h; public void setReferenceCounted(boolean b){} public void acquire(){h=true;} public void release(){if(!h)throw new RuntimeException("wifi");h=false;} public boolean isHeld(){return h;}} public WifiLock createWifiLock(int i,String s){return new WifiLock();} }
+@@android/os/Build.java
+public class Build { public static class VERSION { public static int SDK_INT=33; } }
+@@android/os/Bundle.java
+public class Bundle {}
+@@android/os/Handler.java
+import java.util.*;
+public class Handler { public static class J{long at;long n;Runnable r;Object h;} public static List<J> q=new ArrayList<>(); static long c; public static Runnable after;
+ public Handler(Looper l){} public boolean post(Runnable r){return postDelayed(r,0);} public boolean postDelayed(Runnable r,long d){J j=new J();j.at=SystemClock.now+d;j.n=c++;j.r=r;j.h=this;q.add(j);return true;}
+ public void removeCallbacks(Runnable r){q.removeIf(j->j.r==r&&j.h==this);} public void removeCallbacksAndMessages(Object o){q.removeIf(j->j.h==this);}
+ public static void run(long ms){long end=SystemClock.now+ms; while(true){J b=null; for(J j:q) if(j.at<=end&&(b==null||j.at<b.at||j.at==b.at&&j.n<b.n)) b=j; if(b==null)break; q.remove(b); SystemClock.now=Math.max(SystemClock.now,b.at); b.r.run(); if(after!=null)after.run();} SystemClock.now=end;} }
+@@android/os/IBinder.java
+public interface IBinder {}
+@@android/os/Looper.java
+public class Looper { public static Looper getMainLooper(){return null;} }
+@@android/os/PowerManager.java
+import java.util.*;
+public class PowerManager { public static final int PARTIAL_WAKE_LOCK=1; public static List<WakeLock> all=new ArrayList<>(); public static class WakeLock{ boolean h; public void setReferenceCounted(boolean b){} public void acquire(long l){h=true;} public void acquire(){h=true;} public void release(){if(!h)throw new RuntimeException("under-locked");h=false;} public boolean isHeld(){return h;} } public WakeLock newWakeLock(int i,String s){WakeLock w=new WakeLock();all.add(w);return w;} }
+@@android/os/SystemClock.java
+public class SystemClock { public static long now=1000; public static long elapsedRealtime(){return now;} }
+@@android/view/View.java
+public class View { public static final int VISIBLE=0,GONE=8; }
+@@android/widget/RemoteViews.java
+import java.util.*; import android.app.PendingIntent; public class RemoteViews { public Map<Integer,PendingIntent> c=new HashMap<>(); public Map<Integer,Integer> vis=new HashMap<>(); public RemoteViews(String p,int l){} public void setTextViewText(int i,CharSequence s){} public void setViewVisibility(int i,int v){vis.put(i,v);} public void setImageViewResource(int i,int r){} public void setContentDescription(int i,CharSequence s){} public void setOnClickPendingIntent(int i,PendingIntent p){c.put(i,p);} }
+@@com/everynoise/jelly/MainActivity.java
+class MainActivity extends android.app.Activity {}
+@@com/everynoise/jelly/R.java
+public class R { public static class layout{public static final int note_spotify=1;} public static class id{public static final int note_title=1,note_artist=2,note_prev=3,note_toggle=4,note_next=5;} public static class drawable { public static final int ic_note=1,ic_heart=2,ic_heart_on=3,ic_pause=4,ic_play=5; } }

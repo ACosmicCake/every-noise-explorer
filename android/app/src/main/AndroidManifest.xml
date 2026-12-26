@@ -38,10 +38,6 @@
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.NoDisplay" />
         <service
-            android:name=".FollowService"
-            android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
-        <service
             android:name=".PlayerService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
