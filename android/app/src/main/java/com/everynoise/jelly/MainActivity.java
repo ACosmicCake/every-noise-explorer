@@ -91,7 +91,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     private void freshPage() {
         if (isFinishing() || isDestroyed()) return;
         final WebView old = web;
-        youTube = following = false; if (PlayerService.me != null) PlayerService.me.follow(false); // the new page asks again
+        youTube = following = false; if (PlayerService.me != null) PlayerService.me.follow(false, 30000); // the new page asks again, once it is there
         if (old != null && PlayerService.me != null) PlayerService.me.endExternal(); // YouTube played in the old page, and stopped with it
         web = new KeepAliveWebView(this);
         web.setBackgroundColor(0xFF0D0D10);

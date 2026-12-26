@@ -321,6 +321,12 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       await p.click("#toggle"); for (let i = 0; i < 40 && !f.on; i++) await p.waitForTimeout(200); expect(f.on && f.list[0] === id && f.pos >= 89, `it plays ${f.list[0]} from ${f.pos}`); await ctx.close();
     });
 
+    await check("Pause works right after an album in Spotify gave way to a song", async () => {
+      const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: c => f.routes(c) }); await spGenre(p); await p.waitForTimeout(1500);
+      const id = await p.evaluate(async () => { const id = Sp.player.current(); Sp.playAlbum("b".repeat(22)); await new Promise(r => setTimeout(r, 600)); Sp.player.start(id, []); return id; });
+      await p.waitForTimeout(1300); expect(f.on && f.list[0] === id, "the song didn't start"); await p.evaluate(() => Sp.player.pause()); await p.waitForTimeout(600); expect(!f.on, "Spotify plays on"); await ctx.close();
+    });
+
     await check("a podcast in Spotify shows, with its show", async () => {
       const f = spotify(), { p, ctx } = await page(browser, { storage: SP, routes: async c => { await f.routes(c); await c.route(/me\/player\?/, r => /episode/.test(r.request().url()) ? r.fallback() : r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"is_playing":true,"item":null}' })); } });
       f.foreign = { id: "e".repeat(22), name: "Episode 5", type: "episode", show: { name: "The Show" }, artists: undefined }; f.on = true; await reopen(p);

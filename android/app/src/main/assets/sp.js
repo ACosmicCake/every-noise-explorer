@@ -166,7 +166,7 @@ async function lookDevice() {
 const hand = list => { ahead = list; write(K.ahead, list); }; // kept, for a page made new meanwhile
 async function start(id, next = []) { // plays id, then the songs in next by itself, also while this page sleeps
   if (!okId(id)) throw new SpErr("", "id");
-  cur = id; hand(next.filter(okId)); begun = false; st = { paused: false, pos: 0, dur: 0, at: Date.now() }; gen++; startedAt = Date.now(); landed = asked = 0; owed = false; before = lastId;
+  cur = id; hand(next.filter(okId)); begun = false; st = { paused: false, pos: 0, dur: 0, at: Date.now() }; gen++; startedAt = Date.now(); landed = asked = going = 0; owed = false; before = lastId;
   const body = playBody = { uris: [id, ...ahead].map(x => "spotify:track:" + x) };
   const go = () => inTurn(async () => { if (cur !== id) return; const dev = device || known() || await findDevice(); if (cur !== id) return; return api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: dev }), body); }); // a newer song may have been asked for meanwhile; this phone's Spotify from last time is tried without a lookup
   try { await go(); }
@@ -277,7 +277,7 @@ async function goOn(body, all) { // all: Spotify has to have the whole list, not
   try { return await control("PUT", "/me/player/play", {}, all ? { body } : {}); }
   catch (e) {
     if (e.kind === 403) { // it plays already, or has nothing to play
-      const d = body && await api("GET", "/me/player"); if (!body || d && d.item) return;
+      const d = body && await api("GET", PLAYING); if (!body || d && d.item) return "as it was";
       if (!window.Android) throw e; return wakeThenPlay(again);
     }
     if (!body || !window.Android || e.kind !== 404 && e.kind !== 502 && e.kind !== "nodevice") throw e;
@@ -290,7 +290,8 @@ const player = {
   paused: () => st.paused, begun: () => begun, pos: () => now() / 1000, dur: () => st.dur / 1000, current: () => cur, ahead: () => ahead,
   pause() { if (!cur) return; st = { ...st, pos: now(), paused: true, at: Date.now() }; hush(); tell("onstate"); poll(3000); },
   resume() { if (!cur) return; if (!begun) return start(cur, ahead).catch(e => tell("onfail", e)); const id = cur, g0 = gen, all = owed; owed = false; st = { ...st, paused: false, at: Date.now() }; stopWatch(); tell("onstate");
-    goOn({ ...listBody(), position_ms: Math.round(st.pos) }, all).then(() => { if (cur === id && g0 === gen) { if (st.paused) quiet(() => cur === id && g0 === gen && st.paused); poll(1500); } }, e => { if (cur === id && g0 === gen) tell("onfail", e); }); },
+    goOn({ ...listBody(), position_ms: Math.round(st.pos) }, all).then(how => { if (cur === id && g0 === gen) { if (all && how === "as it was") { owed = true; tries = 0; } // it played already, and didn't take the new list
+      if (st.paused) quiet(() => cur === id && g0 === gen && st.paused); poll(1500); } }, e => { if (cur === id && g0 === gen) tell("onfail", e); }); },
   seek(s) { if (!cur) return; st = { ...st, pos: s * 1000, at: Date.now() }; const id = cur; control("PUT", "/me/player/seek", { position_ms: Math.round(s * 1000) }, { still: () => cur === id }).catch(() => {}); },
   stop() { const on = cur && !st.paused; cur = ""; ahead = []; begun = owed = false; st = { paused: true, pos: 0, dur: 0, at: 0 }; stopWatch(); if (on) hush(); },
   seen(v) { hidden = !v; if (v) dropStale(); if (cur) poll(v ? 100 : 10000); }, // the page can be seen again: catch up with Spotify

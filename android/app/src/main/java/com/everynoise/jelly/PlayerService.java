@@ -168,11 +168,13 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
     }
 
     /** Spotify plays what the page started, or no longer. */
-    void follow(boolean on) {
+    void follow(boolean on) { follow(on, LINGER); }
+
+    void follow(boolean on, long linger) {
         if (on) { following = true; leaving = false; main.removeCallbacks(bye); update(); return; }
         if (!following) return;
         following = false;
-        if (mp != null || ext) update(); else leave();
+        if (mp != null || ext) update(); else leave(linger);
     }
 
     /** What Spotify plays now, from the page. */
@@ -293,12 +295,14 @@ public class PlayerService extends Service implements AudioManager.OnAudioFocusC
         leave();
     }
 
-    private void leave() {
+    private void leave() { leave(LINGER); }
+
+    private void leave(long linger) {
         main.removeCallbacks(tired);
         main.removeCallbacks(bye);
         if (following) { leaving = false; update(); return; } // Spotify's buttons take its place
         leaving = true;
-        main.postDelayed(bye, LINGER);
+        main.postDelayed(bye, linger);
     }
 
     /** Something plays: not leaving after all. */
