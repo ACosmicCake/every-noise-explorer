@@ -25,7 +25,7 @@ async function page(browser, { storage = {}, on = "", paused = false, routes } =
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, r => r.abort());
   if (routes) await routes(ctx);
   const p = await ctx.newPage(), errors = [];
-  p.on("pageerror", e => errors.push(e.message));
+  p.on("pageerror", e => { if (!/'sessionStorage' property from 'Window': Access is denied/.test(e.message)) errors.push(e.message); }); // the seeding script above, in a player's frame that was blocked
   await p.goto(BASE, { waitUntil: "load" });
   await p.waitForFunction(() => window.__app && !document.querySelector("#boot"));
   return { p, ctx, errors };
@@ -71,6 +71,33 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       await isOn(p); expect(await title(p) === s1.t, "it shows " + await title(p));
       expect(!calls.some(c => /^PUT.*\/play/.test(c)), "Spotify was told to start again");
       expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    const h1 = p => p.textContent("#page h1"), genreOn = (p, not) => p.waitForFunction(n => { const h = document.querySelector("#page h1"); return h && !document.querySelector("#page").hidden && h.textContent !== n && h.textContent === __app.playing().genre; }, not, { timeout: 8000 });
+    await check("the dice on the Now screen and the small player opens the genre it plays, and Back goes through the ones before", async () => {
+      const { p, ctx, errors } = await page(browser, { storage: last });
+      await p.click("#toggle"); await isOn(p); await p.click("#dice"); await genreOn(p, G.genre); const one = await h1(p); await isOn(p);
+      expect(await p.isVisible("#miniDice"), "no dice on the small player"); await p.click("#miniDice"); await genreOn(p, one); await isOn(p);
+      await p.evaluate(() => goBack()); expect(await h1(p) === one, "Back shows " + await h1(p));
+      await p.evaluate(() => goBack()); expect(await h1(p) === G.genre, "Back again shows " + await h1(p));
+      await p.evaluate(() => goBack()); expect(await p.isHidden("#page") && await p.isVisible("#v-now"), "not home");
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("Surprise me opens each genre it goes on to, but not over the Library when a song ends by itself", async () => {
+      const { p, ctx, errors } = await page(browser, { storage: { ...last, "en-next": '"any"' } });
+      await p.click("#toggle"); await isOn(p); await p.click("#next"); await genreOn(p, G.genre); const one = await h1(p); await isOn(p);
+      for (let i = 0; i < 15; i++) { const was = await h1(p); await p.click("#miniNext"); await genreOn(p, was); }
+      let n = 0; while (await p.evaluate(() => goBack())) n++; expect(n <= 12, n + " times Back to get home");
+      await p.click("#t-library"); const was = await p.evaluate(() => __app.playing().genre); await p.evaluate(() => fromNative("ended")); await p.waitForFunction(g => __app.playing().genre !== g, was, { timeout: 5000 });
+      expect(await p.isHidden("#page"), "a page came up over the Library"); expect(one, ""); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("in Only RYM the dice opens the page of the genre whose album it plays, and Back the one before", async () => {
+      const { p, ctx, errors } = await page(browser, { storage: last }); await p.evaluate(() => __app.setMode("rym"));
+      const rym = not => p.waitForFunction(n => { const h = document.querySelector("#page h1"), r = RYMMode.now(); return h && r && h.textContent !== n && h.textContent.toLowerCase() === r.genre.toLowerCase(); }, not, { timeout: 15000 });
+      await p.click("#t-now"); await p.click("#dice"); await rym(""); const one = await h1(p); await p.click("#miniDice"); await rym(one);
+      await p.evaluate(() => goBack()); expect(await h1(p) === one, "Back shows " + await h1(p)); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
     await check("a queued genre that already plays goes on to another of its songs, not a pause", async () => {

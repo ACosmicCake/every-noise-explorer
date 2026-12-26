@@ -9,7 +9,7 @@
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#faf8f7"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://p.scdn.co" crossorigin><link rel="preconnect" href="https://open.spotify.com"><link rel="dns-prefetch" href="https://api.spotify.com"><link rel="dns-prefetch" href="https://www.youtube.com"><link rel="dns-prefetch" href="https://www.googleapis.com"><!-- songs start sooner: the connections are ready before the first click -->
-<link rel="stylesheet" href="style.css?v=20261225a">
+<link rel="stylesheet" href="style.css?v=20261226b">
 <script>try { const t = localStorage.getItem("en-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body data-mode="explore">
@@ -231,6 +231,7 @@
     <button id="dPlay" class="go" aria-label="Play" title="Play or pause (Space)"><svg class="ic"><use id="dPlayIc" href="#i-play"/></svg></button>
     <button id="sNext" class="btn icon bare" aria-label="Next song in this album" title="Next song in this album (.)" hidden><svg class="ic"><use href="#i-sfwd"/></svg></button>
     <button id="skip" class="btn icon bare" aria-label="Next song in this genre" title="Next song in this genre (J)" disabled><svg class="ic"><use href="#i-skip"/></svg></button>
+    <button id="dDice" class="btn icon bare" aria-label="Play a random genre" title="Play a random genre (N)"><svg class="ic"><use href="#i-dice"/></svg></button>
   </div>
   <div class="wave"><span id="tPos"></span><span class="line"><canvas id="wave" aria-hidden="true"></canvas><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"></span><span id="time"></span></div>
   <p id="ytNote">Playing from YouTube. <button id="ytToPreview" class="link">Play the preview instead</button></p>
@@ -294,7 +295,7 @@
 <script src="genre-links.js?v=20261211a"></script>
 <script src="places.js?v=20261223g"></script>
 <script src="find.js?v=20261225a"></script>
-<script src="app.js?v=20261225a"></script>
+<script src="app.js?v=20261226b"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {})); // sw.js: opens fast, works offline, installable</script>
 </body>
 </html>
