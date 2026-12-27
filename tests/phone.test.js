@@ -95,7 +95,10 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
 
     await check("in Only RYM the dice opens the page of the genre whose album it plays, and Back the one before", async () => {
       const { p, ctx, errors } = await page(browser, { storage: last }); await p.evaluate(() => __app.setMode("rym"));
-      const rym = not => p.waitForFunction(n => { const h = document.querySelector("#page h1"), r = RYMMode.now(); return h && r && h.textContent !== n && h.textContent.toLowerCase() === r.genre.toLowerCase(); }, not, { timeout: 15000 });
+      const rym = async not => { // the page is the one of the genre whose album plays: Every Noise's, whose name can be spelled otherwise (neo soul, Neo-Soul), when both have it
+        const look = n => { const h = document.querySelector("#page h1"), r = window.RYMMode && RYMMode.now(), o = r && EN_GENRES.same({ slug: r.slug }), want = r && (o ? o.genre : r.genre); return { ok: !!h && !!r && h.textContent !== n && h.textContent === want, page: h && h.textContent, want }; };
+        for (let i = 0, x; ; i++) { x = await p.evaluate(look, not); if (x.ok) return; expect(i < 75, `the page is ${x.page}, the album's genre ${x.want}`); await p.waitForTimeout(200); }
+      };
       await p.click("#t-now"); await p.click("#dice"); await rym(""); const one = await h1(p); await p.click("#miniDice"); await rym(one);
       await p.evaluate(() => goBack()); expect(await h1(p) === one, "Back shows " + await h1(p)); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
