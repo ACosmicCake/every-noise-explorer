@@ -26,7 +26,7 @@ window.GistSync = (() => {
 const API = "https://api.github.com", FILE = "every-noise-favorites.json";
 const K = { tok: "en-sync-token", gist: "en-sync-gist", base: "en-sync-base", last: "en-sync-last", login: "en-sync-login", me: "en-sync-google" }; // me: { uid, email, name, refresh, out }
 // This app's Firebase project. These name the project and are meant to be public; the rules guard the data
-const FB = { key: "AIzaSyCXML0E7TXBbYnMktYP0JWxMvfgOyIVPDQ", project: "every-noise-explorer", db: "https://every-noise-explorer-default-rtdb.firebaseio.com", web: "", app: "1:139287739383:web:c4815f30cfac2b82d1ccf2" }; // web: the sign-in's client id, for the phone app; app: the website's id in Firebase
+const FB = { key: "AIzaSyCXML0E7TXBbYnMktYP0JWxMvfgOyIVPDQ", project: "every-noise-explorer", db: "https://every-noise-explorer-default-rtdb.firebaseio.com", web: "139287739383-ck9rv2lfv522ahmfhu9gfb9g4ofecoet.apps.googleusercontent.com", app: "1:139287739383:web:c4815f30cfac2b82d1ccf2" }; // web: the sign-in's client id, for the phone app; app: the website's id in Firebase
 const get = (k, d = null) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
 const put = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const fold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim();
