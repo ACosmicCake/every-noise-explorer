@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Every Noise Explorer</title>
-<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://accounts.spotify.com https://api.spotify.com https://api.gbif.org https://api.inaturalist.org https://archive.org https://commons.wikimedia.org https://itunes.apple.com https://labs.api.listenbrainz.org https://www.googleapis.com; media-src https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://every-noise-explorer-default-rtdb.firebaseio.com https://api.github.com https://gist.githubusercontent.com https://accounts.spotify.com https://api.spotify.com https://api.gbif.org https://api.inaturalist.org https://archive.org https://commons.wikimedia.org https://itunes.apple.com https://labs.api.listenbrainz.org https://www.googleapis.com; media-src https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#faf8f7"><link rel="apple-touch-icon" href="icon-192.png">
@@ -257,7 +257,7 @@
     <p class="quiet" id="autoSay">When you open a genre that was never checked for updates, this reads its RYM page and chart in a background tab, then plays its top album. It needs the RYM helper in Chrome.</p>
     <p class="quiet" id="autoHelp" role="status" hidden></p>
   </div>
-  <h3 class="setHead">Your phone</h3>
+  <h3 class="setHead">Your devices</h3>
   <div id="syncHost"></div>
   <h3 class="setHead">Look and help</h3>
   <div class="setRow">
@@ -276,7 +276,7 @@
   <p>The search box at the top finds everything: genres, albums, artists, and the sounds of animals, languages, the Earth, radio stations and instruments. Its play buttons play without leaving the page you are on. Pick an artist to see every genre they are in. In Weird, Underground and World, playing moves on by itself after a few songs: stranger, less known, or to another place. Switch that off below the Dig button.</p>
   <p>A genre's page has four tabs: Songs (its artists and songs), Albums (RateYourMusic's top albums), Story (where it came from and its family tree) and Similar (what sounds like it). The rings on the map are genres only RateYourMusic has: they have albums and no songs. Its artist list can play the genre's history in songs, one key artist after another in the order they started out. Artists, albums and countries have pages too: press their name, or search for them. The last two view buttons show every genre on a timeline of when it began, and on a world map of where, with a dot for each.</p>
   <p>The top bar has the worlds (Music, Animals, Languages, Earth, Radio and Instruments), the search, your Library and Settings. Over the map, Show picks which genres you see, and Only RYM keeps everything to RateYourMusic's; Tune has the finer dials. The heart on a genre's page keeps the genre in your Library; the heart in the player keeps the song playing there, and also in Spotify's Liked Songs once Spotify is linked. A song that isn't on Spotify gets links to look for it on YouTube and Spotify. With the Audio Grabber extension, the YouTube link finds and downloads the song to Music Library.</p>
-  <p>The Library has three tabs: Saved, History (every song you heard for at least 5 seconds, newest first, and the genres you hear most) and For you. One heart keeps anything in it: genres, songs, albums, artists, sounds and places. It stays in this browser, and goes to the phone app too once sync is on in Settings.</p>
+  <p>The Library has three tabs: Saved, History (every song you heard for at least 5 seconds, newest first, and the genres you hear most) and For you. One heart keeps anything in it: genres, songs, albums, artists, sounds and places. It stays in this browser, and goes to your other devices, the phone app too, once you sign in with Google in Settings.</p>
   <p>The artist playing opens up in the artist list to show their other songs. The card at the right of the player says what plays next. Press it to stay in the genre, keep to the artist, drift to similar genres, go weirder or deeper, travel, or stop after this one, and to see your queue.</p>
   <p>In Tune, under Only names with, a space means and, <code>|</code> means or, <code>-word</code> excludes and <code>"word"</code> matches whole words. Hold Shift and drag on the map to filter by a rectangle. The address bar always holds your current view, so you can bookmark or share it.</p>
   <p>Whole songs: Spotify plays them if you link a Premium account or are logged in to Spotify in this browser. Otherwise, with a free YouTube key of your own, they play from YouTube in a small video window, and the preview is the last resort. Set both up under Settings, at the top right.</p>

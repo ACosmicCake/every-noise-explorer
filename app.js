@@ -1055,7 +1055,7 @@ try { const v = localStorage.getItem("en-next"); if (NEXT[v] && v !== "place") n
 function setNext(k, o = {}) { // o.place: for "place"; o.lens: chosen by a lens of Show, and undone when it goes
   if (k !== nextKind || o.place) { went.clear(); nextPick = null; ran = Math.min(ran, 1); }
   nextKind = k; nextPlace = o.place || ""; nextLens = o.lens ? k : ""; stay = k === "artist"; if (stay) heardBy.clear();
-  if (!o.lens && k !== "place") try { localStorage.setItem("en-next", k); } catch {}
+  if (!o.lens && k !== "place") try { localStorage.setItem("en-next", k); GistSync.changed(); } catch {}
   if (!keep) setKeep(true);
   document.querySelectorAll(".stay").forEach(s => { s.checked = stay; }); showUpNext();
 }
@@ -1180,7 +1180,7 @@ function drawNext() {
   const row = (k, icon, name, say, on, fn) => { const b = el("button", { role: "menuitemradio", ariaChecked: String(on) }, ic(icon), el("span", {}, el("strong", { textContent: name }), el("small", { textContent: say })), on ? el("b", { textContent: "✓", ariaHidden: "true" }) : null); b.setAttribute("aria-checked", on); b.dataset.k = k; b.onclick = fn; return b; };
   const kinds = Object.keys(NEXT).filter(k => k !== "place" || nextPlace);
   const after = el("select", { ariaLabel: "Move on after" }, ...[1, 2, 3, 5, 10].map(v => new Option(v === 1 ? "every song" : `${v} songs`, v))); if (![...after.options].some(o => +o.value === autoN)) after.append(new Option(autoN + " songs", autoN)); after.value = autoN;
-  after.onchange = () => { autoN = +after.value; try { localStorage.setItem("en-auto-n", autoN); } catch {} showUpNext(); };
+  after.onchange = () => { autoN = +after.value; try { localStorage.setItem("en-auto-n", autoN); } catch {} GistSync.changed(); showUpNext(); };
   const line = (x, i, mine) => { const b = el("button", { className: "qrow" }, el("span", {}, el("strong", { textContent: x.title }), x.sub ? el("small", { textContent: x.sub }) : null)); b.title = "Play it now"; b.onclick = () => { if (mine) queue.splice(i, 1); anew(x.run); showUpNext(); };
     const act = (icon, label, fn) => { const y = el("button", { className: "btn icon bare", ariaLabel: `${label}: ${x.title}`, title: label }, ic(icon)); y.onclick = fn; return y; };
     return el("div", { className: "qline" }, b, mine && i ? act("up", "Sooner", () => { queue.splice(i - 1, 0, queue.splice(i, 1)[0]); showUpNext(); }) : null, mine ? act("x", "Take it out of the queue", () => { queue.splice(i, 1); showUpNext(); }) : null); };
@@ -1234,7 +1234,7 @@ $("ytFold").onclick = () => setYtFold(!document.body.hasAttribute("data-ytfold")
 $("ytToPreview").onclick = () => { const g = playing; if (g) { clip(g); syncPlay(); } };
 $("spBtn").addEventListener("click", () => YTP.render()); // fresh counts each time the dialog opens
 function setKeep(v) {
-  keep = v; try { localStorage.setItem("en-keep", v ? "1" : "0"); } catch {}
+  keep = v; try { localStorage.setItem("en-keep", v ? "1" : "0"); } catch {} GistSync.changed();
   if (window.EN_REALM) EN_REALM.showKeep(); // one setting for songs, albums and sounds
   showUpNext();
 }
@@ -1456,7 +1456,7 @@ function renderFavs() {
     navigator.clipboard.writeText(text).then(() => SpotifyLink.toast("Copied. Send it to your phone and paste it in the app's Library, under Bring your Library over."), () => SpotifyLink.toast("Couldn't copy. Try again.", true));
   };
   $("libPlay").replaceChildren(all); $("favBody").replaceChildren(el("div", { className: "libBar" }, kinds, q), el("div", { id: "favList" }), ...(favG.length || favS.length ? [phone] : []),
-    el("p", { className: "note", textContent: GistSync.status().linked ? "Your Library is kept in this browser and in your private gist on GitHub. Songs on Spotify can also be saved to your Spotify library." : "Your Library is kept in this browser only, on this device. Songs on Spotify can also be saved to your Spotify library." }));
+    el("p", { className: "note", textContent: GistSync.status().google ? "Your Library is kept in this browser and with your Google sign-in, for your other devices. Songs on Spotify can also be saved to your Spotify library." : GistSync.status().linked ? "Your Library is kept in this browser and in your private gist on GitHub. Songs on Spotify can also be saved to your Spotify library." : "Your Library is kept in this browser only, on this device. Songs on Spotify can also be saved to your Spotify library." }));
   renderFavList();
 }
 const songRow = (s, more) => { const g = bySlug.get(s.g); return { kind: "songs", icon: "play", color: g ? g.color : "", title: s.track, sub: ["Song", s.artist, s.genre, more].filter(Boolean).join(" · "), play: g ? () => playFav(s) : null, on: () => isOn(g) && (g.track_id && g.track_id === s.track_id || !!g.page && g.page === s.page),
@@ -1493,7 +1493,8 @@ function playSaved() { // one after another, in a new order each time
   for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
   queue = [...list, ...sounds].map(x => ({ title: x.title, sub: x.kind === "songs" ? x.s.artist : x.sub.split(" · ")[0], run: x.play })); if (!keep) setKeep(true); runQueue();
 }
-// ---------- sync: the same favorites here and in the phone app, through a private gist on GitHub (sync.js)
+// ---------- sync: the same Library and settings on every device, by signing in with Google, or the Library alone through
+// a private gist on GitHub (sync.js)
 const toSync = s => { const { id, track, artist, track_id, url, preview, ...rest } = s; return JSON.parse(JSON.stringify({ ...rest, t: track || "", a: artist || "", i: track_id || "", u: url || "", p: preview || "" })); };
 function fromSync(o) {
   const { t, a, i, u, p, ...rest } = o, s = { ...rest, track: t, artist: a };
@@ -1502,6 +1503,20 @@ function fromSync(o) {
   s.id = songKey(s); return s;
 }
 let syncSetup = false;
+// The settings that go along, by the names the phone app also uses. What belongs to one device stays there: the volume, and
+// the sign-ins to Spotify and YouTube. They are read from localStorage, so what another tab changed counts too
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } }, lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+const lsBool = k => { const v = lsGet(k); return v == null ? null : v !== "0"; };
+const SETTINGS = {
+  keepPlaying: { get: () => lsBool("en-keep"), set: v => setKeep(!!v) },
+  next: { get: () => lsGet("en-next"), set(v) { if (!NEXT[v] || v === "place") return; lsSet("en-next", v); if (nextLens || nextPlace) return; nextKind = v; stay = v === "artist"; if (stay) heardBy.clear(); went.clear(); nextPick = null; showUpNext(); } },
+  moveOnAfter: { get: () => +lsGet("en-auto-n") || null, set(v) { autoN = Math.max(1, Math.min(20, +v || 3)); lsSet("en-auto-n", autoN); showUpNext(); } },
+  artistOrder: { get: () => lsGet("en-asort"), set(v) { artistSort = v === "old" ? "old" : "known"; lsSet("en-asort", artistSort); if (S.sel) showSongs(S.sel); } },
+  theme: { get: () => lsGet("en-theme"), set(v) { if (v !== "light" && v !== "dark") return; lsSet("en-theme", v); document.documentElement.dataset.theme = v; retheme(); } },
+  checkNewGenres: { get: () => lsBool("en-auto-check"), set(v) { lsSet("en-auto-check", v ? "1" : "0"); $("autoCheck").checked = !!v; } },
+  rymChartsOnly: { get: () => lsBool("en-rym-charts-only"), set: v => lsSet("en-rym-charts-only", v ? "1" : "0") },
+  rymPace: { get: () => +lsGet("en-rym-pace") || null, set: v => lsSet("en-rym-pace", v) },
+};
 let syncTold = false; // said once, not at every try
 GistSync.setup({
   read: () => ({ genres: favG.slice(), songs: favS.map(toSync), sounds: favLoad("en-realm-favs"), rym: favLoad("en-rym-favs"), rymAdded: favLoad("en-rym-added"), pages: favP.slice() }),
@@ -1511,7 +1526,9 @@ GistSync.setup({
     dispatchEvent(new Event("en-synced")); // realms.js and rym.js read their favorites again
     if (libIs("saved")) renderFavList();
   },
-  onchange: st => { if ($("spDialog").open) renderSync(); else if (st.stuck && !syncTold) { syncTold = true; SpotifyLink.toast("Sync with your phone has stopped. " + st.error, true); } if (!st.stuck && !st.busy) syncTold = false; if (libIs("saved")) renderFavs(); },
+  readSettings: () => Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.get()])),
+  writeSettings(d) { for (const k in d) if (SETTINGS[k]) SETTINGS[k].set(d[k]); },
+  onchange: st => { if ($("spDialog").open) renderSync(); else if (st.stuck && !syncTold) { syncTold = true; SpotifyLink.toast("Sync has stopped. " + st.error, true); } if (!st.stuck && !st.busy) syncTold = false; if (libIs("saved")) renderFavs(); },
   onfull: () => SpotifyLink.toast("This browser has no room left for the site's data, so what you just kept may be gone when you come back.", true),
 });
 // Every Noise open in another tab too: what is kept, heard or taken out there counts here at once. Otherwise this tab's next
@@ -1527,13 +1544,35 @@ addEventListener("storage", e => {
   if (e.key === "en-fav-genres" || !e.key) favG = favLoad("en-fav-genres"); if (e.key === "en-fav-songs" || !e.key) favS = favLoad("en-fav-songs"); if (e.key === "en-fav-pages" || !e.key) favP = favLoad("en-fav-pages");
   if (e.key === "en-realm-favs" || e.key === "en-rym-favs" || e.key === "en-rym-added" || !e.key) dispatchEvent(new Event("en-synced"));
 });
-function renderSync() { $("syncHost").replaceChildren(syncBox()); } // in Settings, under Your phone
+function renderSync() { $("syncHost").replaceChildren(syncBox()); } // in Settings, under Your devices
 $("spBtn").addEventListener("click", renderSync);
 SpotifyLink.kept = () => favS.map(s => ({ id: s.track_id, title: s.track, artist: s.artist })); // for Settings: put them all in Liked Songs
+let signing = false, signSay = "";
 function syncBox() {
-  const st = GistSync.status(), box = el("div", { id: "syncBox", className: "sync" }, el("h4", { textContent: "Sync with your phone" }));
+  const st = GistSync.status(), box = el("div", { id: "syncBox", className: "sync" }), link = (t, fn) => { const b = el("button", { className: "link", textContent: t }); b.onclick = fn; return b; };
+  const now = el("button", { className: "link", textContent: st.busy ? "Syncing…" : "Sync now", disabled: st.busy }); now.onclick = () => GistSync.sync();
+  const google = el("button", { id: "googleBtn", className: "btn solid", textContent: signing ? "Waiting for Google…" : st.out ? "Sign in again" : "Sign in with Google", disabled: signing });
+  google.onpointerenter = google.onfocus = () => GistSync.ready().catch(() => {}); // its window has to open right at the press
+  google.onclick = async () => {
+    signing = true; signSay = ""; renderSync();
+    try { if (await GistSync.signIn()) SpotifyLink.toast("Signed in. Your Library and settings are the same wherever you sign in."); } catch (e) { signSay = e.message; }
+    signing = false; renderSync();
+  };
+  const said = signSay ? [el("p", { className: "err", role: "alert", textContent: signSay })] : [];
+  if (st.google) {
+    box.append(el("p", { textContent: "Signed in" + (st.email ? " as " + st.email : "") }),
+      el("p", { className: "quiet", textContent: `Your Library and settings are the same wherever you sign in: another browser, or the phone app. Last synced ${GistSync.ago(st.last)}. Spotify and YouTube are linked on each device separately.` }),
+      ...(st.error ? [el("p", { className: "err", textContent: st.error })] : []), ...said, ...(st.out ? [el("div", { className: "row" }, google)] : []),
+      el("div", { className: "where" }, ...(st.out ? [] : [now]), link("Sign out", () => { GistSync.unlink(); renderSync(); SpotifyLink.toast("Signed out. Your Library stays in this browser too."); }),
+        ...(st.out ? [] : [link("Delete the online copy", async () => { if (!confirm("Delete the copy of your Library and settings kept with your Google sign-in, and sign out here? What is in this browser stays. A device that is still signed in puts its own copy back, so sign out there first.")) return; try { await GistSync.forget(); SpotifyLink.toast("The online copy is deleted, and you are signed out here."); } catch (e) { signSay = e.message; } renderSync(); })])));
+    return box;
+  }
+  if (st.can) {
+    box.append(el("p", { className: "quiet", textContent: st.linked ? "Sign in to take your settings along too, and to add a device without pasting anything. What your gist holds comes along." : "Sign in on each device, and your Library and settings are the same on all of them. Spotify and YouTube stay linked on each device separately." }), el("div", { className: "row" }, google), ...said);
+    if (!st.linked) return box;
+  }
+  box.append(el("h4", { textContent: "Sync through GitHub" }));
   if (st.linked) {
-    const now = el("button", { className: "link", textContent: st.busy ? "Syncing…" : "Sync now", disabled: st.busy }); now.onclick = () => GistSync.sync();
     const code = el("button", { className: "link", textContent: "Copy for the phone's sync" });
     code.onclick = () => navigator.clipboard.writeText(GistSync.phoneCode()).then(() => SpotifyLink.toast("Copied. Paste it in the app: Settings, Sync with the website."), () => SpotifyLink.toast("Couldn't copy. Try again.", true));
     const off = el("button", { className: "link", textContent: "Stop syncing in this browser" }); off.onclick = () => { GistSync.unlink(); renderSync(); };
@@ -1976,7 +2015,7 @@ function showSongs(g) { // the artist list in the panel
   const rows = artistRows(g), dated = rows.filter(r => r.year).length, old = artistSort === "old" && dated >= 3, cur = Apple.norm(artistOf(g));
   if (old) rows.sort((x, y) => (x.year || 1e4) - (y.year || 1e4));
   const at = rows.findIndex(r => Apple.norm(r.a) === cur), some = allArtists ? rows : rows.slice(0, Math.max(10, at + 1));
-  const sortBtn = (v, t) => { const b = el("button", { textContent: t, ariaPressed: String(artistSort === v) }); b.onclick = () => { artistSort = v; try { localStorage.setItem("en-asort", v); } catch {} showSongs(g); }; return b; };
+  const sortBtn = (v, t) => { const b = el("button", { textContent: t, ariaPressed: String(artistSort === v) }); b.onclick = () => { artistSort = v; try { localStorage.setItem("en-asort", v); } catch {} GistSync.changed(); showSongs(g); }; return b; };
   const mine = !!story && story.g === g, each = el("button", { className: "wide" }, ic(mine ? "x" : "play"), mine ? "Stop going down the list" : old ? `Play its history, one song each from the oldest` : "Play one song by each, down the list");
   each.dataset.k = "each"; each.onclick = () => { if (mine) { story = null; showSongs(g); } else startStory(g, rows.map(r => r.a), 0); };
   const more = el("button", { className: "link", textContent: allArtists ? "Show fewer" : `Show all ${rows.length}` }); more.dataset.k = "more"; more.onclick = () => { allArtists = !allArtists; showSongs(g); };
@@ -2932,8 +2971,8 @@ function retheme() {
 }
 try { $("autoCheck").checked = localStorage.getItem("en-auto-check") !== "0"; } catch {}
 $("spBtn").addEventListener("click", () => loadRym().then(() => { const s = RYMMode.helperSay(); $("autoHelp").textContent = s; $("autoHelp").hidden = !s; }, () => {}));
-$("autoCheck").onchange = e => { try { localStorage.setItem("en-auto-check", e.target.checked ? "1" : "0"); } catch {} };
-$("theme").onclick = () => { const t = getCSS().dark ? "light" : "dark"; document.documentElement.dataset.theme = t; try { localStorage.setItem("en-theme", t); } catch {} retheme(); };
+$("autoCheck").onchange = e => { try { localStorage.setItem("en-auto-check", e.target.checked ? "1" : "0"); } catch {} GistSync.changed(); };
+$("theme").onclick = () => { const t = getCSS().dark ? "light" : "dark"; document.documentElement.dataset.theme = t; try { localStorage.setItem("en-theme", t); } catch {} GistSync.changed(); retheme(); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme);
 function setFilters(open) {
   open ? document.body.dataset.filters = "open" : delete document.body.dataset.filters;

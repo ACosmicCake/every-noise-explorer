@@ -7,6 +7,7 @@ const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const ANDROID = require("./android.js");
+const google = require("./google.js");
 const ROOT = path.resolve(__dirname, "../android/app/src/main/assets"), PORT = 8811 + Number((process.env.PART || "0").split("/")[0]), BASE = `http://127.0.0.1:${PORT}/`;
 
 let failures = 0, nth = 0;
@@ -288,6 +289,15 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       await said(p, "Sync has stopped. GitHub didn't accept the token");
       await p.click("#toggle"); await isOn(p); await p.evaluate(() => { const real = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (/sync-room|favS/.test(k)) throw new Error("full"); return real.call(this, k, v); }; });
       await p.click("#like"); await said(p, "no room left"); await ctx.close();
+    });
+
+    await check("Sign in with Google on the phone: the website's Library and settings come, the phone's go there, and it doesn't write again and again", async () => {
+      let rec; const { p, ctx, errors } = await page(browser, { storage: { ...last, "en-favG": [G2.slug], "en-size": '"s"' }, routes: async c => { rec = await google(c, google.record(4, { genres: [G.slug, "not-a-genre"], songs: [{ ...s1, extra: "site" }], settings: { keepPlaying: false, theme: "dark", moveOnAfter: 10 } })); } });
+      await p.evaluate(() => { Android.googleSignIn = () => setTimeout(() => googleBack("", "No Google account was found on this phone."), 30); }); await p.click("#gear"); await p.click("#googleBtn"); await p.waitForFunction(() => /No Google account/.test(document.querySelector("#syncBody").textContent));
+      await p.evaluate(() => { Android.googleSignIn = () => setTimeout(() => googleBack("google-token", ""), 30); }); await p.click("#googleBtn"); await p.waitForFunction(() => /pan@example\.com/.test(document.querySelector("#syncBody").textContent)); await p.waitForTimeout(2000);
+      const d = rec.doc(); expect(rec.asked[0].includes("google-token"), "Android's token wasn't used"); expect(d.genres.length === 3 && d.genres.includes("not-a-genre") && d.songs[0].extra === "site" && d.settings.theme === "dark" && d.settings.phoneSize === "s", "the record: " + rec.rec.doc);
+      expect(!(await p.isChecked("#keep")) && await p.evaluate(() => localStorage.getItem("en-auto-n")) === "10" && (await p.evaluate(() => JSON.parse(localStorage.getItem("en-favG")).length)) === 2, "the website's settings or genres aren't here");
+      const n = rec.writes; for (let i = 0; i < 2; i++) { await p.evaluate(() => GistSync.sync()); await p.waitForTimeout(400); } await p.reload({ waitUntil: "load" }); await p.waitForTimeout(3000); expect(rec.writes === n, "it wrote again with nothing new"); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
     const site = ctx => ctx.route(/^https:\/\/acosmiccake\.github\.io\/every-noise-explorer\/data\//, r => { const f = path.resolve(__dirname, "..", new URL(r.request().url()).pathname.replace("/every-noise-explorer/", "")); return fs.existsSync(f) ? r.fulfill({ contentType: "text/javascript", body: fs.readFileSync(f) }) : r.abort(); });
