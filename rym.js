@@ -546,7 +546,11 @@
   const autoOn = () => { try { return localStorage.getItem(AUTO_KEY) !== "0"; } catch { return true; } };
   const tried = new Set(); // genres checked by themselves since the page loaded, also when it didn't work
   let autoT = 0, autoQueued = null, autoRest = 0;
-  const everRead = g => { const r = live.get(g.slug); return !!(g.page_at || g.chart_at || g.fetched || fills.has(g.slug) || r && (r.page || r.chart)); };
+  // Its genre page was read, by a check, a fetch or a run. A run of charts only (the run's default) isn't a check for updates
+  const everRead = g => { const r = live.get(g.slug); return !!(g.page_at || g.fetched || fills.has(g.slug) || r && r.page); };
+  const canCheck = () => helperRuns && /^(1\.([8-9]|\d\d)|[2-9])/.test(helper);
+  const helperSay = () => canCheck() ? "" : !helper ? "The RYM helper isn't answering in this browser. Switch it on in chrome://extensions, then reload this page." : "The RYM helper here is version " + helper + ", which is too old for this. Reload it in chrome://extensions, then reload this page.";
+  let helperTold = false;
   function opened(slug) { // the person opened this genre's page
     clearTimeout(autoT); autoQueued = null;
     const g = !PHONE && state.pack && state.pack.genres.find(x => x.slug === slug);
@@ -555,7 +559,11 @@
   async function autoCheck(g) {
     try { await state.liveRead; await full(g); } catch { return; }
     if (!autoOn() || !showing(g) || tried.has(g.slug) || everRead(g)) return;
-    if (run || !helperRuns || !/^(1\.([8-9]|\d\d)|[2-9])/.test(helper)) return; // a run gets to it; no helper (or an old one): nothing to check with
+    if (run) return; // a run gets to it
+    if (!canCheck()) { // nothing to check with: said once, and only in a browser that had a helper
+      if (!helperTold && (helper || live.size) && SL() && SL().toast) { helperTold = true; SL().toast("New genres aren't checked: " + helperSay(), true); }
+      return;
+    }
     if (asked) { autoQueued = g; return; }
     tried.add(g.slug);
     if (Date.now() < autoRest) return autoPlay(g);
@@ -1807,7 +1815,7 @@
 
   window.RYMMode = {
     open, close, search, setTier, setSort, dig, escape,
-    select: (slug, hop) => (slug ? select(slug, hop) : closeGenre()), opened,
+    select: (slug, hop) => (slug ? select(slug, hop) : closeGenre()), opened, helperSay,
     want, mountPane, pane: () => pane && pane.albums, reveal, about: aboutAlbum, tab: k => { state.tab = k; }, full: slug => { const g = state.pack.genres.find(x => x.slug === slug); return g ? full(g) : Promise.resolve(); }, drop: () => closeGenre(true), progress, seek, volume, skipSong,
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
     list: () => state.list || [],
