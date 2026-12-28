@@ -733,6 +733,27 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.click("#autoCheck"); await p.click("#spClose"); await openIt(p, g); await p.waitForTimeout(2500); expect(!(await p.evaluate(() => window.asks.length)), "checked though off");
       await p.reload({ waitUntil: "load" }); expect(!(await p.isChecked("#autoCheck")), "on again after a reload"); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
+
+    await check("pointing at a dot leaves the map where it is, on a screen of any scale", async () => {
+      const { p, ctx, errors } = await page(browser);
+      const map = () => p.evaluate(() => { const c = document.querySelector("#map"), s = getComputedStyle(c), x = c.getContext("2d"); let h = 0; for (const v of new Uint32Array(x.getImageData(0, 0, c.width, c.height).data.buffer)) h = h * 31 + v | 0; return { inner: c.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), high: c.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom), h }; });
+      await p.mouse.move(640, 20); await p.waitForTimeout(1500); const was = await map(); let hits = 0, kinds = new Set();
+      for (let x = 400; x < 800 && (hits < 12 || kinds.size < 2); x += 7) {
+        await p.mouse.move(x, 380); await p.waitForTimeout(20); if (await p.isHidden("#tip")) continue;
+        hits++; kinds.add(/RateYourMusic/.test(await p.textContent("#tip"))); const now = await map();
+        expect(now.inner === was.inner && now.high === was.high, `the map shrank to ${now.inner} by ${now.high}`); expect(now.h === was.h, "the map was drawn anew");
+      }
+      expect(hits > 3 && kinds.size === 2, "no dots of both kinds were found"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("one volume for the whole site: M and the slider of a world of sound move the music's too", async () => {
+      const { p, ctx, errors } = await page(browser);
+      await p.evaluate(() => document.querySelector("#realmMenu [data-realm=instruments]").click()); await p.waitForSelector("#rVol", { state: "attached" }); await p.waitForTimeout(500);
+      const vols = () => p.evaluate(() => [document.querySelector("#rVol").value, document.querySelector("#vol").value].join());
+      await p.keyboard.press("m"); expect(await vols() === "0,0", "muted: " + await vols()); await p.keyboard.press("m"); expect(await vols() === "80,80", "back: " + await vols());
+      await p.evaluate(() => { const v = document.querySelector("#rVol"); v.value = 30; v.dispatchEvent(new Event("input")); }); expect(await vols() === "30,30", "moved: " + await vols());
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
   } finally {
     await browser.close(); server.kill();
   }
