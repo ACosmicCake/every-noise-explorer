@@ -87,7 +87,7 @@ button:disabled { opacity: .38; cursor: default; }
 #map { cursor: grab; touch-action: none; }
 #map:focus-visible { outline-offset: -3px; }
 #fx { pointer-events: none; }
-#map.drag { cursor: grabbing; } #map.hit { cursor: pointer; } #map.boxing { cursor: crosshair; }
+#map.drag { cursor: grabbing; } #map.over { cursor: pointer; } #map.boxing { cursor: crosshair; }
 #box { position: absolute; border: 2px solid var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }
 #tip { position: absolute; pointer-events: none; max-width: 270px; background: var(--ink); color: var(--base); border-radius: 12px; padding: 9px 13px; font-size: 13px; line-height: 1.35; z-index: 3; }
 #tip strong { display: block; font-size: 15px; font-weight: 600; }
@@ -309,7 +309,7 @@ a.ext { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
 .tune.on { background: var(--wash); } .tune.on strong { font-weight: 700; } .tune.on .ic { color: var(--ink); }
 .tune:disabled { opacity: .5; }
 #songs .foot { display: flex; justify-content: space-between; gap: 12px; margin: 4px 0 6px; }
-#songs .ahead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 22px; } #songs .ahead h3 { margin: 0; }
+#songs .ahead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 22px; } #songs .ahead h3 { margin: 0; } #playErr[hidden] + #favBox + #songs > .ahead:first-child { margin-top: 0; }
 .seg.mini { height: 34px; padding: 2px; font-size: 13px; } .seg.mini button { padding: 0 10px; border-radius: 15px; }
 #songs > .wide { display: inline-flex; gap: 8px; align-items: center; justify-content: center; margin: 10px 0 4px; }
 #songs .arow.key strong { font-weight: 600; }
@@ -360,7 +360,11 @@ a.ext { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
 #dSave[aria-pressed=true] { background: none; color: var(--accent); border: 0; }
 #dSave[aria-pressed=true] .ic { fill: currentColor; }
 .vol { display: flex; align-items: center; gap: 8px; color: var(--ink2); }
-.vol input { width: 84px; }
+.vol input { width: 84px; height: 20px; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; } /* drawn here: the browser's own turned its track black or white with some colours */
+.vol input::-webkit-slider-runnable-track { height: 5px; border-radius: 2.5px; background: linear-gradient(90deg, var(--accent) var(--at, 0%), var(--rest) var(--at, 0%)); }
+.vol input::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; margin-top: -4px; border-radius: 50%; background: var(--accent); border: 0; }
+.vol input::-moz-range-track { height: 5px; border-radius: 2.5px; background: linear-gradient(90deg, var(--accent) var(--at, 0%), var(--rest) var(--at, 0%)); }
+.vol input::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: var(--accent); border: 0; }
 /* Spotify's own player in the bar. Its terms: shown whole, unaltered, not covered. color-scheme keeps its corners clear. */
 #spCard { display: none; height: 80px; min-width: 280px; }
 #rymCard { display: none; } /* until RYM's own styles load: an empty one took the bar's last column and pushed Keep playing, the heart and the volume off the screen */
@@ -375,7 +379,7 @@ body[data-card] #dock { grid-template: "now ctl card side" auto / minmax(200px, 
 
 /* list */
 #listWrap, .vpanel { position: absolute; left: var(--l); right: var(--r); top: var(--under); bottom: var(--dock); overflow: auto; border-top: 1px solid var(--line); background: var(--panel); scrollbar-width: thin; scrollbar-color: var(--rest) transparent; }
-.row { display: grid; grid-template-columns: 48px minmax(190px, 1.6fr) minmax(130px, 1fr) minmax(110px, .9fr) repeat(var(--nums, 6), 96px); align-items: center; height: 46px; border-bottom: 1px solid var(--line); min-width: calc(500px + var(--nums, 6) * 96px); padding: 0 10px; }
+.row { display: grid; grid-template-columns: 48px minmax(170px, 1.6fr) minmax(100px, 1fr) minmax(90px, .9fr) repeat(var(--nums, 6), 96px); align-items: center; height: 46px; border-bottom: 1px solid var(--line); min-width: calc(430px + var(--nums, 6) * 96px); padding: 0 10px; }
 .row > * { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .num { display: grid; grid-template-columns: 1fr 28px; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; text-align: right; }
 .row .num u { height: 5px; border-radius: 3px; background: var(--rest); overflow: hidden; text-decoration: none; }

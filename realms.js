@@ -592,14 +592,16 @@ function nodeAtGeo(d, x, y) { let best = null, bd = 1e18; for (const n of d.node
 function nodeAt(x, y) { const d = R[realm]; if (!d) return null; if (d.pack) return nodeAtPack(d, x, y); if (d.geo) return nodeAtGeo(d, x, y); let best = null, bd = 1e9; for (const n of d.nodes) { const [a, b] = toScreen(n), r = rad(n) + 6, q = (a - x) ** 2 + (b - y) ** 2; if (q < r * r && q < bd) { bd = q; best = n; } } return best; }
 function bindMap() {
   let drag = null, moved = false;
-  cv.addEventListener("pointerdown", e => { cancelAnimationFrame(glideRaf); drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; moved = false; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointerdown", e => { if (e.button) return; cancelAnimationFrame(glideRaf); drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; moved = false; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener("pointermove", e => {
-    if (drag) { cancelAnimationFrame(glideRaf); const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) moved = true; if (moved) { cam.x = drag.cx - dx / cam.k; cam.y = drag.cy - dy / cam.k; draw(); } return; }
+    if (drag) { cancelAnimationFrame(glideRaf); const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) moved = true; if (moved) { $("rTip").hidden = true; cam.x = drag.cx - dx / cam.k; cam.y = drag.cy - dy / cam.k; draw(); } return; }
     const n = nodeAt(e.clientX, e.clientY); if (n !== hover) { hover = n; draw(); }
     const t = $("rTip"); if (!n) { t.hidden = true; cv.style.cursor = ""; return; }
     cv.style.cursor = "pointer"; t.hidden = false; t.replaceChildren(el("strong", { textContent: n.name }), ...(n.alt ? [el("em", { textContent: n.alt })] : []), el("div", { textContent: n.total ? `${n.total.toLocaleString("en")} to play` : n.note || "Nothing to play yet" }));
-    t.style.left = Math.min(W - 280, e.clientX + 14) + "px"; t.style.top = e.clientY + 14 + "px";
+    const low = room().b + 16 - t.offsetHeight, y = e.clientY + 14; // over the pointer where the player is in the way
+    t.style.left = Math.max(4, Math.min(W - t.offsetWidth - 8, e.clientX + 14)) + "px"; t.style.top = Math.max(4, y > low ? e.clientY - 14 - t.offsetHeight : y) + "px";
   });
+  cv.addEventListener("pointercancel", () => { drag = null; });
   cv.addEventListener("pointerup", e => { if (drag && !moved) { const n = nodeAt(e.clientX, e.clientY); select(n); if (n && n.items) playFirst(n); } drag = null; }); // a dot with sounds starts its first one
   cv.addEventListener("pointerleave", () => { hover = null; $("rTip").hidden = true; draw(); });
   cv.addEventListener("wheel", e => { e.preventDefault(); cancelAnimationFrame(glideRaf); const f = Math.exp(-e.deltaY * .0015), x = (e.clientX - W / 2) / cam.k + cam.x, y = (e.clientY - H / 2) / cam.k + cam.y; cam.k = Math.min((R[realm] || {}).pack ? 400 : 40, Math.max(.05, cam.k * f)); /* the same limit centre() uses */ cam.x = x - (e.clientX - W / 2) / cam.k; cam.y = y - (e.clientY - H / 2) / cam.k; draw(); }, { passive: false });
@@ -711,7 +713,7 @@ function instAbout(n) {
   itemsOf(n).then(() => {
     const a = ((window.EN_REALM_ITEMS || {})[`${n.realm}/${n.chunk}`] || {})["@" + n.id];
     if (panelFor !== n || !a) return;
-    if (a.img) box.append(el("figure", { className: "photo" }, el("img", { src: a.img.u, alt: n.name, loading: "lazy" }),
+    if (a.img) box.append(el("figure", { className: "photo" }, el("img", { src: a.img.u, alt: n.name, loading: "lazy", onerror: e => e.target.closest("figure").remove() }),
       el("figcaption", {}, `Photo: ${a.img.by} · ${licName(a.img.lic)} · `, link("https://commons.wikimedia.org/wiki/File:" + enc(a.img.f.replace(/ /g, "_")), "Wikimedia Commons ↗"))));
     const facts = [];
     if (a.from) facts.push(["Comes from", a.from.join(", ") + (a.how === "text" ? " (as its Wikipedia article says)" : "")]);
@@ -754,7 +756,10 @@ function build() {
   $("rPrev").onclick = () => { const it = back.pop(); if (it) playItem(it, it.node.list, true); };
   $("rKeep").onclick = () => { EN_MUSIC.setKeep(!keep); toast(keep ? "Keeps playing: the rest of the node, then another." : "Stops after each one."); };
   $("rFav").onclick = () => cur && toggleFav(cur);
-  $("rVol").oninput = e => { audio.volume = e.target.value / 100; if (ytp && ytp.setVolume) ytp.setVolume(+e.target.value); try { localStorage.setItem("en-vol", audio.volume); } catch {} };
+  // one volume for the whole site: this slider moves the music's, which tells everything that plays
+  const vol = document.getElementById("vol"), showVol = v => { audio.volume = v / 100; if (ytp && ytp.setVolume) ytp.setVolume(v); $("rVol").value = v; $("rVol").style.setProperty("--at", v + "%"); };
+  $("rVol").oninput = e => { vol.value = e.target.value; vol.dispatchEvent(new Event("input")); };
+  addEventListener("en-volume", e => showVol(e.detail)); showVol(+vol.value);
   $("rSeek").oninput = e => { seeking = true; if (audio.duration && isFinite(audio.duration)) audio.currentTime = e.target.value / 1000 * audio.duration; };
   $("rSeek").onchange = () => { seeking = false; };
   showKeep(); bindMap();
@@ -767,6 +772,7 @@ function build() {
     if (e.key === "/") { e.preventDefault(); document.getElementById("q").focus(); }
     else if (e.key === " ") { if (!press) { e.preventDefault(); EN_MUSIC.key(" "); } } // the bar's keys go to what is on air: this realm's sound, or the music playing on
     else if (e.repeat) return;
+    else if (e.key.toLowerCase() === "m") EN_MUSIC.mute();
     else if (e.key.toLowerCase() === "x" || e.key.toLowerCase() === "n") key("x");
     else if ("jpra,.".includes(e.key.toLowerCase())) EN_MUSIC.key(e.key.toLowerCase());
   });
