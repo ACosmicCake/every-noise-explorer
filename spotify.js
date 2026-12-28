@@ -117,6 +117,38 @@ async function checkUri(u) {
   if (Array.isArray(d) && !savedU.has(u)) savedU.set(u, !!d[0]);
   return savedU.get(u);
 }
+const sameName = s => s.toLowerCase().replace(/&/g, "and").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, "").replace(/^the(?=.{3})/, "");
+// The same song on Spotify, for one that came from elsewhere: its id, or "". Only the same title by the same artist
+// counts, so a live version or a remix is never saved in its place. Throws when Spotify can't be asked.
+async function findSong(artist, title) {
+  const key = t => sameName(t.replace(/\s*[([](?:feat|ft|featuring|with)\b[^)\]]*[)\]]/gi, "").replace(/\s*(?:[([][^)\]]*remaster[^)\]]*[)\]]|-\s[^-]*remaster.*$)/i, "")) || t.trim().toLowerCase();
+  const names = a => [a, ...a.split(/\s*(?:,|&|\band\b|\bwith\b|\bfeat\.?|\bft\.?|\+|\/|;)\s*/i)].map(sameName).filter(Boolean), who = names(artist || "");
+  if (!who.length || !title) return "";
+  const bare = title.replace(/^(?:[A-H]\d{1,2}|\d{1,3})(?:\s*[.):-]\s*|\s+)/, ""); // "B1 Song", "03. Song": as YouTube's albums number them
+  for (const t of new Set([title, bare].filter(Boolean))) {
+    const d = await api("GET", "/search?" + new URLSearchParams({ q: `track:"${t.replace(/"/g, "")}" artist:"${artist.replace(/"/g, "")}"`, type: "track", limit: "10" }));
+    const hit = ((d && d.tracks && d.tracks.items) || []).find(x => x && okId(x.id) && key(x.name) === key(t) && (x.artists || []).some(a => who.includes(sameName(a.name))));
+    if (hit) return hit.id;
+  }
+  return "";
+}
+
+// The heart on a song: puts it in Liked Songs too, looked up there first when it came from elsewhere, and says how that went.
+// liked: songs without a Spotify id of their own that were saved, or that Spotify doesn't have (those only for this visit)
+const nameKey = g => sameName(g.artist || "") + "|" + sameName(g.track || ""), liked = new Set(read(localStorage, "en-liked") || []), missing = new Set();
+const isLiked = g => okId(g.track_id) ? !!saved.get(g.track_id) : liked.has(nameKey(g)) || missing.has(nameKey(g));
+let toldLink = false;
+async function like(g) { // g: { track, artist, track_id }, already kept in the Library
+  if (!linked()) { if (!toldLink) { toldLink = true; toast("Kept in your Library. To put it in Spotify's Liked Songs too, link your Spotify account in Settings."); } return; }
+  const k = okId(g.track_id) ? g.track_id : nameKey(g); if (working.has(k)) return;
+  working.add(k); render();
+  try {
+    const id = okId(g.track_id) ? g.track_id : await findSong(g.artist, g.track);
+    if (!id) { missing.add(k); toast(`Kept in your Library. Spotify doesn't seem to have “${g.track}”.`); }
+    else { await save(id); if (id !== k) { liked.add(k); write(localStorage, "en-liked", [...liked].slice(-2000)); } toast(`“${g.track}” is in your Library and Spotify's Liked Songs`); }
+  } catch (e) { toast(`“${g.track}” didn't go to Spotify's Liked Songs. ${e.message || ""}`, true); }
+  working.delete(k); render();
+}
 const tracksOf = new Map(); // album id -> Promise of its songs, for RYM mode: Spotify's album player names only the album
 function albumTracks(id) {
   if (!okId(id) || !linked()) return Promise.resolve([]);
@@ -475,5 +507,5 @@ async function searchAlbum(artist, album, year) {
   return null;
 }
 
-window.SpotifyLink = { mount, focus, status, save: g => act(g, "save"), saveUri, checkUri, savedUri: u => savedU.get(u), albumTracks, cardOn: () => card(), onchange: null, elsewhere: null, onkey: null, challenge, authorizeUrl, open, toast, player: P, searchAlbum, linked: () => !!token };
+window.SpotifyLink = { mount, focus, status, save: g => act(g, "save"), like, isLiked, saveUri, checkUri, savedUri: u => savedU.get(u), albumTracks, cardOn: () => card(), onchange: null, elsewhere: null, onkey: null, challenge, authorizeUrl, open, toast, player: P, searchAlbum, linked: () => !!token };
 })();
