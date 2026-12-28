@@ -246,7 +246,7 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
     });
 
     await check("a song without a Spotify id is looked up there, and only the same song is saved", async () => {
-      const x = { ...s1, i: "" }, item = (id, name, by) => ({ id: id.repeat(22), name, artists: [{ name: by }] }), lib = { has: new Set(), found: [item("k", x.t + " (Live)", x.a), item("c", x.t, "A Cover Band")] };
+      const x = { ...s1, t: "A song of its own", p: "0".repeat(40), i: "" }, item = (id, name, by) => ({ id: id.repeat(22), name, artists: [{ name: by }] }), lib = { has: new Set(), found: [item("k", x.t + " (Live)", x.a), item("c", x.t, "A Cover Band")] };
       const { p, ctx, errors } = await page(browser, { storage: { "en-last": { g: x.g, s: x }, ...LIB, "en-sp-play": false }, routes: library(lib) });
       const like = () => p.click("#like"); await p.click("#toggle"); await isOn(p); expect(await title(p) === x.t, "it plays " + await title(p));
       await like(); await said(p, "doesn't seem to have"); expect(!lib.has.size, "saved another song: " + [...lib.has]);
