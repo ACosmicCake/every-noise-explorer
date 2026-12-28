@@ -1088,7 +1088,7 @@ function hopTo(n, byItself) { // plays it and shows its page
   const from = rymBar() ? null : playing;
   if (rymBar() && window.RYMMode && RYMMode.now()) showRym(RYMMode.now().slug, true);
   if (from && from !== n && (S.sel !== from || S.pg)) asStep(() => { uncover(); select(from); }, true);
-  asStep(() => { uncover(); select(n, true); }); centre(n);
+  asStep(() => { uncover(); hopping = true; try { select(n, true); } finally { hopping = false; } }); centre(n);
 }
 function hopRym(slug, was, byItself) { // the same for one of RYM's, whose album is started by who calls this
   if (byItself && inTheMiddle()) return;
@@ -1097,7 +1097,7 @@ function hopRym(slug, was, byItself) { // the same for one of RYM's, whose album
 function showRym(slug, before) { // a RYM genre's page as a step of its own; before: put in before the page that opens now
   const o = rymAt.get(slug), twin = o && twins.get(o.g.i) === o.r; if (!o && !isRym()) return;
   if (isRym() ? S.rymGenre === slug && !S.pg : twin ? S.sel === o.g : S.rg === slug) return;
-  asStep(() => { uncover(); if (isRym() || !twin) return RYMMode.select(slug); detailTab = "albums"; RYMMode.tab("albums"); select(o.g); centre(o.g); }, before);
+  asStep(() => { uncover(); if (isRym() || !twin) return RYMMode.select(slug, true); detailTab = "albums"; RYMMode.tab("albums"); hopping = true; try { select(o.g); } finally { hopping = false; } centre(o.g); }, before);
 }
 function autoStep(byItself) {
   const g = playing; if (!stepsNow() || !g || ran < stepAfter() || ranIn !== g) return false;
@@ -1712,7 +1712,9 @@ function similar(g, n) {
   return G.filter(o => o !== g).map(o => [o, SOUND.reduce((s, d) => s + ((o[d] - g[d]) / stats[d].sd) ** 2, 0)])
     .sort((a, b) => a[1] - b[1]).slice(0, n).map(x => x[0]);
 }
+let hopping = false, openedNow = null; // hopping: the music goes to the genre, rather than you; openedNow: the genre you just opened, until its albums are up
 function select(g, autoplay) {
+  openedNow = !hopping && navigator.userActivation && navigator.userActivation.hasBeenActive ? g : null;
   const was = !!S.sel || !!S.rg || !!S.pg; S.pg = null;
   if (S.rg) { S.rg = null; rymTint = null; accentKey = ""; RYMMode.drop(); } // the page open was one only RYM has
   S.sel = g; kin = g ? similar(g, 10) : []; kinSet = new Set(kin); chromeDirty = true; prep(g);
@@ -1786,7 +1788,7 @@ function rymInto(g) { // the Albums tab of a genre's page, and what RYM says in 
   rymIndex().then(() => {
     if (S.sel !== g || !$("pane-albums")) return;
     const x = twins.get(g.i);
-    if (x) return RYMMode.mountPane(x.slug, $("pane-albums"), $("rymStory"));
+    if (x) { RYMMode.mountPane(x.slug, $("pane-albums"), $("rymStory")); if (openedNow === g) { openedNow = null; RYMMode.opened(x.slug); } return; } // opened: rym.js may check it for updates
     const near = rymClose(g, 10);
     $("pane-albums").replaceChildren(el("p", { className: "quiet", textContent: `RateYourMusic has no genre called ${g.genre}.` + (near.length ? " Its closest there:" : "") }), el("div", { className: "pills" }, ...near.map(x => { const b = el("button", { textContent: x.name }); b.onclick = () => openRym(x.slug); return b; })));
   }, () => { if (S.sel === g && $("pane-albums")) $("pane-albums").replaceChildren(el("p", { className: "quiet", textContent: "Couldn't load RYM's albums. Try again in a moment." })); });
@@ -2320,7 +2322,7 @@ function soundBar() { return air === "sound" || !air && inRealm(); } // the bar 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const RYM_V = "20261226b";
+const RYM_V = "20261228a";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2925,6 +2927,8 @@ function retheme() {
   cssCache = null; accentKey = ""; setIc("themeIc", getCSS().dark ? "sun" : "moon"); recolor(); setAccent(); syncPlay(); draw();
   if (S.sel) renderDetail(S.sel), syncPlay(); else if (S.pg) drawPage(); if (S.view === "list") renderList();
 }
+try { $("autoCheck").checked = localStorage.getItem("en-auto-check") !== "0"; } catch {}
+$("autoCheck").onchange = e => { try { localStorage.setItem("en-auto-check", e.target.checked ? "1" : "0"); } catch {} };
 $("theme").onclick = () => { const t = getCSS().dark ? "light" : "dark"; document.documentElement.dataset.theme = t; try { localStorage.setItem("en-theme", t); } catch {} retheme(); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme);
 function setFilters(open) {
@@ -3383,7 +3387,7 @@ addEventListener("hashchange", loadHash);
 // RYM mode's flag: a few bytes saying the archive is there (a copy without it hides the mode)
 {
   const f = el("script", { src: "data/rym-flag.js?v=" + Date.now() });
-  f.onload = () => { if (!window.RYM_PACK) return; $("mRym").hidden = false; if (S.sel && !isRym()) renderDetail(S.sel); else if (S.pg) openPage(S.pg.k, S.pg.id, S.pg.by); /* its albums */ setTimeout(() => rymIndex().then(() => { if (libIs("saved")) renderFavList(); }, () => {}), libOpen ? 0 : 900); /* once the map is up */ if (rymWant) { rymWant = false; setMode("rym"); } };
+  f.onload = () => { if (!window.RYM_PACK) return; $("mRym").hidden = $("autoSet").hidden = false; if (S.sel && !isRym()) renderDetail(S.sel); else if (S.pg) openPage(S.pg.k, S.pg.id, S.pg.by); /* its albums */ setTimeout(() => rymIndex().then(() => { if (libIs("saved")) renderFavList(); }, () => {}), libOpen ? 0 : 900); /* once the map is up */ if (rymWant) { rymWant = false; setMode("rym"); } };
   f.onerror = () => f.remove();
   document.head.append(f);
 }

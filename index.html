@@ -251,6 +251,11 @@
   <p class="quiet">Each song tries Spotify, then YouTube, then a 30-second preview, and the player says which one is playing.</p>
   <div id="spBody"></div>
   <div id="ytBody"></div>
+  <div id="autoSet" hidden>
+    <h3 class="setHead">RateYourMusic</h3>
+    <div class="switches"><label><span>Check new genres and play their top album</span><input type="checkbox" role="switch" id="autoCheck" checked aria-describedby="autoSay"></label></div>
+    <p class="quiet" id="autoSay">When you open a genre that was never checked for updates, this reads its RYM page and chart in a background tab, then plays its top album. It needs the RYM helper in Chrome.</p>
+  </div>
   <h3 class="setHead">Your phone</h3>
   <div id="syncHost"></div>
   <h3 class="setHead">Look and help</h3>
@@ -295,7 +300,7 @@
 <script src="genre-links.js?v=20261211a"></script>
 <script src="places.js?v=20261223g"></script>
 <script src="find.js?v=20261225a"></script>
-<script src="app.js?v=20261226b"></script>
+<script src="app.js?v=20261228a"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {})); // sw.js: opens fast, works offline, installable</script>
 </body>
 </html>
