@@ -667,6 +667,15 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       expect(!(await p.evaluate(() => window.asks.length)), "checked again"); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
+    await check("a genre whose chart a run read, but never its page, is still checked; without the helper it says why", async () => {
+      const { p, ctx, errors, never: [g, h] } = await withHelper();
+      await p.evaluate(async s => { const d = await new Promise(k => { const r = indexedDB.open("en-rym-live", 1); r.onsuccess = () => k(r.result); }); await new Promise(k => { const t = d.transaction("genres", "readwrite"); for (const slug of s) t.objectStore("genres").put({ slug, chart: { v: 3, at: "2026-12-20", url: "", albums: [] } }); t.oncomplete = k; }); }, [g.slug, h.slug]);
+      await p.reload({ waitUntil: "load" }); await p.waitForFunction(() => window.RYMMode && RYMMode.loaded()); await openIt(p, g); await nowIs(p, "New Top");
+      const q = await ctx.newPage(); await q.addInitScript(() => { const on = window.addEventListener; window.addEventListener = function (n, ...r) { if (n !== "en-rym-ext:ready") return on.call(this, n, ...r); }; });
+      await q.goto(BASE, { waitUntil: "load" }); await q.waitForFunction(() => window.RYMMode && RYMMode.loaded()); await openIt(q, h); await q.waitForFunction(() => /aren't checked.*isn't answering/.test(document.querySelector("#toast").textContent), null, { timeout: 5000 });
+      await q.click("#spBtn"); await q.waitForSelector("#autoHelp:not([hidden])"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
     await check("in Only RYM a genre is checked too, and the last of several opened quickly is the one", async () => {
       const { p, ctx, errors, never: [a, b] } = await withHelper(); await p.evaluate(() => document.querySelector("#mRym").click()); await p.waitForSelector("#rymWrap .rymBody", { state: "attached" }); await p.mouse.click(5, 5);
       await p.evaluate(([x, y]) => { RYMMode.select(x); RYMMode.select(y); }, [a.slug, b.slug]); await nowIs(p, "New Top");

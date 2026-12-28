@@ -2325,7 +2325,7 @@ function soundBar() { return air === "sound" || !air && inRealm(); } // the bar 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const RYM_V = "20261228d";
+const RYM_V = "20261228e";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2931,6 +2931,7 @@ function retheme() {
   if (S.sel) renderDetail(S.sel), syncPlay(); else if (S.pg) drawPage(); if (S.view === "list") renderList();
 }
 try { $("autoCheck").checked = localStorage.getItem("en-auto-check") !== "0"; } catch {}
+$("spBtn").addEventListener("click", () => loadRym().then(() => { const s = RYMMode.helperSay(); $("autoHelp").textContent = s; $("autoHelp").hidden = !s; }, () => {}));
 $("autoCheck").onchange = e => { try { localStorage.setItem("en-auto-check", e.target.checked ? "1" : "0"); } catch {} };
 $("theme").onclick = () => { const t = getCSS().dark ? "light" : "dark"; document.documentElement.dataset.theme = t; try { localStorage.setItem("en-theme", t); } catch {} retheme(); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme);
