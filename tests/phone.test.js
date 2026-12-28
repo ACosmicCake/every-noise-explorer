@@ -223,6 +223,48 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       expect(f.album && f.album !== first, "the next album didn't start"); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
+    // likes: Spotify's library, faked. lib.has: what is in Liked Songs; lib.no: Spotify refuses; lib.found: what its search finds
+    const LIB = { ...SP, "en-sp-token": { ...SP["en-sp-token"], scope: "user-library-modify user-library-read user-modify-playback-state" } };
+    const library = (lib, f) => async c => {
+      if (f) await f.routes(c);
+      await c.route(/^https:\/\/api\.spotify\.com\/v1\/(me\/library|search)/, r => {
+        const q = r.request(), u = new URL(q.url()), id = (u.searchParams.get("uris") || "").slice(14), json = (status, x) => r.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" }, body: x === undefined ? "" : JSON.stringify(x) });
+        if (q.method() === "OPTIONS") return json(200);
+        if (/search$/.test(u.pathname)) return json(200, { tracks: { items: lib.found || [] } });
+        if (/contains$/.test(u.pathname)) return json(200, [lib.has.has(id)]);
+        if (lib.no) return json(lib.no, { error: { status: lib.no, message: "Forbidden" } });
+        q.method() === "PUT" ? lib.has.add(id) : lib.has.delete(id); return json(200);
+      });
+    };
+    const said = (p, re) => p.waitForFunction(s => new RegExp(s).test(document.querySelector("#toast").textContent), re, { timeout: 5000 }), hearted = p => p.getAttribute("#like", "aria-pressed");
+
+    await check("the heart puts a song in Spotify's Liked Songs, and says so when Spotify refuses", async () => {
+      const lib = { has: new Set() }, { p, ctx, errors } = await page(browser, { storage: { ...last, ...LIB, "en-sp-play": false }, routes: library(lib) });
+      await p.click("#toggle"); await isOn(p); await p.click("#like"); await said(p, "is in Spotify's Liked Songs"); expect(lib.has.has(s1.i), "not in Liked Songs");
+      await p.click("#like"); expect(await hearted(p) === "false" && lib.has.has(s1.i), "taking it out of the Library touched Spotify's list");
+      lib.no = 403; await p.click("#like"); await said(p, "didn't go to Spotify's Liked Songs. Spotify refused"); expect(await hearted(p) === "true", "not kept here"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("a song without a Spotify id is looked up there, and only the same song is saved", async () => {
+      const x = { ...s1, t: "A song of its own", p: "0".repeat(40), i: "" }, item = (id, name, by) => ({ id: id.repeat(22), name, artists: [{ name: by }] }), lib = { has: new Set(), found: [item("k", x.t + " (Live)", x.a), item("c", x.t, "A Cover Band")] };
+      const { p, ctx, errors } = await page(browser, { storage: { "en-last": { g: x.g, s: x }, ...LIB, "en-sp-play": false }, routes: library(lib) });
+      const like = () => p.click("#like"); await p.click("#toggle"); await isOn(p); expect(await title(p) === x.t, "it plays " + await title(p));
+      await like(); await said(p, "doesn't seem to have"); expect(!lib.has.size, "saved another song: " + [...lib.has]);
+      await like(); lib.found.push(item("r", x.t + " - 2011 Remaster", x.a)); await like(); await said(p, "is in Spotify's Liked Songs"); expect([...lib.has].join() === "r".repeat(22), "saved " + [...lib.has]);
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("on an album in Spotify the heart saves the song playing, and then the next one", async () => {
+      const lib = { has: new Set() }, f = spotify(), { p, ctx, errors } = await page(browser, { storage: { ...LIB, "en-last-src": '"rym"', "en-last-rym": { slug: "schlager", key: null, name: "Schlager" } }, routes: library(lib, f) });
+      const at = t => p.waitForFunction(t => document.querySelector("#sTitle").textContent === t, t, { timeout: 9000 });
+      await p.click("#toggle"); await at("Album song"); expect(await hearted(p) === "false", "full before it was pressed");
+      await p.click("#like"); await said(p, "Album song” is in Spotify's Liked Songs"); expect(lib.has.has("a".repeat(22)), "the song isn't in Liked Songs"); expect(await hearted(p) === "true", "the heart isn't full");
+      f.foreign = { id: "b".repeat(22), name: "Second song", album: { id: f.album.slice(14), name: "x" } }; await at("Second song"); expect(await hearted(p) === "false", "the next song shows as liked");
+      await p.click("#like"); await said(p, "Second song” is in Spotify's Liked Songs"); expect(lib.has.has("b".repeat(22)) && await p.evaluate(() => RYMMode.isFav(RYMMode.favKey())), "the second song, or the album, isn't kept");
+      f.foreign = RADIO; await at("Radio song"); await p.click("#like"); await said(p, "Radio song” is in Spotify's Liked Songs"); expect(lib.has.has(RADIO.id), "Spotify's own pick isn't in Liked Songs");
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
     const site = ctx => ctx.route(/^https:\/\/acosmiccake\.github\.io\/every-noise-explorer\/data\//, r => { const f = path.resolve(__dirname, "..", new URL(r.request().url()).pathname.replace("/every-noise-explorer/", "")); return fs.existsSync(f) ? r.fulfill({ contentType: "text/javascript", body: fs.readFileSync(f) }) : r.abort(); });
     await check("a page made new while a sound plays on takes that up too", async () => {
       const a = await page(browser, { routes: site });

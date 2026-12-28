@@ -95,8 +95,11 @@ async function api(method, path, body, retried) {
 
 // ---------- library
 const uris = id => "?" + new URLSearchParams({ uris: "spotify:track:" + id });
-async function save(id, on) { await api(on ? "PUT" : "DELETE", "/me/library" + uris(id)); saved.set(id, on); }
-async function isSaved(id) { if (!saved.has(id)) { const d = await api("GET", "/me/library/contains" + uris(id)); saved.set(id, !!(Array.isArray(d) && d[0])); } return saved.get(id); }
+async function save(id, on) {
+  if (token && token.scope && !token.scope.split(" ").includes("user-library-modify")) throw new SpErr("This Spotify link can't save songs. Unlink Spotify in Settings and link it again.", "scope"); // linked long ago, with fewer permissions
+  await api(on ? "PUT" : "DELETE", "/me/library" + uris(id)); saved.set(id, on);
+}
+async function isSaved(id) { if (!saved.has(id)) { const d = await api("GET", "/me/library/contains" + uris(id)); if (!saved.has(id)) saved.set(id, !!(Array.isArray(d) && d[0])); } return saved.get(id); }
 
 // ---------- other songs by an artist
 const same = s => s.toLowerCase().replace(/&/g, "and").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, "").replace(/^the(?=.{3})/, "");
@@ -105,6 +108,21 @@ async function byArtist(a) {
   let d; try { d = await api("GET", "/search?" + new URLSearchParams({ q: `artist:"${a.replace(/"/g, "")}"`, type: "track", limit: "10" })); } catch { return []; }
   return ((d && d.tracks && d.tracks.items) || []).filter(t => t && okId(t.id) && t.is_playable !== false && t.artists.some(x => same(x.name) === same(a)))
     .map(t => ({ track: t.name, artist: t.artists.map(x => x.name).join(", "), track_id: t.id, preview: "", url: "", page: "", via: "" }));
+}
+
+// The same song on Spotify, for one that came from elsewhere: its id, or "". Only the same title by the same artist
+// counts, so a live version or a remix is never saved in its place. Throws when Spotify can't be asked.
+async function findSong(artist, title) {
+  const key = t => same(t.replace(/\s*[([](?:feat|ft|featuring|with)\b[^)\]]*[)\]]/gi, "").replace(/\s*(?:[([][^)\]]*remaster[^)\]]*[)\]]|-\s[^-]*remaster.*$)/i, "")) || t.trim().toLowerCase();
+  const names = a => [a, ...a.split(/\s*(?:,|&|\band\b|\bwith\b|\bfeat\.?|\bft\.?|\+|\/|;)\s*/i)].map(same).filter(Boolean), who = names(artist || "");
+  if (!who.length || !title) return "";
+  const bare = title.replace(/^(?:[A-H]\d{1,2}|\d{1,3})(?:\s*[.):-]\s*|\s+)/, ""); // "B1 Song", "03. Song": as YouTube's albums number them
+  for (const t of new Set([title, bare].filter(Boolean))) {
+    const d = await api("GET", "/search?" + new URLSearchParams({ q: `track:"${t.replace(/"/g, "")}" artist:"${artist.replace(/"/g, "")}"`, type: "track", limit: "10" }));
+    const hit = ((d && d.tracks && d.tracks.items) || []).find(x => x && okId(x.id) && key(x.name) === key(t) && (x.artists || []).some(a => who.includes(same(a.name))));
+    if (hit) return hit.id;
+  }
+  return "";
 }
 
 // ---------- the player: the Spotify app on this phone, steered by Spotify Connect
@@ -374,6 +392,6 @@ const remote = {
   },
 };
 
-Object.assign(S, { link, unlink, status, setPlay, save, isSaved, byArtist, okId, player, redirect: REDIRECT, playAlbum, remote, openApp: (id, episode) => openOut(okId(id) ? `https://open.spotify.com/${episode ? "episode" : "track"}/` + id : "spotify:"), searchAlbum });
+Object.assign(S, { link, unlink, status, setPlay, save, isSaved, savedNow: id => saved.get(id), findSong, byArtist, okId, player, redirect: REDIRECT, playAlbum, remote, openApp: (id, episode) => openOut(okId(id) ? `https://open.spotify.com/${episode ? "episode" : "track"}/` + id : "spotify:"), searchAlbum });
 return S;
 })();

@@ -186,6 +186,29 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       expect(puts.some(u => u.includes("/me/library?uris=" + TRACK)), "the song playing wasn't saved: " + puts.join(", "));
       await ctx.close();
     });
+    await check("RYM: on an album already kept, the next song can be liked too", async () => {
+      const { p, ctx, puts } = await rymAlbum(true), two = "2".repeat(22);
+      expect(await p.evaluate(() => JSON.parse(localStorage.getItem("en-rym-favs")).length) === 1, "the album isn't kept"); puts.length = 0;
+      await p.evaluate(u => __L.playback_started({ data: { playingURI: u } }), "spotify:track:" + two);
+      await p.waitForFunction(() => document.querySelector("#dSave").getAttribute("aria-pressed") === "false", null, { timeout: 5000 });
+      await p.click("#dSave"); await p.waitForFunction(() => document.querySelector("#dSave").getAttribute("aria-pressed") === "true", null, { timeout: 5000 });
+      expect(puts.some(u => u.includes(two)), "the second song wasn't saved: " + puts); expect(await p.evaluate(() => JSON.parse(localStorage.getItem("en-rym-favs")).length) === 1, "the album was taken out"); await ctx.close();
+    });
+    await check("the heart puts a song in Spotify's Liked Songs, from the bar or a Library row, and looks up one without an id", async () => {
+      const { p, ctx, errors } = await page(browser, { storage: { "en-history": JSON.stringify([{ g: "madchester", genre: "madchester", track: "Heard song", artist: "Someone", track_id: "h".repeat(22), t: Date.now() }]), "en-sp-token": JSON.stringify({ access: "x", refresh: "y", expires: Date.now() + 3600e3, id: "0".repeat(32), scope: "user-library-modify user-library-read" }) } });
+      const puts = [], found = []; let no = false;
+      await ctx.route(/^https:\/\/api\.spotify\.com\//, r => { const u = decodeURIComponent(r.request().url()), json = (status, x) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(x) });
+        if (r.request().method() === "PUT") { if (no) return json(403, {}); puts.push(u.slice(-22)); return r.fulfill({ status: 200, body: "" }); } return json(200, /contains/.test(u) ? [false] : /search/.test(u) ? { tracks: { items: found } } : {}); });
+      const said = re => p.waitForFunction(s => new RegExp(s).test(document.querySelector("#toast").textContent), re, { timeout: 5000 });
+      await playSpotifySong(p); await p.click("#dSave"); await said("Spotify's Liked Songs$"); expect(puts.length === 1, "saved " + puts);
+      const g = { track: "Own song", artist: "Own band", track_id: "" }, item = (c, name, by) => ({ id: c.repeat(22), name, artists: [{ name: by }] });
+      found.push(item("k", "Own song (Live)", "Own band"), item("c", "Own song", "Cover band")); await p.evaluate(g => SpotifyLink.like(g), g); await said("doesn't seem to have"); expect(puts.length === 1, "saved another song");
+      found.push(item("r", "Own Song - 2011 Remaster", "Own Band")); await p.evaluate(g => SpotifyLink.like(g), g); await said("Own song” is in"); expect(puts[1] === "r".repeat(22), "saved " + puts);
+      no = true; await p.evaluate(() => SpotifyLink.like({ track: "No", artist: "x", track_id: "n".repeat(22) })); await said("didn't go to Spotify's Liked Songs. Spotify refused"); no = false;
+      await p.evaluate(() => EN_FAVS.show("songs")); const h = p.locator("#favList .hrow button[aria-pressed]").first(); await h.click(); await p.waitForTimeout(300); expect(puts.length === 2, "taking it out saved it");
+      await p.evaluate(() => document.querySelector("#histBtn").click()); await p.locator("#histBody .hrow", { hasText: "Heard song" }).locator("button[aria-pressed]").click(); await said("Heard song” is in"); expect(puts[2] === "h".repeat(22), "a row's heart saved " + puts);
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
     await check("RYM: without a linked account the heart keeps the album and says why Spotify's + can't save", async () => {
       const { p, ctx } = await rymAlbum(false);
       expect(/previews.*\+ can't save/.test(await p.textContent("#toast")), "the toast doesn't explain the previews");

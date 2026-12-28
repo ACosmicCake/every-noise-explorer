@@ -1417,11 +1417,11 @@ function keepSong(g, onlyAdd) {
   const add = favAt(g) < 0, st = SpotifyLink.status(g);
   if (!add && onlyAdd) return SpotifyLink.toast("Already in your Library.");
   favSong(g);
-  if (add && st.linked && !st.none && !st.saved && !st.working) SpotifyLink.save(g);
+  if (add && !st.saved && !st.working) SpotifyLink.like(g);
 }
 function heartTitle(g) {
   const on = favAt(g) >= 0, st = SpotifyLink.status(g);
-  return on ? "In your Library. Press to take it out" : "Keep this song in your Library" + (st.linked && !st.none ? " and Spotify's Liked Songs" : "") + " (S)";
+  return on ? "In your Library. Press to take it out" : "Keep this song in your Library" + (st.linked ? " and Spotify's Liked Songs" : "") + " (S)";
 }
 function showFavBox(g) { // under the genre's song: where else to look for a song that isn't on Spotify
   const box = $("favBox"); if (!box || S.sel !== g) return;
@@ -1460,7 +1460,7 @@ function renderFavs() {
   renderFavList();
 }
 const songRow = (s, more) => { const g = bySlug.get(s.g); return { kind: "songs", icon: "play", color: g ? g.color : "", title: s.track, sub: ["Song", s.artist, s.genre, more].filter(Boolean).join(" · "), play: g ? () => playFav(s) : null, on: () => isOn(g) && (g.track_id && g.track_id === s.track_id || !!g.page && g.page === s.page),
-  heart: heartBtn(() => favS.some(o => o.id === songKey(s)), `“${s.track}”`, () => favSong({ ...s, slug: s.g })), s }; };
+  heart: heartBtn(() => favS.some(o => o.id === songKey(s)), `“${s.track}”`, () => keepSong({ ...s, slug: s.g })), s }; };
 const libAlbum = (f, more) => { const a = IX && IX.albums.find(x => x.f === fold(f.album) && x.fa === fold(f.artist || "")), k = f.k && f.k[0] === "a" ? f.k : albumKey(f.slug, f);
   return { kind: "albums", icon: "disc", color: rymColor(f.slug), title: f.album || "Untitled", sub: ["Album", f.artist, more].filter(Boolean).join(" · "), open: a ? () => openPage("album", a.album, a.artist) : () => openRym(f.slug, k), play: () => playRymAlbum(f.slug, k), on: () => rymBar() && !!window.RYMMode && !!RYMMode.now() && RYMMode.now().playing && RYMMode.now().album === f.album }; };
 const libSound = (f, more) => ({ kind: "sounds", icon: f.r, color: REALM_TINT[f.r], title: f.title || "Untitled", sub: [REALM_SAY[f.r] || f.r, f.by, more].filter(Boolean).join(" · "), open: () => openSoundFav({ ...f, play: "" }), play: () => f.play ? loadRealms().then(() => EN_REALM.playFav(f), soundsFail) : playSoundNode({ realm: f.r, id: f.node }) });
@@ -2322,7 +2322,7 @@ function soundBar() { return air === "sound" || !air && inRealm(); } // the bar 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const RYM_V = "20261228a";
+const RYM_V = "20261228c";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });

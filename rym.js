@@ -1181,14 +1181,21 @@
     const p = state.player || state.last; if (!p) return { on: false, title: "Nothing playing", off: true };
     const u = saveUriOf(p), what = u.includes(":track:") ? "the song playing to your Liked Songs" : "this album to Your Library (Albums)";
     if (u && spLinked() && saving.has(u)) return { on: isFav(keyA(p.g, p.a)), title: "Saving…", off: true };
-    const kept = isFav(keyA(p.g, p.a));
-    return { on: kept, title: kept ? "In your Library. Press to take it out" : "Keep this album in your Library" + (u && spLinked() ? ", and save " + what : "") + " (S)" };
+    const kept = isFav(keyA(p.g, p.a)) && !songLeft(p);
+    return { on: kept, title: kept ? "In your Library. Press to take it out" : "Keep this album in your Library" + (u && spLinked() ? ", and save " + what : songLeft(p) ? ", and save the song playing to your Liked Songs" : "") + " (S)" };
   }
   const saving = new Set();
+  const ytSong = p => { const s = p.type === "youtube" && spLinked() && SL().like && songNow(p); return s && s.title ? { track: s.title, artist: p.a.artist || "" } : null; }; // a song on YouTube, looked up on Spotify when it is liked
+  function songLeft(p) { // the song playing isn't in Liked Songs yet: the heart isn't full, so each song of a kept album can be liked
+    if (!spLinked()) return false;
+    const u = saveUriOf(p); if (u.includes(":track:")) return !SL().savedUri(u);
+    const s = ytSong(p); return !!s && !SL().isLiked(s);
+  }
   async function saveNow(onlyAdd) { // onlyAdd: the S key, which never takes anything out
     const p = state.player || state.last; if (!p) return;
     const S = SL(), u = saveUriOf(p), toast = (m, bad) => S && S.toast ? S.toast(m, bad) : null;
-    const was = isFav(keyA(p.g, p.a)); if (was && onlyAdd) return toast("Already in your Library."); favA(p.g, p.a);
+    const kept = isFav(keyA(p.g, p.a)), was = kept && !songLeft(p), yt = ytSong(p); if (was && onlyAdd) return toast("Already in your Library."); if (was || !kept) favA(p.g, p.a);
+    if (!was && yt && !SL().isLiked(yt)) { toast("Kept in your Library."); await SL().like(yt); return announce(); }
     if (!was && u && spLinked() && !saving.has(u) && !S.savedUri(u)) {
       const song = p.songs && p.songs.find(t => t.uri === u);
       saving.add(u); announce();

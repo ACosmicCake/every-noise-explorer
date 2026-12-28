@@ -935,6 +935,7 @@ let spTries = 0, spSong = null, spSongAt = 0, spAlb = null; // the song the Spot
 const spAlbum = () => { const r = rymOn() && RYMMode.now(); return !!(r && r.type === "spotify" && NATIVE && Sp.status().linked); };
 const spWait = x => !x || !x.on ? (seen ? 8000 : 30000) : Math.max(400, Math.min(seen ? 5000 : 20000, (x.dur - x.pos) * 1000 + 400)); // when to look again: just after a song ends, if that is sooner
 const ranOut = x => { const left = x && x.on ? x.dur - x.pos - (Date.now() - x.at) / 1000 : 99; return left < 3 && left > -45; }; // the song seen last ended just now
+const ofAlbum = x => { const id = RYMMode.spotifyId(), name = fold(RYMMode.now().album || ""); return x.from === "spotify:album:" + id || x.albumId === id || !!name && fold(x.album) === name; };
 function spSongCheck(wait) { // follows the album in Spotify: its songs, a pause made there, and its end
   if (!spAlbum()) { spSong = spAlb = null; return; }
   const t = ++spSongAt; setTimeout(async () => {
@@ -942,7 +943,7 @@ function spSongCheck(wait) { // follows the album in Spotify: its songs, a pause
     let x; try { x = await Sp.remote.now(); } catch { return void (t === spSongAt && spSongCheck(Sp.remote.going() ? 1500 : 10000)); }
     if (t !== spSongAt || !spAlbum()) return;
     if (spAlb && Sp.remote.going() && !(x && x.on)) return spSongCheck(1000); // Play was pressed, and Spotify is still opening
-    const id = RYMMode.spotifyId(), name = fold(RYMMode.now().album || ""), mine = x && (x.from === "spotify:album:" + id || x.albumId === id || !!name && fold(x.album) === name);
+    const mine = x && ofAlbum(x);
     if (mine) {
       if (!x.on && x.pos < 1 && ranOut(spAlb)) return RYMMode.spotifyOver(); // its last song ended, and Spotify stopped
       spSong = spAlb = x; RYMMode.spotifyIs(x.on);
@@ -1040,7 +1041,7 @@ function spTake(id) { // Spotify went on by itself, one song or several: the scr
 function rymSong(d) {
   const r = RYMMode.now(); if (!r) return;
   if (spAlbum()) { // the album plays in the Spotify app: its next or previous song there
-    if (spSong) spSong = { ...spSong, title: d > 0 ? "Next song…" : "Back a song…" }; renderNow();
+    if (spSong) spSong = { ...spSong, id: "", title: d > 0 ? "Next song…" : "Back a song…" }; renderNow();
     return (d > 0 ? Sp.remote.next() : Sp.remote.prev()).then(() => spSongCheck(700), e => { toast(e.message || "Spotify didn't answer."); spSongCheck(0); });
   }
   const pr = RYMMode.progress && RYMMode.progress();
@@ -1208,7 +1209,43 @@ function starGenre(g) {
 function likeSong(s) {
   const on = isFavS(s); favS = on ? favS.filter(o => songKey(o) !== songKey(s)) : [s, ...favS]; saveFavs();
   toast(on ? `Took “${s.t}” out of your Library` : `Kept “${s.t}” in your Library`, on && (() => { if (!isFavS(s)) { likeSong(s); redraw(); } })); renderLibList(); renderNow();
-  if (!on && Sp.status().linked && spId(s.i)) Sp.save(s.i, true).then(() => toast(`Kept “${s.t}” in your Library and in Spotify's`), () => {});
+  if (!on) toLiked({ id: s.i, title: s.t, artist: s.a });
+}
+// ---- the heart on a song also puts it in Spotify's Liked Songs, when Spotify is linked: a song that came from elsewhere
+// is looked up there first, and when it can't be saved the toast says why. Taking a song out of the Library leaves
+// Spotify's list alone. inLiked: songs without a Spotify id of their own that were saved, by artist and title
+const likedKey = x => spId(x.id) ? x.id : fold(x.artist || "") + "|" + fold(x.title || ""), inLiked = new Set(store.get("en-liked", [])), notThere = new Set(), likedAsked = new Set();
+const isLiked = x => (spId(x.id) && Sp.savedNow(x.id)) || inLiked.has(likedKey(x)) || notThere.has(likedKey(x)); // notThere: Spotify doesn't have it, so there is nothing more to do
+function lookLiked(x) { // is it there already? Asked once a song
+  if (!spId(x.id) || likedAsked.has(x.id) || !Sp.status().linked) return; likedAsked.add(x.id);
+  Sp.isSaved(x.id).then(on => { if (on) renderNow(); }, () => {});
+}
+async function toLiked(x) {
+  if (!Sp.status().linked) return;
+  const k = likedKey(x);
+  try {
+    const id = spId(x.id) ? x.id : await Sp.findSong(x.artist, x.title);
+    if (!id) { notThere.add(k); toast(`Kept in your Library. Spotify doesn't seem to have “${x.title}”.`); }
+    else { await Sp.save(id, true); if (id !== k) { inLiked.add(k); store.set("en-liked", [...inLiked].slice(-2000)); } toast(`“${x.title}” is in Spotify's Liked Songs`); }
+  } catch (e) { toast(`“${x.title}” didn't go to Spotify's Liked Songs. ${e.message || ""}`); }
+  renderNow();
+}
+// A RYM album playing: the heart keeps the album here, and puts the song playing in Liked Songs. It is full once both
+// are done, so each next song of a kept album can be liked too
+const rymKept = song => RYMMode.isFav(RYMMode.favKey()) && (!song || !Sp.status().linked || isLiked(song));
+async function keepRym(song) {
+  if (rymKept(song)) { RYMMode.favNow(); return toast("Took the album out of your Library"); }
+  const key = RYMMode.favKey(); if (!RYMMode.isFav(key)) RYMMode.favNow();
+  toast("Kept in your Library");
+  if (!song && spAlbum()) { // Spotify hasn't said yet which song it is on
+    const x = await Sp.remote.now().catch(() => null);
+    if (x && spAlbum() && RYMMode.favKey() === key && ofAlbum(x)) song = x;
+  }
+  if (song) return toLiked(song);
+}
+function keepOutside(x) { // Spotify's own pick: its heart is Spotify's
+  if (!Sp.savedNow(x.id)) return toLiked(x);
+  Sp.save(x.id, false).then(() => { toast(`Took “${x.title}” out of Spotify's Liked Songs`, () => toLiked(x)); renderNow(); }, e => toast(e.message));
 }
 let heardT = null;
 function heardLater(g) { // into the history once it has played for 5 seconds
@@ -1261,12 +1298,13 @@ function whereText(g) {
 function nowIs() {
   const s = soundsOn() && Sounds.now();
   if (s) return { src: "sound", title: s.title, by: s.by, chip: s.group, color: s.color, icon: s.realm, on: s.playing, where: s.where, kept: s.kept, keep: () => Sounds.heart(), open: () => Sounds.reveal(), prev: true, label: "sound" };
-  if (outside) return { src: "spotify", title: outside.title, by: outside.artist, artist: outside.artist, chip: "Spotify", icon: "wave", on: outside.on, where: "Playing in Spotify", open: () => outside && Sp.openApp(outside.id, outside.episode), prev: back.length > 0 || rymBack.length > 0, label: "song" };
+  if (outside) { const x = outside, can = !x.episode && spId(x.id); if (can) lookLiked(x); return { ...(can ? { kept: !!Sp.savedNow(x.id), keep: () => keepOutside(x) } : {}), src: "spotify", title: outside.title, by: outside.artist, artist: outside.artist, chip: "Spotify", icon: "wave", on: outside.on, where: "Playing in Spotify", open: () => outside && Sp.openApp(outside.id, outside.episode), prev: back.length > 0 || rymBack.length > 0, label: "song" }; }
   if (rymOn()) {
-    const r = RYMMode.now(), sp = r.type === "spotify" && spSong && spSong.album ? spSong : null, song = r.song ? r.song.title : sp ? sp.title : "", o = rymAt.get(r.slug), key = RYMMode.favKey();
+    const r = RYMMode.now(), sp = r.type === "spotify" && spSong && spSong.album ? spSong : null, song = r.song ? r.song.title : sp ? sp.title : "", o = rymAt.get(r.slug);
+    const liking = sp ? spId(sp.id) ? sp : null : r.song && r.song.title ? { title: r.song.title, artist: r.artist } : null; if (liking) lookLiked(liking);
     const songs = spAlbum() || r.type === "youtube" && ((RYMMode.progress && RYMMode.progress()) || { songs: [] }).songs.length > 1;
     return { src: "rym", title: song || r.album || r.genre, by: [r.artist, song ? r.album : ""].filter(Boolean).join(" · "), artist: r.artist, chip: r.genre, color: r.color || rymColor(r.slug), g: o && o.g, on: !!r.playing, yt: r.type === "youtube",
-      where: r.msg || (r.type === "spotify" ? "Spotify" : r.type === "youtube" ? "YouTube" : "Deezer"), kept: RYMMode.isFav(key), keep: () => toast(RYMMode.favNow() ? "Kept in your Library" : "Took it out of your Library"), open: () => openRym(r.slug), prev: songs || rymBack.length > 0, label: songs ? "song" : "album" };
+      where: r.msg || (r.type === "spotify" ? "Spotify" : r.type === "youtube" ? "YouTube" : "Deezer"), kept: rymKept(liking), keep: () => keepRym(liking), open: () => openRym(r.slug), prev: songs || rymBack.length > 0, label: songs ? "song" : "album" };
   }
   const g = playing;
   if (g) {
