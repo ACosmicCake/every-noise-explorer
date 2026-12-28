@@ -58,7 +58,7 @@ function storeToken(d, old = {}) {
     id: old.id, name: old.name || "", scope: d.scope || old.scope || "" };
   write(localStorage, K.tok, token);
 }
-function forget(msg = "") { token = null; stopPlayer(); saved.clear(); savedU.clear(); write(localStorage, K.tok, null); notice = msg; render(); }
+function forget(msg = "") { token = null; stopPlayer(); saved.clear(); savedU.clear(); write(localStorage, K.tok, null); notice = msg; render(); if (msg) toast(msg + " Until then, hearts keep songs only in your Library here.", true); }
 
 async function accessToken(force) {
   if (!token) throw new SpotifyError("Spotify isn't linked.", "unlinked");
@@ -145,9 +145,59 @@ async function like(g) { // g: { track, artist, track_id }, already kept in the 
   try {
     const id = okId(g.track_id) ? g.track_id : await findSong(g.artist, g.track);
     if (!id) { missing.add(k); toast(`Kept in your Library. Spotify doesn't seem to have “${g.track}”.`); }
-    else { await save(id); if (id !== k) { liked.add(k); write(localStorage, "en-liked", [...liked].slice(-2000)); } toast(`“${g.track}” is in your Library and Spotify's Liked Songs`); }
-  } catch (e) { toast(`“${g.track}” didn't go to Spotify's Liked Songs. ${e.message || ""}`, true); }
+    else { await save(id); if (id !== k) markLiked(k); dropLater(k); if (laters().length) setTimeout(flushLikes, 4000); toast(`“${g.track}” is in your Library and Spotify's Liked Songs`); }
+  } catch (e) {
+    const again = later(e); if (again) { dropLater(k); write(localStorage, LATER, [{ id: g.track_id || "", title: g.track, artist: g.artist }, ...laters()].slice(0, 500)); }
+    toast(`“${g.track}” didn't go to Spotify's Liked Songs. ${e.message || ""}${again ? " It will be tried again." : ""}`, true);
+  }
   working.delete(k); render();
+}
+// Songs kept earlier, all at once: those not in Liked Songs yet are put there, 40 at a time, the oldest first. A song without a
+// Spotify id is looked up. -> { added, had, none, error }: what went before an error stays
+async function saveMany(list, step) { // list: { id, title, artist }, newest first
+  const out = { added: 0, had: 0, none: 0, error: "" }, all = list.slice().reverse(), q = ids => "?" + new URLSearchParams({ uris: ids.map(id => "spotify:track:" + id).join(",") });
+  try {
+    for (let n = 0; n < all.length; n += 40) {
+      const ids = new Set();
+      for (const x of all.slice(n, n + 40)) { const id = okId(x.id) ? x.id : await findSong(x.artist, x.title); if (id) ids.add(id); else out.none++; }
+      if (ids.size) {
+        const l = [...ids], has = await api("GET", "/me/library/contains" + q(l)), left = l.filter((id, i) => !(Array.isArray(has) && has[i]));
+        if (left.length) await api("PUT", "/me/library" + q(left));
+        for (const id of l) saved.set(id, true); out.added += left.length; out.had += l.length - left.length;
+      }
+      if (step) step(Math.min(all.length, n + 40), all.length);
+    }
+  } catch (e) { out.error = e.message || "Spotify didn't answer."; }
+  return out;
+}
+const manySay = r => [r.added ? `${r.added} ${r.added === 1 ? "song" : "songs"} added to Liked Songs.` : r.error ? "" : "Nothing to add.", r.had ? `${r.had} already there.` : "", r.none ? `${r.none} not found on Spotify.` : "", r.error ? "It stopped early: " + r.error : ""].filter(Boolean).join(" ");
+const later = e => e.kind === "network" || e.kind === 429 || e.kind >= 500; // no internet, or Spotify is busy: worth trying again
+
+const LATER = "en-like-later", laters = () => read(localStorage, LATER) || [], likeKey = x => okId(x.id) ? x.id : nameKey({ track: x.title, artist: x.artist });
+const dropLater = k => { const l = laters(); if (l.some(o => likeKey(o) === k)) write(localStorage, LATER, l.filter(o => likeKey(o) !== k)); };
+const markLiked = k => { liked.add(k); write(localStorage, "en-liked", [...liked].slice(-2000)); };
+let flushing = false;
+async function flushLikes() { // likes that couldn't reach Spotify, tried again
+  if (flushing || !linked() || !laters().length) return; flushing = true;
+  let n = 0, last = null;
+  for (const x of laters().reverse()) {
+    const k = likeKey(x); if (!laters().some(o => likeKey(o) === k)) continue; // taken out meanwhile
+    try { const id = okId(x.id) ? x.id : await findSong(x.artist, x.title); if (id) { await save(id); if (id !== k) markLiked(k); n++; last = x; } }
+    catch (e) { if (later(e)) break; }
+    dropLater(k);
+  }
+  flushing = false; if (n) { toast(n === 1 ? `“${last.title}” is in Spotify's Liked Songs now` : `${n} songs you liked are in Spotify's Liked Songs now`); render(); }
+}
+addEventListener("online", () => setTimeout(flushLikes, 1500)); setTimeout(flushLikes, 6000); setInterval(flushLikes, 5 * 60000);
+let catching = "";
+function catchUp() { // Settings: songs kept before their likes reached Spotify, or on another device
+  const all = window.SpotifyLink.kept ? window.SpotifyLink.kept() : []; if (!all.length) return [];
+  const b = el("button", { id: "catchUp", textContent: catching || `Put my ${all.length === 1 ? "kept song" : all.length + " kept songs"} in Liked Songs`, disabled: !!catching });
+  b.onclick = async () => {
+    const say = t => { catching = t; const x = $("catchUp"); if (x) { x.textContent = t; x.disabled = true; } }; say("Looking them up…");
+    const r = await saveMany(all, (n, of) => say(`${n} of ${of}…`)); catching = ""; toast(manySay(r), !!r.error); render();
+  };
+  return [el("h3", { textContent: "Songs you kept earlier" }), el("p", { textContent: "A heart also puts the song in Spotify's Liked Songs. This does the same for the songs already in your Library." }), b];
 }
 const tracksOf = new Map(); // album id -> Promise of its songs, for RYM mode: Spotify's album player names only the album
 function albumTracks(id) {
@@ -397,7 +447,7 @@ function dialogBody() {
     const un = el("button", { textContent: "Unlink" }); un.onclick = () => forget();
     return [...note, el("p", { textContent: token.name ? `Linked as ${token.name}.` : "Your Spotify account is linked." }),
       el("p", { textContent: "Use the button in a genre's panel, or press S, to save its song. Spotify asks you to link again every 6 months." }),
-      ...fullBody(), ...inviteBody(),
+      ...fullBody(), ...catchUp(), ...inviteBody(),
       el("p", {}, "Unlink deletes the sign-in from this browser. To revoke access completely, remove the app at ", ext("spotify.com/account/apps", "https://www.spotify.com/account/apps/"), "."), un];
   }
   if (!onLoopback) {
@@ -507,5 +557,5 @@ async function searchAlbum(artist, album, year) {
   return null;
 }
 
-window.SpotifyLink = { mount, focus, status, save: g => act(g, "save"), like, isLiked, saveUri, checkUri, savedUri: u => savedU.get(u), albumTracks, cardOn: () => card(), onchange: null, elsewhere: null, onkey: null, challenge, authorizeUrl, open, toast, player: P, searchAlbum, linked: () => !!token };
+window.SpotifyLink = { mount, focus, status, save: g => act(g, "save"), like, isLiked, unlike: g => dropLater(okId(g.track_id) ? g.track_id : nameKey(g)), kept: null, saveUri, checkUri, savedUri: u => savedU.get(u), albumTracks, cardOn: () => card(), onchange: null, elsewhere: null, onkey: null, challenge, authorizeUrl, open, toast, player: P, searchAlbum, linked: () => !!token };
 })();

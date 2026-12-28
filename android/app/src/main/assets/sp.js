@@ -125,6 +125,27 @@ async function findSong(artist, title) {
   return "";
 }
 
+// Songs kept earlier, all at once: those not in Liked Songs yet are put there, 40 at a time, the oldest first. A song without a
+// Spotify id is looked up. -> { added, had, none, error }: what went before an error stays
+async function saveMany(list, step) { // list: { id, title, artist }, newest first
+  const out = { added: 0, had: 0, none: 0, error: "" }, all = list.slice().reverse(), q = ids => "?" + new URLSearchParams({ uris: ids.map(id => "spotify:track:" + id).join(",") });
+  try {
+    for (let n = 0; n < all.length; n += 40) {
+      const ids = new Set();
+      for (const x of all.slice(n, n + 40)) { const id = okId(x.id) ? x.id : await findSong(x.artist, x.title); if (id) ids.add(id); else out.none++; }
+      if (ids.size) {
+        const l = [...ids], has = await api("GET", "/me/library/contains" + q(l)), left = l.filter((id, i) => !(Array.isArray(has) && has[i]));
+        if (left.length) await api("PUT", "/me/library" + q(left));
+        for (const id of l) saved.set(id, true); out.added += left.length; out.had += l.length - left.length;
+      }
+      if (step) step(Math.min(all.length, n + 40), all.length);
+    }
+  } catch (e) { out.error = e.message || "Spotify didn't answer."; }
+  return out;
+}
+const manySay = r => [r.added ? `${r.added} ${r.added === 1 ? "song" : "songs"} added to Liked Songs.` : r.error ? "" : "Nothing to add.", r.had ? `${r.had} already there.` : "", r.none ? `${r.none} not found on Spotify.` : "", r.error ? "It stopped early: " + r.error : ""].filter(Boolean).join(" ");
+const later = e => e.kind === "network" || e.kind === 429 || e.kind >= 500; // no internet, or Spotify is busy: worth trying again
+
 // ---------- the player: the Spotify app on this phone, steered by Spotify Connect
 let cur = "", ahead = [], device = "", st = { paused: true, pos: 0, dur: 0, at: 0 }, begun = false, watch = 0, hidden = false;
 // gen: which start the answers belong to, so a late answer about an earlier song never counts for this one. chain: the
@@ -289,7 +310,7 @@ async function control(method, path, q = {}, { body, still = () => true } = {}) 
 }
 // Goes on with what is paused. The phone may have closed Spotify meanwhile, and then it has nothing to go on with: it is
 // opened, and body (the song or album, and where it was) is played there
-const hush = () => { control("PUT", "/me/player/pause", {}, { still: () => st.paused && going <= Date.now() }).catch(() => {}); }; // unless something else was started meanwhile
+const hush = () => { control("PUT", "/me/player/pause", {}, { still: () => st.paused && going <= Date.now() }).catch(e => { if (![403, 404, "nodevice", "unlinked"].includes(e.kind)) tell("onsay", "Spotify didn't pause. " + e.message); }); }; // unless something else was started meanwhile
 async function goOn(body, all) { // all: Spotify has to have the whole list, not just go on
   const again = () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), body);
   try { return await control("PUT", "/me/player/play", {}, all ? { body } : {}); }
@@ -310,7 +331,7 @@ const player = {
   resume() { if (!cur) return; if (!begun) return start(cur, ahead).catch(e => tell("onfail", e)); const id = cur, g0 = gen, all = owed; owed = false; st = { ...st, paused: false, at: Date.now() }; stopWatch(); tell("onstate");
     goOn({ ...listBody(), position_ms: Math.round(st.pos) }, all).then(how => { if (cur === id && g0 === gen) { if (all && how === "as it was") { owed = true; tries = 0; } // it played already, and didn't take the new list
       if (st.paused) quiet(() => cur === id && g0 === gen && st.paused); poll(1500); } }, e => { if (cur === id && g0 === gen) tell("onfail", e); }); },
-  seek(s) { if (!cur) return; st = { ...st, pos: s * 1000, at: Date.now() }; const id = cur; control("PUT", "/me/player/seek", { position_ms: Math.round(s * 1000) }, { still: () => cur === id }).catch(() => {}); },
+  seek(s) { if (!cur) return; st = { ...st, pos: s * 1000, at: Date.now() }; const id = cur; control("PUT", "/me/player/seek", { position_ms: Math.round(s * 1000) }, { still: () => cur === id }).catch(e => tell("onsay", e.message)); },
   stop() { const on = cur && !st.paused; cur = ""; ahead = []; begun = owed = false; st = { paused: true, pos: 0, dur: 0, at: 0 }; stopWatch(); if (on) hush(); },
   seen(v) { hidden = !v; if (v) dropStale(); if (cur) poll(v ? 100 : 10000); }, // the page can be seen again: catch up with Spotify
 };
@@ -392,6 +413,6 @@ const remote = {
   },
 };
 
-Object.assign(S, { link, unlink, status, setPlay, save, isSaved, savedNow: id => saved.get(id), findSong, byArtist, okId, player, redirect: REDIRECT, playAlbum, remote, openApp: (id, episode) => openOut(okId(id) ? `https://open.spotify.com/${episode ? "episode" : "track"}/` + id : "spotify:"), searchAlbum });
+Object.assign(S, { link, unlink, status, setPlay, save, isSaved, savedNow: id => saved.get(id), findSong, saveMany, manySay, later, byArtist, okId, player, redirect: REDIRECT, playAlbum, remote, openApp: (id, episode) => openOut(okId(id) ? `https://open.spotify.com/${episode ? "episode" : "track"}/` + id : "spotify:"), searchAlbum });
 return S;
 })();

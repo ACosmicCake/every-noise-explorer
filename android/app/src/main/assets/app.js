@@ -388,7 +388,8 @@ const canHear = s => !!s.yt || SPP.on() && spId(s.track_id) || canClip(s);
 function stopNative() { if (nativeOn) { NP.stop(); nativeOn = false; } }
 const quitSounds = () => { if (window.Sounds) Sounds.quit(); }; // a song starts: a sound from the Sounds tab stops
 function quietMusic() { leaveOutside(true); if (playing && !isPaused()) pauseAll(); else if (full && eng) eng.pause(); if (!YTP.paused()) YTP.stop(); NP.clearQueue(); nativeOn = false; upcoming = null; renderNow(); } // a sound starts: the songs stop
-function quietAll() { if (rymOn() && RYMMode.now().playing && RYMMode.now().type === "spotify" && NATIVE) Sp.remote.pause().catch(() => {}); if (window.RYMMode) RYMMode.stop(); rymLive = false; quietMusic(); } // and so does a RYM album
+const quietSp = () => Sp.remote.pause().catch(e => toast("Spotify may still be playing. " + (e.message || ""))); // something else starts
+function quietAll() { if (rymOn() && RYMMode.now().playing && RYMMode.now().type === "spotify" && NATIVE) quietSp(); if (window.RYMMode) RYMMode.stop(); rymLive = false; quietMusic(); } // and so does a RYM album
 window.EN_MUSIC = { pause: () => { quitSounds(); quietMusic(); } }; // the RYM album player pauses songs and realm sounds
 function clip(g) {
   full = false; eng = null; SPP.stop(); YTP.stop();
@@ -403,7 +404,7 @@ function missed(g, id) { // this song can't be heard: say so, and move on if som
 }
 function start(g) { // from the top of the genre's current song
   const off = !!g.yt || wholeRelease(g) || !(SPP.on() && spId(g.track_id)); // it plays outside Spotify, so what Spotify plays stops
-  quitSounds(); leaveOutside(off); if (off && spAlbum()) Sp.remote.pause().catch(() => {});
+  quitSounds(); leaveOutside(off); if (off && spAlbum()) quietSp();
   if (window.RYMMode) RYMMode.stop(); // an Every Noise song stops the RYM album player
   rymLive = false; store.set("en-last-src", "en");
   if (!g.songs) { pauseAll(); return void loadSongs(g).then(() => { if (playing === g && !(g.played && g.played.size)) start(g); }); } // its list first: a checked key artist's song may come before the example; the last song stops meanwhile
@@ -923,7 +924,7 @@ function playRym(slug, key, goingBack, join) { // join: Spotify plays it already
   letHeldGo(); ctx = null; story = null; const was = rymLive && RYMMode.now(); if (was && !goingBack) { rymBack.push({ slug: was.slug, key: RYMMode.favKey() }); if (rymBack.length > 100) rymBack.shift(); }
   const heard = outside && outside.on && !join; turn++; quitSounds(); if (outside && SPP.on()) leaveOutside(false); quietMusic(); rymLive = true; rymHeard.add(slug); store.set("en-last-rym", { slug, key }); store.set("en-last-src", "rym");
   return RYMMode.playOn(slug, key, join).then(r => {
-    if (heard && !(r && RYMMode.now() && RYMMode.now().type === "spotify")) Sp.remote.pause().catch(() => {}); // the album plays elsewhere: what was on in Spotify stops
+    if (heard && !(r && RYMMode.now() && RYMMode.now().type === "spotify")) quietSp(); // the album plays elsewhere: what was on in Spotify stops
     if (!r) { toast("Nothing of it plays here."); rymLive = false; }
     else store.set("en-last-rym", { slug, key, name: r.g.name, album: r.a.album || "", artist: r.a.artist || "", sp: RYMMode.spotifyId() });
     spSong = null; spTries = 0; spSongCheck(2500); renderNow();
@@ -958,7 +959,7 @@ function spSongCheck(wait) { // follows the album in Spotify: its songs, a pause
 let outside = null, outAt = 0;
 const soundGone = x => { if (x && x.on && soundsOn() && !Sounds.now().playing) Sounds.quit(); }; // a paused sound gives the screen to what Spotify plays
 function goOutside(x) { soundGone(x); spSongAt++; outside = x; spSong = spAlb = null; if (window.RYMMode && rymOn()) RYMMode.spotifyIs(false); renderNow(); outsideCheck(spWait(x)); }
-function leaveOutside(quiet) { const was = outside; outside = null; outAt++; if (quiet && was && was.on) Sp.remote.pause().catch(() => {}); } // quiet: something plays outside Spotify now
+function leaveOutside(quiet) { const was = outside; outside = null; outAt++; if (quiet && was && was.on) quietSp(); } // quiet: something plays outside Spotify now
 function lookIn() { // Spotify had let go of the song here: what does it play now?
   Sp.remote.now().then(async x => { const free = () => playing && full && eng === SPP && !SPP.current() && !outside; if (free() && await ownAgain(x)) return; if (free() && x && x.on && x.here) goOutside(x); else renderNow(); }, () => renderNow());
 }
@@ -1062,7 +1063,7 @@ if (window.RYMMode && RYMMode.onGenreEnd) RYMMode.onGenreEnd((g, byItself) => { 
 let rymWas = "", rymSp = false, albWas = "";
 addEventListener("rym-now", () => { // an album started from a page or a list too
   const r = RYMMode.now(); rymLive = !!(RYMMode.onNow() && r);
-  if (rymSp && r && r.type !== "spotify" && NATIVE && Sp.status().linked) Sp.remote.pause().catch(() => {}); // from an album in Spotify to one elsewhere
+  if (rymSp && r && r.type !== "spotify" && NATIVE && Sp.status().linked) quietSp(); // from an album in Spotify to one elsewhere
   rymSp = !!r && r.type === "spotify";
   const alb = rymSp && spAlbum() ? RYMMode.spotifyId() : ""; if (alb && alb !== albWas) { spSong = spAlb = null; spTries = 0; spSongCheck(2500); } // another album in Spotify, whoever started it: followed from its first song
   albWas = alb;
@@ -1193,6 +1194,7 @@ Sp.onended = () => { if (full && eng === SPP) ended(); };
 // Spotify went on to the next song by itself: the screen goes with it, to the song Spotify was handed for after this one
 Sp.ontrack = () => { if (full && eng === SPP) { spTake(SPP.current()); spRefill(); } };
 Sp.onfail = e => { if (full && eng === SPP && playing) { toast(e.message || "Spotify couldn't play it."); clip(playing); } };
+Sp.onsay = msg => toast(msg); // a pause or a seek Spotify never got: the screen would say otherwise
 Sp.onchange = msg => { if (msg) toast(msg); renderSettings(); renderNow(); };
 
 // ---------- favorites and history
@@ -1209,7 +1211,7 @@ function starGenre(g) {
 function likeSong(s) {
   const on = isFavS(s); favS = on ? favS.filter(o => songKey(o) !== songKey(s)) : [s, ...favS]; saveFavs();
   toast(on ? `Took “${s.t}” out of your Library` : `Kept “${s.t}” in your Library`, on && (() => { if (!isFavS(s)) { likeSong(s); redraw(); } })); renderLibList(); renderNow();
-  if (!on) toLiked({ id: s.i, title: s.t, artist: s.a });
+  if (!on) toLiked({ id: s.i, title: s.t, artist: s.a }); else dropLater(likedKey({ id: s.i, title: s.t, artist: s.a }));
 }
 // ---- the heart on a song also puts it in Spotify's Liked Songs, when Spotify is linked: a song that came from elsewhere
 // is looked up there first, and when it can't be saved the toast says why. Taking a song out of the Library leaves
@@ -1220,14 +1222,33 @@ function lookLiked(x) { // is it there already? Asked once a song
   if (!spId(x.id) || likedAsked.has(x.id) || !Sp.status().linked) return; likedAsked.add(x.id);
   Sp.isSaved(x.id).then(on => { if (on) renderNow(); }, () => {});
 }
+// likes that couldn't reach Spotify, with no internet or Spotify busy: kept, and tried again
+const LATER = "en-like-later", laters = () => store.get(LATER, []), dropLater = k => { const l = laters(); if (l.some(o => likedKey(o) === k)) store.set(LATER, l.filter(o => likedKey(o) !== k)); };
+let flushing = false;
+async function flushLikes() {
+  if (flushing || !Sp.status().linked || !laters().length) return; flushing = true;
+  let n = 0, last = null;
+  for (const x of laters().reverse()) {
+    const k = likedKey(x); if (!laters().some(o => likedKey(o) === k)) continue; // taken out meanwhile
+    try { const id = spId(x.id) ? x.id : await Sp.findSong(x.artist, x.title); if (id) { await Sp.save(id, true); if (id !== k) markLiked(k); n++; last = x; } }
+    catch (e) { if (Sp.later(e)) break; }
+    dropLater(k);
+  }
+  flushing = false; if (n) { toast(n === 1 ? `“${last.title}” is in Spotify's Liked Songs now` : `${n} songs you liked are in Spotify's Liked Songs now`); renderNow(); }
+}
+addEventListener("online", () => setTimeout(flushLikes, 1500)); setTimeout(flushLikes, 6000); setInterval(flushLikes, 5 * 60000);
+const markLiked = k => { inLiked.add(k); store.set("en-liked", [...inLiked].slice(-2000)); };
 async function toLiked(x) {
   if (!Sp.status().linked) return;
   const k = likedKey(x);
   try {
     const id = spId(x.id) ? x.id : await Sp.findSong(x.artist, x.title);
     if (!id) { notThere.add(k); toast(`Kept in your Library. Spotify doesn't seem to have “${x.title}”.`); }
-    else { await Sp.save(id, true); if (id !== k) { inLiked.add(k); store.set("en-liked", [...inLiked].slice(-2000)); } toast(`“${x.title}” is in Spotify's Liked Songs`); }
-  } catch (e) { toast(`“${x.title}” didn't go to Spotify's Liked Songs. ${e.message || ""}`); }
+    else { await Sp.save(id, true); if (id !== k) markLiked(k); dropLater(k); if (laters().length) setTimeout(flushLikes, 4000); toast(`“${x.title}” is in Spotify's Liked Songs`); }
+  } catch (e) {
+    const again = Sp.later(e); if (again) { dropLater(k); store.set(LATER, [{ id: x.id || "", title: x.title, artist: x.artist }, ...laters()].slice(0, 500)); }
+    toast(`“${x.title}” didn't go to Spotify's Liked Songs. ${e.message || ""}${again ? " It will be tried again." : ""}`);
+  }
   renderNow();
 }
 // A RYM album playing: the heart keeps the album here, and puts the song playing in Liked Songs. It is full once both
@@ -2195,6 +2216,7 @@ $("importBtn").onclick = importSheet;
 // Songs this app can't play (no preview, link or Spotify id, or a genre it doesn't have), genres it doesn't have, and
 // the realms' saved sounds are kept aside, so they stay in the gist for the website.
 const SONG = ["t", "a", "p", "u", "i", "g"], playableHere = s => (s.p || s.u || s.i) && s.t && bySlug.has(s.g);
+let syncTold = false; // said once, not at every try
 GistSync.setup({
   read: () => ({ genres: favG.concat(store.get("en-sync-genres", [])), songs: favS.concat(store.get("en-sync-songs", [])), sounds: store.get("en-realm-favs", []), rym: store.get("en-rym-favs", []), rymAdded: store.get("en-rym-added", []), pages: favP.slice() }),
   write(d) { // the website's extra song fields stay in the gist: the merge keeps them
@@ -2205,7 +2227,8 @@ GistSync.setup({
     dispatchEvent(new Event("en-synced")); // lib/rym.js and sounds.js read their favorites again
     renderNow(); if (view === "library") renderLibrary();
   },
-  onchange: () => { if (view === "more") renderSync(); },
+  onchange: st => { if (view === "more") renderSync(); else if (st.stuck && !syncTold) { syncTold = true; toast("Sync has stopped. " + st.error); } if (!st.stuck && !st.busy) syncTold = false; },
+  onfull: () => toast("This phone has no room left for the app's data, so what you just kept may be gone when it opens again."),
 });
 function renderSync() {
   const st = GistSync.status(), box = $("syncBody");
@@ -2234,6 +2257,14 @@ function syncSheet() {
 
 // ---------- settings
 $("keep").checked = keep; $("keep").onchange = e => setKeep(e.target.checked);
+let catching = "";
+function catchUp() { // songs kept before their likes reached Spotify, or on another device
+  const b = btn("btn wide", catching || `Put my ${plural(favS.length, "kept song")} in Liked Songs`, async () => {
+    if (catching) return; const say = t => { catching = t; const x = $("catchUp"); if (x) { x.textContent = t; x.disabled = true; } }; say("Looking them up…");
+    const r = await Sp.saveMany(favS.map(s => ({ id: s.i, title: s.t, artist: s.a })), (n, of) => say(`${n} of ${of}…`));
+    catching = ""; toast(Sp.manySay(r)); renderSettings(); renderNow();
+  }, "heart"); b.id = "catchUp"; b.disabled = !!catching; return b;
+}
 function renderSettings() {
   const size = store.get("en-size", "m");
   $("sizeSeg").replaceChildren(...seg([["s", "Small"], ["m", "Medium"], ["l", "Large"]], size, v => { store.set("en-size", v); $("vp").setAttribute("content", `width=${{ s: 240, m: 216, l: 196 }[v]}, user-scalable=no`); renderSettings(); setTimeout(renderNow, 50); }, "seg").childNodes);
@@ -2242,7 +2273,7 @@ function renderSettings() {
   if (st.linked) {
     box.replaceChildren(...[el("p", { className: "lead", textContent: "Spotify is linked" }), el("p", { textContent: `As ${st.name || "your account"}${st.premium === false ? " (Free: whole songs need Premium; songs you save go to your library too)" : st.premium ? " (Premium)" : ""}.` }),
       st.premium === false ? null : sw("Play whole songs in Spotify", "The Spotify app on this phone plays them; this app steers it, even with the screen off", st.play, v => Sp.setPlay(v)),
-      st.notice ? el("p", { className: "err", textContent: st.notice }) : null,
+      st.notice ? el("p", { className: "err", textContent: st.notice }) : null, favS.length ? catchUp() : null,
       el("div", { className: "pair" }, btn("btn", "Open Spotify", () => Sp.openApp()), btn("btn", "Unlink", () => Sp.unlink("")))].filter(Boolean)); // an empty part would show as "null"
   } else {
     const input = el("input", { className: "field", placeholder: "Your app's Client ID", value: st.clientId, autocomplete: "off", spellcheck: false }), msg = el("p", { className: "err", hidden: !st.notice, textContent: st.notice });
