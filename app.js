@@ -1387,7 +1387,7 @@ function favGenre(g) {
 }
 function favSong(g, onlyAdd) { // the S key only adds; the buttons add or take out
   const at = favAt(g);
-  if (at >= 0) { if (onlyAdd) return SpotifyLink.toast("Already in your Library."); const [was] = favS.splice(at, 1); favSave(); return SpotifyLink.toast(`Took “${g.track}” out of your Library`, false, () => { if (favS.some(o => o.id === was.id)) return; favS.splice(Math.min(at, favS.length), 0, was); favSave(); redraw(); }); }
+  if (at >= 0) { if (onlyAdd) return SpotifyLink.toast("Already in your Library."); const [was] = favS.splice(at, 1); favSave(); SpotifyLink.unlike(g); return SpotifyLink.toast(`Took “${g.track}” out of your Library`, false, () => { if (favS.some(o => o.id === was.id)) return; favS.splice(Math.min(at, favS.length), 0, was); favSave(); redraw(); }); }
   const { track, artist, track_id, url, page, preview, spare, via } = g;
   favS.unshift({ id: songKey(g), track, artist, of: artistOf(g), track_id, url, page, preview, spare, via, g: g.slug, genre: g.genre });
   favSave(); SpotifyLink.toast(`Kept “${track}” by ${artist} in your Library`);
@@ -1502,6 +1502,7 @@ function fromSync(o) {
   s.id = songKey(s); return s;
 }
 let syncSetup = false;
+let syncTold = false; // said once, not at every try
 GistSync.setup({
   read: () => ({ genres: favG.slice(), songs: favS.map(toSync), sounds: favLoad("en-realm-favs"), rym: favLoad("en-rym-favs"), rymAdded: favLoad("en-rym-added"), pages: favP.slice() }),
   write(d) {
@@ -1510,7 +1511,8 @@ GistSync.setup({
     dispatchEvent(new Event("en-synced")); // realms.js and rym.js read their favorites again
     if (libIs("saved")) renderFavList();
   },
-  onchange: () => { if ($("spDialog").open) renderSync(); if (libIs("saved")) renderFavs(); },
+  onchange: st => { if ($("spDialog").open) renderSync(); else if (st.stuck && !syncTold) { syncTold = true; SpotifyLink.toast("Sync with your phone has stopped. " + st.error, true); } if (!st.stuck && !st.busy) syncTold = false; if (libIs("saved")) renderFavs(); },
+  onfull: () => SpotifyLink.toast("This browser has no room left for the site's data, so what you just kept may be gone when you come back.", true),
 });
 // Every Noise open in another tab too: what is kept, heard or taken out there counts here at once. Otherwise this tab's next
 // heart would write its older list over it, and sync would take the missing ones out on the phone as well
@@ -1527,6 +1529,7 @@ addEventListener("storage", e => {
 });
 function renderSync() { $("syncHost").replaceChildren(syncBox()); } // in Settings, under Your phone
 $("spBtn").addEventListener("click", renderSync);
+SpotifyLink.kept = () => favS.map(s => ({ id: s.track_id, title: s.track, artist: s.artist })); // for Settings: put them all in Liked Songs
 function syncBox() {
   const st = GistSync.status(), box = el("div", { id: "syncBox", className: "sync" }, el("h4", { textContent: "Sync with your phone" }));
   if (st.linked) {
@@ -2322,7 +2325,7 @@ function soundBar() { return air === "sound" || !air && inRealm(); } // the bar 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const RYM_V = "20261228c";
+const RYM_V = "20261228d";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });

@@ -265,6 +265,31 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
+    await check("a like made while Spotify can't be reached goes there later, unless it was taken out", async () => {
+      const lib = { has: new Set(), no: 503 }, { p, ctx, errors } = await page(browser, { storage: { ...last, ...LIB, "en-sp-play": false }, routes: library(lib) });
+      await p.click("#toggle"); await isOn(p); await p.click("#like"); await said(p, "It will be tried again"); expect(!lib.has.size, "saved anyway");
+      lib.no = 0; await p.evaluate(() => dispatchEvent(new Event("online"))); await said(p, "is in Spotify's Liked Songs now"); expect(lib.has.has(s1.i), "not saved later");
+      expect((await p.evaluate(() => localStorage.getItem("en-like-later"))) === "[]", "still waiting");
+      await p.click("#like"); lib.no = 503; lib.has.clear(); await p.click("#like"); await said(p, "It will be tried again"); await p.click("#like"); lib.no = 0;
+      await p.evaluate(() => dispatchEvent(new Event("online"))); await p.waitForTimeout(2200); expect(!lib.has.size, "a song taken out was saved"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("Settings puts the songs kept earlier in Liked Songs, only those not there yet", async () => {
+      const kept = [s1, { ...s2, i: "k".repeat(22), t: "Another", p: "1".repeat(40) }, { ...s2, i: "", t: "Nowhere to be found", p: "2".repeat(40) }], sent = [];
+      const { p, ctx, errors } = await page(browser, { storage: { ...last, ...LIB, "en-sp-play": false, "en-favS": kept }, routes: async c => { await c.route(/^https:\/\/api\.spotify\.com\//, r => {
+        const u = new URL(r.request().url()), ids = (u.searchParams.get("uris") || "").split(",").map(x => x.slice(14)), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+        if (r.request().method() === "PUT") sent.push(...ids); return r.fulfill({ status: 200, contentType: "application/json", headers: h, body: /contains/.test(u.pathname) ? JSON.stringify(ids.map(i => i === s1.i)) : /search/.test(u.pathname) ? '{"tracks":{"items":[]}}' : "" }); }); } });
+      await p.evaluate(() => __app.show("more")); await p.click("#catchUp"); await said(p, "1 song added to Liked Songs. 1 already there. 1 not found on Spotify."); expect(sent.join() === "k".repeat(22), "sent " + sent);
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("sync that GitHub refuses, and a phone with no room left, are said out loud", async () => {
+      const { p, ctx } = await page(browser, { storage: { ...last, "en-sync-token": JSON.stringify("ghp_" + "a".repeat(36)), "en-sync-gist": '"abc123"' }, routes: c => c.route(/^https:\/\/api\.github\.com\//, r => r.fulfill({ status: 401, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "{}" })) });
+      await said(p, "Sync has stopped. GitHub didn't accept the token");
+      await p.click("#toggle"); await isOn(p); await p.evaluate(() => { const real = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (/sync-room|favS/.test(k)) throw new Error("full"); return real.call(this, k, v); }; });
+      await p.click("#like"); await said(p, "no room left"); await ctx.close();
+    });
+
     const site = ctx => ctx.route(/^https:\/\/acosmiccake\.github\.io\/every-noise-explorer\/data\//, r => { const f = path.resolve(__dirname, "..", new URL(r.request().url()).pathname.replace("/every-noise-explorer/", "")); return fs.existsSync(f) ? r.fulfill({ contentType: "text/javascript", body: fs.readFileSync(f) }) : r.abort(); });
     await check("a page made new while a sound plays on takes that up too", async () => {
       const a = await page(browser, { routes: site });

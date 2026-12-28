@@ -31,7 +31,7 @@ const readYt = () => Object.entries(get(YT, {}) || {}).map(([k, v]) => ({ k, v: 
 const writeYt = list => { put(YT, Object.fromEntries(list.map(x => [x.k, x.v || ""]))); try { dispatchEvent(new Event("en-yt-ids")); } catch {} };
 const ytSame = (a, b) => { if ((a || []).length !== (b || []).length) return false; const m = new Map((a || []).map(x => [x.k, x.v || ""])); return (b || []).every(x => m.get(x.k) === (x.v || "")); };
 const room = () => { try { localStorage.setItem("en-sync-room", "x".repeat(20000)); localStorage.removeItem("en-sync-room"); return true; } catch { return false; } };
-let page = null, busy = false, again = false, error = "", timer = 0;
+let page = null, busy = false, again = false, error = "", stuck = false, timer = 0; // stuck: it won't mend by itself
 
 // ---------- the merge
 function merge(local, remote, base) { // three lists of one kind -> the merged list; base is the keys the last sync left
@@ -116,10 +116,11 @@ async function sync() {
     if (JSON.stringify(page.read()) !== before) { again = true; return; } // a favorite changed here while GitHub answered: writing now would lose it, so merge again
     if (!favs.every(n => same(merged[n], local[n]))) page.write(merged);
     if (!ytSame(merged.ytIds, local.ytIds)) writeYt(merged.ytIds);
-    if (!room()) throw new Error("There is no room left to save favorites here, so sync has stopped."); // what couldn't be saved here must not count as taken out
-    put(K.base, keysOf(merged)); put(K.last, Date.now());
+    if (!room()) throw Object.assign(new Error("There is no room left to save favorites here."), { full: true }); // what couldn't be saved here must not count as taken out
+    put(K.base, keysOf(merged)); put(K.last, Date.now()); stuck = false;
   } catch (e) {
     error = e.message || "Couldn't reach GitHub. It will try again later.";
+    stuck = !!(e.bad || e.full);
     if (e.bad && /token/.test(error)) error += " Set up sync again with a new one.";
   } finally {
     busy = false; tell();
@@ -127,6 +128,7 @@ async function sync() {
   }
 }
 function changed() { // a favorite was added or taken out here: sync shortly, once the taps have settled
+  if (page && page.onfull && !room()) setTimeout(page.onfull, 1200); // the browser refused to save it; said after the heart's own words
   if (!linked()) return;
   clearTimeout(timer); timer = setTimeout(sync, 1500);
 }
@@ -142,9 +144,9 @@ async function link(token) {
   await sync();
   if (error) throw new Error(error);
 }
-function unlink() { for (const k of Object.values(K)) put(k, null); error = ""; tell(); }
+function unlink() { for (const k of Object.values(K)) put(k, null); error = ""; stuck = false; tell(); }
 const linked = () => !!get(K.tok);
-const status = () => ({ linked: linked(), login: get(K.login, ""), last: get(K.last, 0), busy, error });
+const status = () => ({ linked: linked(), login: get(K.login, ""), last: get(K.last, 0), busy, error, stuck });
 const phoneCode = () => linked() && get(K.gist) ? `ENSYNC1:${get(K.tok)}:${get(K.gist)}` : "";
 const tokenUrl = "https://github.com/settings/tokens/new?scopes=gist&description=Every%20Noise%20sync";
 function tell() { if (page && page.onchange) try { page.onchange(status()); } catch {} }
@@ -154,7 +156,7 @@ function ago(t) {
   return s < 45 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(t).toLocaleDateString();
 }
 
-function setup(p) { // p: { read() -> { genres, songs, sounds, rym }, write(doc), onchange(status) }
+function setup(p) { // p: { read() -> { genres, songs, sounds, rym }, write(doc), onchange(status), onfull() }
   page = p;
   if (linked()) setTimeout(sync, 800);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") sync(); });

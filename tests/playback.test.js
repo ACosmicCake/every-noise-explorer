@@ -209,6 +209,19 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.evaluate(() => document.querySelector("#histBtn").click()); await p.locator("#histBody .hrow", { hasText: "Heard song" }).locator("button[aria-pressed]").click(); await said("Heard song” is in"); expect(puts[2] === "h".repeat(22), "a row's heart saved " + puts);
       expect(!errors.length, errors.join("; ")); await ctx.close();
     });
+    await check("a like Spotify misses is tried again, kept songs can be put in Liked Songs, and an expired link says so", async () => {
+      const kept = ["k", "h"].map(c => ({ id: c.repeat(22), track: "Song " + c, artist: "Someone", track_id: c.repeat(22), g: "madchester", genre: "madchester" }));
+      const { p, ctx, errors } = await page(browser, { storage: { "en-fav-songs": JSON.stringify(kept), "en-sp-token": JSON.stringify({ access: "x", refresh: "y", expires: Date.now() + 3600e3, id: "0".repeat(32), scope: "user-library-modify user-library-read" }) } });
+      const puts = []; let no = 503, dead = false; const json = (r, status, x) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(x) });
+      await ctx.route(/^https:\/\/accounts\.spotify\.com\//, r => json(r, 400, { error: "invalid_grant" }));
+      await ctx.route(/^https:\/\/api\.spotify\.com\//, r => { const u = decodeURIComponent(r.request().url()), ids = (u.split("uris=")[1] || "").split(",").map(x => x.slice(14)); if (dead) return json(r, 401, {});
+        if (r.request().method() === "PUT") { if (no) return json(r, no, {}); puts.push(...ids); return r.fulfill({ status: 200, body: "" }); } return json(r, 200, /contains/.test(u) ? ids.map(i => i[0] === "h") : {}); });
+      const said = re => p.waitForFunction(s => new RegExp(s).test(document.querySelector("#toast").textContent), re, { timeout: 5000 });
+      await playSpotifySong(p); await p.click("#dSave"); await said("It will be tried again"); no = 0; await p.evaluate(() => dispatchEvent(new Event("online"))); await said("is in Spotify's Liked Songs now"); expect(puts.length === 1, "saved " + puts);
+      await p.evaluate(() => SpotifyLink.open()); await p.click("#catchUp"); await said("added to Liked Songs"); expect(puts.includes("k".repeat(22)) && !puts.includes("h".repeat(22)), "sent " + puts);
+      dead = true; await p.evaluate(() => SpotifyLink.like({ track: "x", artist: "y", track_id: "n".repeat(22) })); await p.waitForFunction(() => !SpotifyLink.linked()); 
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
     await check("RYM: without a linked account the heart keeps the album and says why Spotify's + can't save", async () => {
       const { p, ctx } = await rymAlbum(false);
       expect(/previews.*\+ can't save/.test(await p.textContent("#toast")), "the toast doesn't explain the previews");

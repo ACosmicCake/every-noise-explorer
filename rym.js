@@ -1200,9 +1200,8 @@
       const song = p.songs && p.songs.find(t => t.uri === u);
       saving.add(u); announce();
       try {
-        await S.saveUri(u);
-        toast(u.includes(":track:") ? "Kept in your Library, and saved " + (song ? "“" + song.name + "”" : "the song playing") + " to your Liked Songs"
-          : "Kept in your Library, and saved the album “" + (p.a.album || "Untitled") + "” in Spotify. Spotify didn't say which song was playing, so none went to Liked Songs.");
+        if (u.includes(":track:")) await S.like({ track: song ? song.name : "The song playing", artist: p.a.artist || "", track_id: u.slice(14) }); // says how it went, and tries again later when Spotify can't be reached
+        else { await S.saveUri(u); toast("Kept in your Library, and saved the album “" + (p.a.album || "Untitled") + "” in Spotify. Spotify didn't say which song was playing, so none went to Liked Songs."); }
       }
       catch (e) { toast((e && e.message) || "Kept in your Library, but Spotify didn't save it.", true); }
       saving.delete(u); announce();
