@@ -607,6 +607,51 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       expect(await p.textContent("#dTrack") === t, "the bar says " + await p.textContent("#dTrack")); expect(!(await p.isDisabled("#skip")), "Next is grey");
       await p.click("#dPlay"); await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 8000 }); expect(await p.textContent("#dTrack") === t, "another song plays"); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
+
+    // the RYM helper, faked: answers each fetch with a small genre page or chart, 200 ms later (window.rymSays: "closed" or "check" instead)
+    const HELPER = () => {
+      window.asks = []; const say = (n, d) => dispatchEvent(new CustomEvent("en-rym-ext:" + n, { detail: JSON.stringify(d) }));
+      addEventListener("en-rym-ext:ping", () => say("ready", { version: "1.11", run: true })); addEventListener("en-rym-ext:stop", () => window.asks.push("stop"));
+      window.rymPage = d => say("page", { enRym: 1, slug: d.slug, kind: d.kind || "page", genre: true, url: "https://rateyourmusic.com/", html: d.kind === "chart"
+        ? '<title>Best ' + d.slug + ' albums of all time</title><div id="page_charts_section_charts"><div id="pos1"><a class="page_charts_section_charts_item_link" href="/release/album/new-act/new-top/">New Top</a><div class="page_charts_section_charts_item_credited_links_primary"><a class="artist">New Act</a></div><div data-links=\'{"youtube":{"abcdefghijk":{"default":true}}}\'></div></div></div>'
+        : '<title>' + d.slug + ' - Music genre</title><div class="page_genre_description"><div id="page_genre_description_short">About it.</div></div>' });
+      addEventListener("en-rym-ext:fetch", e => { const d = JSON.parse(e.detail); window.asks.push([d.slug, d.kind || "page", !!d.run].join(" ")); setTimeout(() => { say("opened", { slug: d.slug, ok: true });
+        if (window.rymSays) say(window.rymSays, { slug: d.slug, run: true }); else window.rymPage(d); }, 200); });
+    };
+    const withHelper = async (storage) => { const o = await page(browser, { storage }); await o.ctx.addInitScript(HELPER); await o.p.reload({ waitUntil: "load" }); await o.p.waitForFunction(() => window.RYMMode && RYMMode.loaded(), null, { timeout: 15000 });
+      const never = await o.p.evaluate(() => RYMMode.all().filter(g => !g.page_at && !g.chart_at && !g.fetched && g._play > 1 && g.how === "same").slice(0, 3).map(g => ({ slug: g.slug, name: g.name }))); return { ...o, never }; };
+    const openIt = async (p, g) => { await p.click("#q"); await p.fill("#q", ""); await p.keyboard.type(g.name); const hit = p.locator("#hits .hit", { has: p.locator("strong", { hasText: new RegExp("^" + g.name + "$", "i") }) }).first(); await hit.click({ timeout: 8000 }); };
+    const nowIs = (p, album) => p.waitForFunction(a => { const n = RYMMode.now(); return n && n.playing && n.album === a; }, album, { timeout: 8000 });
+
+    await check("opening a genre never checked for updates checks it in the background, then plays its chart's top album, once", async () => {
+      const { p, ctx, errors, never: [g] } = await withHelper(); await openIt(p, g); await nowIs(p, "New Top");
+      expect((await p.evaluate(() => window.asks)).join() === `${g.slug} page true,${g.slug} chart true,stop`, "asked: " + await p.evaluate(() => window.asks.join()));
+      expect(await p.evaluate(() => /now lead the list/.test(document.querySelector(".rymUpd:not([hidden])").textContent)), "its Story doesn't say what was found");
+      await p.reload({ waitUntil: "load" }); await p.waitForFunction(() => window.RYMMode && RYMMode.loaded()); await openIt(p, g); await p.waitForTimeout(2500); // read before: left alone
+      expect(!(await p.evaluate(() => window.asks.length)), "checked again"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("in Only RYM a genre is checked too, and the last of several opened quickly is the one", async () => {
+      const { p, ctx, errors, never: [a, b] } = await withHelper(); await p.evaluate(() => document.querySelector("#mRym").click()); await p.waitForSelector("#rymWrap .rymBody", { state: "attached" }); await p.mouse.click(5, 5);
+      await p.evaluate(([x, y]) => { RYMMode.select(x); RYMMode.select(y); }, [a.slug, b.slug]); await nowIs(p, "New Top");
+      expect(await p.evaluate(() => RYMMode.now().slug) === b.slug && !(await p.evaluate(() => window.asks.join())).includes(a.slug + " "), "asked: " + await p.evaluate(() => window.asks.join()));
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("a check that doesn't come through still plays the top album; one paused meanwhile stays quiet; RYM's check is waited for", async () => {
+      const { p, ctx, errors, never: [a, b, c] } = await withHelper(); await p.evaluate(() => { window.rymSays = "closed"; }); await openIt(p, a);
+      await p.waitForFunction(s => { const n = RYMMode.now(); return n && n.playing && n.slug === s; }, a.slug, { timeout: 8000 });
+      await p.evaluate(() => { window.rymSays = "check"; RYMMode.stop(); }); await openIt(p, b); await p.waitForFunction(s => window.asks.includes(s + " page true"), b.slug, { timeout: 8000 }); await p.waitForTimeout(400);
+      await p.click("#dPlay"); await openIt(p, c); await p.waitForTimeout(2000); expect(!(await p.evaluate(s => window.asks.join().includes(s + " "), c.slug)), "two at a time");
+      await p.evaluate(s => { window.rymSays = ""; window.rymPage({ slug: s }); }, b.slug); await nowIs(p, "New Top"); // the one opened meanwhile follows
+      expect(await p.evaluate(() => RYMMode.now().slug) === c.slug, "another genre plays"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("Settings switches the check of new genres off, and it stays off", async () => {
+      const { p, ctx, errors, never: [g] } = await withHelper(); await p.click("#spBtn"); await p.waitForSelector("#autoCheck"); expect(await p.isChecked("#autoCheck"), "not on at first");
+      await p.click("#autoCheck"); await p.click("#spClose"); await openIt(p, g); await p.waitForTimeout(2500); expect(!(await p.evaluate(() => window.asks.length)), "checked though off");
+      await p.reload({ waitUntil: "load" }); expect(!(await p.isChecked("#autoCheck")), "on again after a reload"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
   } finally {
     await browser.close(); server.kill();
   }

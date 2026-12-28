@@ -134,7 +134,7 @@
       for (const r of addedLoad()) fills.set(r.slug, r);
       const filled = pack.genres.filter(g => fills.has(g.slug) || !SPLIT && (g.about || g.chart_at));
       if (SPLIT) Promise.all(filled.map(full)).then(l => { if (l.length) refresh(); }, () => {}); else filled.forEach(rebuild);
-      liveLoad().then(recs => { // what earlier runs read from live RYM, kept in this browser's database
+      state.liveRead = liveLoad().then(recs => { // what earlier runs read from live RYM, kept in this browser's database
         if (!recs.length) return;
         // Before helper 1.8, a genre RYM didn't know by its address got RYM's overall chart saved as its own: the same
         // albums under many genres. Those charts are dropped, to be read again.
@@ -193,7 +193,7 @@
   }
 
   // ---------- Fetch from RYM: one genre's live page, opened by the person, for a genre the archive left empty.
-  // RYM puts automated visits through a check (Cloudflare) that a person has to pass, so nothing here visits RYM by
+  // RYM puts automated visits through a check (Cloudflare) that a person has to pass, so nothing here gets past it by
   // itself: the phone app shows the page on screen and reads it once the genre shows (RymFetch.java), and the website
   // opens it in a tab, from where the "Send to Every Noise" bookmark sends the page here (or copies it, for "Paste from
   // RYM"). Kept on this device ("en-rym-added", a list of { slug, at, url, desc, albums }) and in the sync gist, and
@@ -241,6 +241,7 @@
     g._charted = c && c.albums && c.albums.length ? c.at : o.chartAt;
     if (c && c.albums && c.albums.length) albums = mergeChart(albums, c);
     g.desc = desc; g.albums = albums;
+    for (const p of [state.player, state.last]) if (p && p.g === g && !albums.includes(p.a)) p.a = albums.find(a => keyA(g, a) === keyA(g, p.a)) || p.a; // the album playing, in the new list, so Next goes on from it
     derive(g);
   }
   const relKey = a => String(a.rym || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, "").toLowerCase();
@@ -482,7 +483,8 @@
     const tail = !chart ? "" : chart.say ? " " + chart.say : chart.n ? " Its chart's " + plural(chart.n, "album") + " now lead the list, with RYM's current ranks and ratings." : " RYM has no chart for this genre.";
     return head + tail;
   }
-  const updLine = g => { const b = state.genre === g.slug && document.querySelector(".rymUpd"); return b || null; }; // the page was drawn again: its new line
+  const updLine = g => { const b = showing(g) && document.querySelector(".rymUpd"); return b || null; }; // the page was drawn again: its new line
+  const showing = g => state.genre === g.slug || !!(pane && pane.g === g && pane.albums.isConnected); // its page is open
   async function checkUpdates(g, box) {
     const tell = (msg, ...more) => { box = updLine(g) || box; box.hidden = false; box.replaceChildren(el("p", { class: "rymFetchSay" }, msg), ...more); };
     const again = () => el("button", { class: "btn small", type: "button", onclick: () => checkUpdates(g, box) }, "Try again");
@@ -504,7 +506,7 @@
     }
     if (IN_APP) return tell("Update the app to check RYM for updates.");
     if (!helper) { updWant = g.slug; return helperSetup(g, box, tell); }
-    if (asked && asked.box.isConnected && asked.g !== g) return tell("Already fetching " + asked.g.name + ". Finish or close that RYM tab first.");
+    if (asked && (asked.auto || asked.box.isConnected && asked.g !== g)) return tell("Already fetching " + asked.g.name + ". Finish or close that RYM tab first.");
     asked = { g, box, update: true, step: "page" };
     tell("RYM's genre page is open in the next tab, then its chart. Pass RYM's check if it asks; what's new comes back here by itself and the tabs close.");
     dispatchEvent(new CustomEvent("en-rym-ext:fetch", { detail: JSON.stringify({ slug: g.slug }) }));
@@ -512,28 +514,87 @@
   function updHelper(d) { // the helper's page for Check for updates: its genre page, then its chart
     const a = asked;
     a.box = updLine(a.g) || a.box;
-    if (typeof d.html !== "string") { askedTell("RYM's page came back empty.", again()); asked = null; return; }
+    if (typeof d.html !== "string") { return askedOver("RYM's page came back empty.", again()); }
     if (a.step === "page") {
       const r = takeUpdate(a.g, d.html, d.url);
       a.box = updLine(a.g) || a.box;
-      if (!r.out) { askedTell(r.say, again()); asked = null; return; }
+      if (!r.out) return askedOver(r.say, again());
       a.out = r.out; a.at = r.at;
-      if (!helperRuns) { askedTell(updSay(r.out, r.at) + " Update the RYM helper to check its chart too."); asked = null; return; }
+      if (!helperRuns) return askedOver(updSay(r.out, r.at) + " Update the RYM helper to check its chart too.");
       a.step = "chart";
       askedTell("Genre page read. Now its chart opens in the next tab: pass RYM's check if it asks.");
-      dispatchEvent(new CustomEvent("en-rym-ext:fetch", { detail: JSON.stringify({ slug: a.g.slug, kind: "chart", g: (live.get(a.g.slug) || {}).chartG || "" }) }));
+      if (a.auto) autoWatch();
+      dispatchEvent(new CustomEvent("en-rym-ext:fetch", { detail: JSON.stringify({ slug: a.g.slug, run: !!a.auto, kind: "chart", g: (live.get(a.g.slug) || {}).chartG || "" }) }));
       return;
     }
     const chart = takeChart(a.g, d.html, d.url);
     a.box = updLine(a.g) || a.box;
-    askedTell(updSay(a.out, a.at, chart));
-    asked = null;
+    a.read = !!chart.out;
+    askedOver(updSay(a.out, a.at, chart));
   }
   function updBox(g) { // the button and its line, on every genre's page
     const box = el("div", { class: "rymFetch rymUpd", hidden: true });
     const btn = el("button", { class: "link rymUpdBtn", type: "button", title: "Opens this genre's live RYM page and its chart for you, and brings back what's new: albums, current ranks and ratings, its history, and kinds the archive lacks", onclick: () => checkUpdates(g, box) }, "Check for updates");
     return { btn, box };
   }
+  // ---------- by itself: opening a genre that was never read from live RYM checks it for updates and then plays its top
+  // album (Settings, "Check new genres"; on unless switched off, kept in AUTO_KEY). Only where the RYM helper is, so in a
+  // computer's browser. The RYM tab stays in the background, as in a run, and comes forward only for RYM's check. One
+  // genre at a time: of those opened meanwhile the last one follows, if it is still open. When the check doesn't come
+  // through, the top album the list already has plays.
+  const AUTO_KEY = "en-auto-check", AUTO_WAIT = 1200, AUTO_SLOW = 60000, AUTO_REST = 15 * 60000; // before starting; for a page; after RYM said it's busy
+  const autoOn = () => { try { return localStorage.getItem(AUTO_KEY) !== "0"; } catch { return true; } };
+  const tried = new Set(); // genres checked by themselves since the page loaded, also when it didn't work
+  let autoT = 0, autoQueued = null, autoRest = 0;
+  const everRead = g => { const r = live.get(g.slug); return !!(g.page_at || g.chart_at || g.fetched || fills.has(g.slug) || r && (r.page || r.chart)); };
+  function opened(slug) { // the person opened this genre's page
+    clearTimeout(autoT); autoQueued = null;
+    const g = !PHONE && state.pack && state.pack.genres.find(x => x.slug === slug);
+    if (g && autoOn() && !tried.has(slug)) autoT = setTimeout(() => autoCheck(g), AUTO_WAIT); // not for genres only passed by
+  }
+  async function autoCheck(g) {
+    try { await state.liveRead; await full(g); } catch { return; }
+    if (!autoOn() || !showing(g) || tried.has(g.slug) || everRead(g)) return;
+    if (run || !helperRuns || !/^(1\.([8-9]|\d\d)|[2-9])/.test(helper)) return; // a run gets to it; no helper (or an old one): nothing to check with
+    if (asked) { autoQueued = g; return; }
+    tried.add(g.slug);
+    if (Date.now() < autoRest) return autoPlay(g);
+    asked = { g, box: updLine(g) || el("div"), update: true, step: "page", auto: true, was: state.player && state.player.g };
+    askedTell("Reading its genre page on RYM, then its chart, in a tab in the background.");
+    if (SL() && SL().toast) SL().toast("Checking RYM for updates to " + g.name + ". Its top album plays next.");
+    autoWatch();
+    dispatchEvent(new CustomEvent("en-rym-ext:fetch", { detail: JSON.stringify({ slug: g.slug, run: true }) }));
+  }
+  function autoWatch() { // a page that doesn't come in a minute isn't waited for
+    const a = asked; clearTimeout(a.slow);
+    a.slow = setTimeout(() => { if (asked === a) askedOver("RYM didn't answer in a minute.", again()); }, AUTO_SLOW);
+  }
+  function autoCheckUp() { // RYM's check is up in its tab: that takes as long as the person needs
+    clearTimeout(asked.slow);
+    askedTell("RYM's check is up in the RYM tab. Pass it there and this goes on.");
+  }
+  function autoOver(a, msg) {
+    clearTimeout(a.slow);
+    dispatchEvent(new Event("en-rym-ext:stop")); // closes the RYM tab
+    if (/busy/i.test(msg)) autoRest = Date.now() + AUTO_REST;
+    if (!a.read && showing(a.g) && SL() && SL().toast) SL().toast(a.g.name + ": " + msg, true);
+    const p = state.player;
+    if (!a.hands && autoOn() && !(p && p.g !== a.was)) autoPlay(a.g); // you started something else meanwhile: that stays
+  }
+  function autoPlay(g) {
+    const p = state.player;
+    if (!showing(g) || p && p.g === g) return;
+    if (!playGenre(g) && g.albums.length && spot() && spotLinked(spot())) findSpotify(g, g.albums[0]); // nothing has a link yet: look for the top one
+  }
+  function autoNext() { // the last genre opened meanwhile, once the RYM tab is closed
+    const g = autoQueued; autoQueued = null;
+    if (g) { clearTimeout(autoT); autoT = setTimeout(() => autoCheck(g), 1500); }
+  }
+  // a song picked or the music paused while the check runs: the album doesn't come over that
+  const HANDS = "#pane-listen button, #pane-listen [role=button], #dPlay";
+  addEventListener("click", e => { if (asked && asked.auto && e.target.closest && e.target.closest(HANDS)) asked.hands = true; }, true);
+  addEventListener("keydown", e => { if (asked && asked.auto && e.key === " " && !e.target.matches("input, textarea, button, select")) asked.hands = true; }, true);
+
   function takeSent(d) { // what the bookmark sent or copied: { enRym, slug, url, html } -> "" or the reason
     if (!d || d.enRym !== 1 || typeof d.slug !== "string" || typeof d.html !== "string") return "That isn't a page from the Send to Every Noise bookmark.";
     const g = state.pack && state.pack.genres.find(x => x.slug === d.slug);
@@ -574,20 +635,20 @@
   // passes RYM's check, sends the page back here and closes the tab. Without it, the bookmark and Paste from RYM.
   let helper = "", asked = null; // helper: its version once it answers; asked: { g, box } of the genre being fetched
   const fromHelper = e => { try { return JSON.parse(e.detail) || {}; } catch { return {}; } };
-  const askedTell = (msg, ...more) => { if (asked && asked.box.isConnected) asked.box.replaceChildren(el("p", { class: "rymFetchSay" }, msg), ...more); };
+  const askedTell = (msg, ...more) => { if (asked && asked.box.isConnected) { asked.box.hidden = false; asked.box.replaceChildren(el("p", { class: "rymFetchSay" }, msg), ...more); } };
+  const askedOver = (msg, ...more) => { const a = asked; askedTell(msg, ...more); asked = null; if (a) { if (a.auto) autoOver(a, msg); autoNext(); } }; // the fetch in hand is done, or it didn't work
   const again = () => asked ? el("button", { class: "btn small", type: "button", onclick: (a => () => (a.update ? checkUpdates : fetchGenre)(a.g, a.box))(asked) }, "Try again") : null;
   let helperRuns = false; // helper 1.2 and on: "Fill all empty genres"
   addEventListener("en-rym-ext:ready", e => { const d = fromHelper(e); const had = helper; helper = d.version || "1"; helperRuns = !!d.run; if (!had && state.mount) renderPanel(); });
-  addEventListener("en-rym-ext:opened", e => { const d = fromHelper(e); if (run && run.cur === d.slug) { if (d.error) { if (/gone/.test(d.error)) runStop("The RYM tab was closed, so the run stopped."); else runBusy(d.error); } return; } if (d.error) { askedTell(asked && asked.step === "chart" ? updSay(asked.out, asked.at, { say: "Its chart wasn't read: " + d.error }) : d.error, again()); asked = null; } });
-  addEventListener("en-rym-ext:closed", e => { const d = fromHelper(e); if (run && (d.run || run.cur === d.slug)) return runStop("The RYM tab was closed, so the run stopped. Start it again to go on from here."); askedTell(asked && asked.step === "chart" ? updSay(asked.out, asked.at, { say: "Its chart wasn't read: the RYM tab was closed before it showed." }) : "The RYM tab was closed before the genre showed. Nothing was changed.", again()); asked = null; });
-  addEventListener("en-rym-ext:check", e => { const d = fromHelper(e); if (run && run.cur === d.slug) runCheck(); });
+  addEventListener("en-rym-ext:opened", e => { const d = fromHelper(e); if (run && run.cur === d.slug) { if (d.error) { if (/gone/.test(d.error)) runStop("The RYM tab was closed, so the run stopped."); else runBusy(d.error); } return; } if (d.error && asked && d.slug === asked.g.slug) askedOver(asked.step === "chart" ? updSay(asked.out, asked.at, { say: "Its chart wasn't read: " + d.error }) : d.error, again()); });
+  addEventListener("en-rym-ext:closed", e => { const d = fromHelper(e); if (run && (d.run || run.cur === d.slug)) return runStop("The RYM tab was closed, so the run stopped. Start it again to go on from here."); if (asked && d.slug === asked.g.slug) askedOver(asked.step === "chart" ? updSay(asked.out, asked.at, { say: "Its chart wasn't read: the RYM tab was closed before it showed." }) : "The RYM tab was closed before the genre showed. Nothing was changed.", again()); });
+  addEventListener("en-rym-ext:check", e => { const d = fromHelper(e); if (run && run.cur === d.slug) return runCheck(); if (asked && asked.auto && d.slug === asked.g.slug) autoCheckUp(); });
   addEventListener("en-rym-ext:page", e => {
     const d = fromHelper(e);
     if (run && run.cur === d.slug) return d.kind && d.kind !== (run.step === "find" ? "page" : run.step) ? undefined : typeof d.html === "string" ? runPage(d) : runBusy("RYM's page came back empty");
     if (asked && asked.update && d.slug === asked.g.slug) return updHelper(d);
     const why = takeSent(d);
-    if (why) askedTell(why, again());
-    asked = null;
+    if (why) askedOver(why, again()); else { asked = null; autoNext(); }
   });
 
   // ---------- Update all genres from RYM: the helper's one RYM tab goes through every genre, fewest albums first: its
@@ -621,6 +682,7 @@
   const chartUrl = g => "https://rateyourmusic.com/charts/top/album/all-time/g:" + encodeURIComponent(g.slug).replace(/-/g, "%2d") + "/"; // RYM writes a dash in a chart's genre as %2d
   function runStart() {
     if (run || !helperRuns) return;
+    if (asked && asked.auto) { clearTimeout(asked.slow); asked = null; } // the run takes over its RYM tab
     const list = toRun();
     if (!list.length) return;
     const was = runSaved() || {};
@@ -787,7 +849,7 @@
     }
     if (IN_APP) return tell("Update the app to fetch from RYM.");
     if (!helper) return helperSetup(g, box, tell);
-    if (asked && asked.box.isConnected && asked.g !== g) return tell("Already fetching " + asked.g.name + ". Finish or close that RYM tab first.");
+    if (asked && (asked.auto || asked.box.isConnected && asked.g !== g)) return tell("Already fetching " + asked.g.name + ". Finish or close that RYM tab first.");
     asked = { g, box };
     tell("RYM's page is open in the next tab. Pass its check if it asks; the albums come back here by themselves and the tab closes.");
     dispatchEvent(new CustomEvent("en-rym-ext:fetch", { detail: JSON.stringify({ slug: g.slug }) }));
@@ -1303,11 +1365,11 @@
     announce();
     return p;
   }
-  function playGenre(g) { // its top album that plays here
-    if (g._lazy) { if (!g._play) return false; full(g).then(() => playGenre(g), fullFail); return true; }
+  function playGenre(g, hop) { // its top album that plays here
+    if (g._lazy) { if (!g._play) return false; full(g).then(() => playGenre(g, hop), fullFail); return true; }
     const a = playableIn(g)[0];
     if (!a) return false;
-    if (!PHONE && state.genre !== g.slug && !(pane && pane.g === g)) select(g.slug); // the phone's Now screen has it
+    if (!PHONE && state.genre !== g.slug && !(pane && pane.g === g)) select(g.slug, hop); // the phone's Now screen has it
     play(g, a);
     return true;
   }
@@ -1355,7 +1417,7 @@
     const pool = (state.list.length ? state.list : results()).filter(g => g._play > 0 && g.slug !== state.genre);
     if (!pool.length) return;
     const g = pool[Math.floor(Math.random() * pool.length)];
-    playGenre(g);
+    playGenre(g, true);
     const row = rowAt(g.slug);
     if (row) row.scrollIntoView({ block: "nearest" });
   }
@@ -1501,7 +1563,7 @@
     if (!genreLinks) genreLinks = window.GenreLinks.make(() => state.pack ? state.pack.genres : [], x => x.name);
     return genreLinks(g.desc, x => select(x.slug), g);
   }
-  function select(slug) {
+  function select(slug, hop) { // hop: the music went there, rather than the person opening it
     if (!state.pack) return;
     const g = state.pack.genres.find(x => x.slug === slug);
     if (!g) return closeGenre();
@@ -1512,6 +1574,7 @@
     renderAlbums(g);
     markList();
     tell(g);
+    if (!hop && navigator.userActivation && navigator.userActivation.hasBeenActive) opened(g.slug); // not the one the page starts with
   }
 
   // ---------- the genres: the website's list in the middle, with the same rows as every other mode's list (a play button
@@ -1694,7 +1757,7 @@
       const pool = state.pack.genres.filter(g => g._play > 0 && g.slug !== state.genre);
       const g = pool[Math.floor(Math.random() * pool.length)];
       if (!g) return;
-      playGenre(g);
+      playGenre(g, true);
       const r = rowAt(g.slug);
       if (r) r.scrollIntoView({ block: "nearest" });
       return;
@@ -1738,7 +1801,7 @@
 
   window.RYMMode = {
     open, close, search, setTier, setSort, dig, escape,
-    select: slug => (slug ? select(slug) : closeGenre()),
+    select: (slug, hop) => (slug ? select(slug, hop) : closeGenre()), opened,
     want, mountPane, pane: () => pane && pane.albums, reveal, about: aboutAlbum, tab: k => { state.tab = k; }, full: slug => { const g = state.pack.genres.find(x => x.slug === slug); return g ? full(g) : Promise.resolve(); }, drop: () => closeGenre(true), progress, seek, volume, skipSong,
     tiers, sorts: () => SORTS.slice(), tier: () => state.tier, sort: () => state.sort,
     list: () => state.list || [],
