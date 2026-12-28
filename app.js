@@ -263,7 +263,7 @@ const FONT = '"Inter Variable", Bahnschrift, "DIN Alternate", "Avenir Next", "Se
 const cv = $("map"), ctx = cv.getContext("2d"), fx = $("fx"), fc = fx.getContext("2d");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const still = () => calm.matches || document.hidden;
-let W = 0, H = 0, k = 1, tx = 0, ty = 0, hover = null, posX = new Float32Array(N), posY = new Float32Array(N);
+let W = 0, H = 0, pxr = 1, k = 1, tx = 0, ty = 0, hover = null, posX = new Float32Array(N), posY = new Float32Array(N);
 const PAD = { l: 44, r: 90, t: 130, b: 150 };
 const wide = () => innerWidth > 900;
 const filtersOpen = () => document.body.dataset.filters === "open";
@@ -271,13 +271,13 @@ const cardH = () => document.body.hasAttribute("data-yt") && !document.body.hasA
 const PANEL = 400, TOP = () => wide() ? 72 : 60, BAR = () => (wide() ? 96 : 76) + cardH(); // the page panel on the right, the top bar, the player
 function padTarget() {
   const big = wide(), open = !$("detail").hidden;
-  return { l: (big && filtersOpen() ? $("filters").offsetWidth : 0) + (big ? 56 : 34), r: big && open ? PANEL + 90 : big ? 100 : 60, t: TOP() + (big ? 98 : 94), b: BAR() + (big ? 90 : 76) };
+  return { l: (big && filtersOpen() ? $("filters").offsetWidth : 0) + (big ? 56 : 34), r: big && open ? PANEL + 90 : big ? 100 : 60, t: TOP() + (big ? 52 + Math.max(46, $("tools").offsetHeight) : 94), b: BAR() + (big ? 56 + Math.max(34, $("legend").offsetHeight) : 76) }; // the buttons and the legend take two rows between two panels
 }
 // part of the window not covered by panels
 function openArea() {
   const big = wide(), v = { l: 16, r: W - 76, t: TOP() + 70, b: H - BAR() - 16 };
   if (big && filtersOpen()) v.l += $("filters").offsetWidth;
-  if (!$("detail").hidden) { if (big) v.r = W - PANEL - 60; else v.b = $("detail").getBoundingClientRect().top - 10; }
+  if (!$("detail").hidden) { if (big) v.r = W - PANEL - 60; else v.b = H - BAR() - (parseFloat(getComputedStyle($("detail")).maxHeight) || 0) - 10; } // the sheet at its tallest: it grows as its songs arrive
   return v;
 }
 const bx = x => PAD.l + x / 100 * (W - PAD.l - PAD.r), by = y => PAD.t + (1 - y / 100) * (H - PAD.t - PAD.b);
@@ -353,7 +353,7 @@ function readChrome() {
 }
 function paint() {
   if (!W || !H || S.view !== "map") return;
-  const css = getCSS(), r = devicePixelRatio || 1;
+  const css = getCSS(), r = pxr;
   if (hazeDirty) buildHaze();
   if (chromeDirty) readChrome();
   ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -430,6 +430,7 @@ function axisWords() {
   const A = isWeird() ? DIM.bouncy : DIM[S.ax], B = isWeird() ? DIM.electric : DIM[S.ay], mx = (PAD.l + W - PAD.r) / 2, my = (PAD.t + H - PAD.b) / 2;
   const out = [[B.hi + " ↑", mx, PAD.t - 24, false], [B.lo + " ↓", mx, H - PAD.b + 18, false], ["↑ " + A.lo, PAD.l - 24, my, true]];
   if (!(wide() && !$("detail").hidden && PAD.r < 460)) { const r = $("rail").getBoundingClientRect(), x = Math.min(W - PAD.r + 24, r.width ? r.left - 14 : W - 14); out.push(["↑ " + A.hi, x, my, true]); }
+  if (isWeird() && results.length) out.push(["Normal", sx(50), sy(50), false]); // the middle of the target, over its dots
   return out;
 }
 function axisBoxes() {
@@ -442,19 +443,18 @@ function paintRings(css) {
   const ring = (f, col, dash, w) => { ctx.beginPath(); ctx.setLineDash(dash); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.ellipse(X, Y, rx * f, ry * f, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); };
   for (const f of [.25, .5, .75, 1]) ring(f, css.grid, [], 1);
   if (WD.ring) ring(WD.ring / 50, accentNow, [2, 7], 2);
-  ctx.font = `600 15px ${FONT}`; ctx.fillStyle = css.ink2; ctx.textBaseline = "middle"; ctx.textAlign = "center"; if (results.length) ctx.fillText("Normal", X, Y);
 }
 
 // ---- moving layer: lines to the nearest genres, the sound ring, the names in hand
-function tag(g, X, Y, R) {
-  fc.font = `600 15px ${FONT}`; const w = fc.measureText(g.genre).width + 24, c = rgb(g.color), x0 = X + R + 10 + w > areaNow.r + (wide() ? 60 : 6) ? X - R - 10 - w : X + R + 10;
+function tag(g, X, Y, R, name = g.genre) {
+  fc.font = `600 15px ${FONT}`; const w = fc.measureText(name).width + 24, x0 = X + R + 5 + w > areaNow.r + (wide() ? 60 : 6) ? X - R - 5 - w : X + R + 5; // on top of the map's own name for it
   fc.fillStyle = css3(readable(g.color, 3)); fc.beginPath(); fc.roundRect(x0, Y - 15, w, 30, 15); fc.fill();
   const bg = readable(g.color, 3); fc.fillStyle = contrast(bg, [255, 255, 255]) >= contrast(bg, [20, 12, 22]) ? "#fff" : "#140c16";
-  fc.textAlign = "left"; fc.textBaseline = "middle"; fc.fillText(g.genre, x0 + 12, Y + 1);
+  fc.textAlign = "left"; fc.textBaseline = "middle"; fc.fillText(name, x0 + 12, Y + 1);
 }
 let areaNow = { r: 0 };
 function paintFx() {
-  const r = devicePixelRatio || 1; fc.setTransform(r, 0, 0, r, 0, 0); fc.clearRect(0, 0, W, H);
+  const r = pxr; fc.setTransform(r, 0, 0, r, 0, 0); fc.clearRect(0, 0, W, H);
   if (!W) return;
   areaNow = { r: wide() && !$("detail").hidden ? W - PANEL - 60 : W - 76 };
   const css = getCSS(), g = S.sel;
@@ -468,7 +468,8 @@ function paintFx() {
     }
   }
   const p = playing && !isPaused() ? playing : null;
-  if (p && an && !full && !calm.matches) {
+  const bars = p && an && !full && !calm.matches && freq.some(v => v); // the sound is heard here: not while Spotify or YouTube plays it
+  if (bars) {
     const X = sx(posX[p.i]), Y = sy(posY[p.i]), R = radius(p) + 7, n = 56;
     fc.strokeStyle = css3(readable(p.color, 3)); fc.lineWidth = 2.5; fc.lineCap = "round"; fc.beginPath();
     for (let i = 0; i < n; i++) { // mirrored, low notes at the top
@@ -481,7 +482,12 @@ function paintFx() {
     const X = sx(posX[o.i]), Y = sy(posY[o.i]), R = radius(o);
     fc.fillStyle = css3(readable(o.color, 3)); fc.beginPath(); fc.arc(X, Y, R + 1.5, 0, 7); fc.fill();
     fc.strokeStyle = css.ink; fc.lineWidth = 2; fc.beginPath(); fc.arc(X, Y, R + 3.5, 0, 7); fc.stroke();
-    if (o === S.sel || o === hover) tag(o, X, Y, R + (p === o && an && !full ? 30 : 0));
+    if (o === S.sel || o === hover) tag(o, X, Y, R + (bars && p === o ? 30 : 0));
+  }
+  const o = rymHov; // a dot of RYM's under the pointer
+  if (o && o.X === o.X) {
+    const R = isRym() ? o.R : Math.min(4, o.R);
+    fc.strokeStyle = css.ink; fc.lineWidth = 2; fc.beginPath(); fc.arc(o.X, o.Y, R + 3.5, 0, 7); fc.stroke(); tag(o.g, o.X, o.Y, R, o.r.name);
   }
 }
 function resize() {
@@ -489,11 +495,15 @@ function resize() {
   if (!b.width) return;
   const cx = W ? ux(W / 2) : 50, cy = H ? uy(H / 2) : 50, first = !W;
   W = b.width; H = b.height;
-  const r = devicePixelRatio || 1; for (const c of [cv, fx]) { c.width = Math.round(W * r); c.height = Math.round(H * r); }
+  const r = pxr = devicePixelRatio || 1; for (const c of [cv, fx]) { c.width = Math.round(W * r); c.height = Math.round(H * r); }
   stopPad(); Object.assign(PAD, padTarget()); hazeDirty = chromeDirty = true;
   if (k === 1 || first) tx = ty = 0; else { tx = W / 2 - bx(cx) * k; ty = H / 2 - by(cy) * k; }
   paint(); sizeWave();
 }
+addEventListener("resize", () => { if ((devicePixelRatio || 1) !== pxr) resize(); }); // moved to a screen with another scale: same size, other pixels
+// the panels and buttons have slid to their places: the names keep clear of where they are now
+const settled = e => { if (["rail", "tools", "legend", "filters", "detail"].includes(e.target.id) && S.view === "map") { chromeDirty = true; const b = padTarget(); if (Math.abs(b.t - PAD.t) + Math.abs(b.b - PAD.b) > 1) layout(true); else draw(); } };
+document.addEventListener("transitionend", settled); document.addEventListener("animationend", settled);
 let viewRaf = 0;
 if (document.fonts) for (const w of [400, 600]) document.fonts.load(`${w} 15px "Inter Variable"`).then(() => { widths.clear(); draw(); }, () => {}); // the map's names were measured before their font arrived
 new ResizeObserver(() => { resize(); if (S.view === "list") { buildHead(); renderList(); } if (S.view === "time" || S.view === "place") { cancelAnimationFrame(viewRaf); viewRaf = requestAnimationFrame(() => S.view === "time" ? renderTimeline() : renderOrigins()); } }).observe($("stage"));
@@ -555,7 +565,7 @@ const at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.le
 function setHover(g, px, py) {
   const tip = $("tip");
   if (g !== hover) {
-    hover = g; cv.classList.toggle("hit", !!g); paintFx(); prep(g);
+    hover = g; cv.classList.toggle("over", !!g); paintFx(); prep(g);
     if (g) tip.replaceChildren(el("strong", { textContent: g.track }), el("div", { textContent: g.artist }),
       isUnder() ? el("div", { textContent: `Underground score ${Math.round(g.uscore)}. ${underReasons(g)[0]}` }) : isWorld() && g.world ? el("div", { textContent: `${g.kind}. ${g.places.join(", ")}.` }) : isWeird() ? el("div", { textContent: `Weirdness ${Math.round(g.score)}. ${reasons(g)[0]}` }) : el("div", { textContent: [...new Set([S.ax, S.ay].concat(S.ac === "original" ? [] : S.ac))].map(d => `${DIM[d].name} ${Math.round(g[d])}`).join(", ") }));
   }
@@ -578,7 +588,7 @@ cv.addEventListener("pointerdown", e => {
 const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
 cv.addEventListener("pointermove", e => {
   const p = at(e);
-  if (!pts.has(e.pointerId)) { const h = under(p, 12, 16); setHover(h && h.fam ? h : null, ...p); if (!(h && h.fam)) rymTip(h, ...p); else if (rymHov) { rymHov = null; draw(); } return; }
+  if (!pts.has(e.pointerId)) { const h = under(p, 12, 16); setHover(h && h.fam ? h : null, ...p); if (!(h && h.fam)) rymTip(h, ...p); else if (rymHov) { rymHov = null; paintFx(); } return; }
   pts.set(e.pointerId, p);
   if (pts.size === 2) {
     const d = dist(), [a, b] = [...pts.values()];
@@ -630,9 +640,10 @@ const audio = new Audio(); audio.preload = "none"; audio.crossOrigin = "anonymou
 let playing = null, failed = null, back = [], fwd = [], actx = null, an = null, freq = null, wav = null;
 const BARS = 84, peaks = new Float32Array(BARS);
 try { const v = localStorage.getItem("en-vol"); audio.volume = v === null ? .8 : Math.min(1, Math.max(0, +v || 0)); } catch { audio.volume = .8; }
-$("vol").value = audio.volume * 100;
+const volLine = () => $("vol").style.setProperty("--at", $("vol").value + "%");
+$("vol").value = audio.volume * 100; volLine();
 window.YouTubePlayer.volume(audio.volume);
-$("vol").oninput = e => { audio.volume = e.target.value / 100; SP.volume(audio.volume); YTP.volume(audio.volume); if (window.RYMMode && RYMMode.volume) RYMMode.volume(audio.volume); try { localStorage.setItem("en-vol", audio.volume); } catch {} };
+$("vol").oninput = e => { audio.volume = e.target.value / 100; SP.volume(audio.volume); YTP.volume(audio.volume); if (window.RYMMode && RYMMode.volume) RYMMode.volume(audio.volume); try { localStorage.setItem("en-vol", audio.volume); } catch {} volLine(); dispatchEvent(new CustomEvent("en-volume", { detail: +e.target.value })); }; // realms.js follows
 function wake() { // lets the page see the sound; playback works without it
   try {
     if (!actx) {
@@ -2034,7 +2045,7 @@ function renderList(top) {
   for (const [key] of COLS) if (headBtn[key]) headBtn[key].textContent = headBtn[key]._name + (S.sort === key ? (S.dir < 0 ? " ↓" : " ↑") : "");
   if (top || listOf !== extras || listFor !== results) { listOf = extras; listFor = results; rows_ = !extras.length ? results : S.sort === "genre" ? [...results, ...extras].sort((a, b) => (a.genre || a.r.name).localeCompare(b.genre || b.r.name, undefined, { sensitivity: "base" }) * S.dir) : [...results, ...[...extras].sort((a, b) => b.r.n - a.r.n)]; } // the genres only RYM has have no scores: after the rest
   space.style.height = rows_.length * RH + "px";
-  space.style.minWidth = slim ? "0" : `calc(500px + ${numCols().length * 96}px)`;
+  space.style.minWidth = slim ? "0" : `calc(430px + ${numCols().length * 96}px)`;
   const a = Math.max(0, Math.floor(LW.scrollTop / RH) - 8), b = Math.min(rows_.length, a + Math.ceil(LW.clientHeight / RH) + 18), rows = [];
   const nums = slim ? numCols().filter(([c]) => c === S.sort).concat([numCols()[isExplore() || isWorld() ? 5 : 0]]).slice(0, 1) : numCols();
   for (let n = a; n < b; n++) {
@@ -2325,7 +2336,7 @@ function soundBar() { return air === "sound" || !air && inRealm(); } // the bar 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const RYM_V = "20261228e";
+const RYM_V = "20261228f";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -2432,7 +2443,7 @@ function paintDots(css) { // RYM's genres: a dot; a ring when no songs come with
 }
 function paintNames(css, shown, { put, clash }, cap) { // names: the marked ones first, then the genres with most albums, skipping collisions and the panels
   const sel = window.RYMMode && RYMMode.genre(), now = window.RYMMode && RYMMode.now(), on = now && now.playing ? now.slug : null, placed = [];
-  const marked = shown.filter(o => o.r.slug === sel || o.r.slug === on || o === rymHov);
+  const marked = shown.filter(o => o.r.slug === sel || o.r.slug === on);
   ctx.strokeStyle = css.ink; ctx.lineWidth = 2;
   for (const o of marked) { ctx.beginPath(); ctx.arc(o.X, o.Y, o.R + 3.5, 0, 7); ctx.stroke(); }
   const order = marked.concat(shown.filter(o => !marked.includes(o)).sort((a, b) => b.r.n - a.r.n));
@@ -2469,7 +2480,7 @@ function rymNear(px, py, reach) {
 function rymTip(o, px, py) {
   const tip = $("tip");
   if (o !== rymHov) {
-    rymHov = o; cv.classList.toggle("hit", !!o); draw();
+    rymHov = o; cv.classList.toggle("over", !!o); paintFx();
     if (o) { const n = o.r.n; tip.replaceChildren(el("strong", { textContent: o.r.name }), el("div", { textContent: n ? `${n} album${n === 1 ? "" : "s"} from RateYourMusic` : "No albums archived" }), el("div", { textContent: isRym() && o.how === "same" ? "Also has songs on the whole map" : `${RYM_HOW[o.how]} ${o.g.genre}` })); }
   }
   if (o || !hover) tip.hidden = !o;
@@ -2968,13 +2979,13 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
   document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261223f" }));
-  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261225a", async: false }); // in this order
+  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261228f", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
 });
 window.EN_MUSIC = { // for rym.js and realms.js
   pause: () => { if (playing) pauseAll(); if (window.RYMMode && RYMMode.onAir()) RYMMode.stop(); syncPlay(); }, // also a song still starting, which would otherwise begin over the other sound
-  bar: () => soundBar() ? "sound" : rymBar() ? "rym" : "song", key: k => barKey(k), setKeep: v => setKeep(v), keep: () => keep, next: () => runQueue(), putHash: s => putHash(s), faceNav: close => faceNav(close),
+  bar: () => soundBar() ? "sound" : rymBar() ? "rym" : "song", key: k => barKey(k), mute: () => mute(), setKeep: v => setKeep(v), keep: () => keep, next: () => runQueue(), putHash: s => putHash(s), faceNav: close => faceNav(close),
   country: (realm, id) => loadIndex().then(x => (x.sounds.find(s => s.realm === realm && s.id === id) || {}).country || "", () => ""), // by the name its page has
   artist: n => openPage("who", n), album: (t, by) => openPage("album", t, by), place: n => openPage("in", n),
 };
@@ -3121,11 +3132,13 @@ function renderTimeline() {
       placed.push({ x, y: best, r, g });
       const c = sv("circle", { cx: x, cy: best, r, fill: g.color, class: g === S.sel ? "sel" : "" }); c._g = g; dots.append(c); tlDots.set(g.i, [x, best, r]);
     }
-    const taken = []; // names for the best known, where there is room
-    for (const p of placed.slice().sort((a, b) => a.g.rank - b.g.rank).slice(0, narrow ? 5 : 10)) {
-      const w = p.g.genre.length * 6.6 + 8, x0 = p.x + p.r + 3;
-      if (x0 + w > W2 - right || taken.some(t => x0 < t[1] && x0 + w > t[0] && Math.abs(t[2] - p.y) < 12)) continue;
-      taken.push([x0, x0 + w, p.y]); labels.append(sv("text", { x: x0, y: p.y + 4 }, p.g.genre));
+    const taken = [], most = narrow ? 5 : 10; // names for the best known, where they cover no dot and no other name: beside the dot, or over or under it
+    for (const p of placed.slice().sort((a, b) => a.g.rank - b.g.rank)) {
+      if (taken.length >= most) break;
+      const w = p.g.genre.length * 6.2 + 4, spots = [[p.x + p.r + 3, p.y], [p.x - p.r - 3 - w, p.y], [p.x - w / 2, p.y - p.r - 8], [p.x - w / 2, p.y + p.r + 8]];
+      const at = spots.find(([x, y]) => x > left && x + w < W2 - right && y - 6 > y0 && y + 6 < y0 + laneH && !taken.some(t => x < t[1] && x + w > t[0] && Math.abs(t[2] - y) < 12)
+        && !placed.some(q => q !== p && q.x + q.r > x && q.x - q.r < x + w && Math.abs(q.y - y) < q.r + 5));
+      if (at) { taken.push([at[0], at[0] + w, at[1]]); labels.append(sv("text", { x: at[0], y: at[1] + 4 }, p.g.genre)); }
     }
   });
   const sel = S.sel && tlDots.get(S.sel.i);
