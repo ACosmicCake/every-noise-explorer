@@ -310,6 +310,15 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         @JavascriptInterface
         public void openUrl(String url) { main.post(() -> open(Uri.parse(url))); }
 
+        /** Android's Google sign-in; its answer goes to the page's googleBack(token, why). */
+        @JavascriptInterface
+        public void googleSignIn(String webClientId) {
+            main.post(() -> {
+                GoogleSignIn.Done back = (token, why) -> { if (web != null) web.evaluateJavascript("window.googleBack && googleBack(" + JSONObject.quote(token) + "," + JSONObject.quote(why) + ")", null); };
+                try { GoogleSignIn.start(MainActivity.this, webClientId, back); } catch (RuntimeException e) { back.done("", "Google's sign-in didn't open: " + e.getMessage()); }
+            });
+        }
+
         /** Spotify isn't running: open it so it shows up in Spotify Connect, then come back here after a moment.
          *  Through WakeActivity, or Android refuses the way back. */
         @JavascriptInterface

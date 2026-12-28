@@ -6,6 +6,7 @@
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
 const path = require("path");
+const google = require("./google.js");
 
 const [PART, PARTS] = (process.env.PART || "0/1").split("/").map(Number); // PART=0/4 … 3/4: a quarter of the checks each, to run side by side
 const ROOT = path.resolve(__dirname, ".."), PORT = 8799 + PART, BASE = `http://127.0.0.1:${PORT}/`;
@@ -149,6 +150,41 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       const revs = [doc(["rock"])], { p, ctx } = await page(browser, { storage: SYNCED(["rock"]) }); await gist(ctx, revs, { before: doc(["rock", "polka"]) });
       await p.evaluate(() => { localStorage.setItem("en-sync-base", JSON.stringify({ genres: [] })); }); revs[0] = doc([]);
       const here = await syncNow(p), there = JSON.parse(revs.at(-1)).genres; expect(here.includes("polka") && here.includes("rock") && there.includes("polka") && there.includes("rock"), `here ${here}, on GitHub ${there}`); await ctx.close();
+    });
+
+    // signed in with Google (tests/google.js plays Google): the Library and the settings, the same on every device
+    const settle = async p => { await p.waitForFunction(() => !GistSync.status().busy, null, { timeout: 8000 }); await p.waitForTimeout(1800); await p.waitForFunction(() => !GistSync.status().busy, null, { timeout: 8000 }); };
+    const ls = (p, k) => p.evaluate(k => JSON.parse(localStorage.getItem(k)), k);
+    await check("Sign in with Google brings the Library and settings here, adds what was here, and then leaves the record alone", async () => {
+      const { p, ctx, errors } = await page(browser, { storage: { "en-fav-genres": JSON.stringify(["jazz", "rock"]), "en-auto-n": "2" } });
+      const G = await google(ctx, google.record(7, { genres: ["polka", "rock"], songs: [{ t: "One", a: "Someone", i: "s".repeat(22), g: "rock", p: "", u: "", x: "kept" }], settings: { theme: "dark", moveOnAfter: 5, phoneSize: "l" } }));
+      await p.click("#spBtn"); await p.evaluate(() => { window.closeGoogle = true; }); await p.click("#googleBtn"); await p.waitForFunction(() => /^Sign in with Google/.test(document.querySelector("#googleBtn").textContent) && !document.querySelector("#syncBox .err"));
+      await p.evaluate(() => { window.closeGoogle = false; }); await p.click("#googleBtn"); await p.waitForFunction(() => /Signed in as pan@example\.com/.test(document.querySelector("#syncBox").textContent)); await settle(p);
+      const fav = await ls(p, "en-fav-genres"); expect(["jazz", "rock", "polka"].every(k => fav.includes(k)) && fav.length === 3, "genres here: " + fav); expect((await ls(p, "en-fav-songs"))[0].track === "One", "the song didn't come");
+      expect(await p.evaluate(() => document.documentElement.dataset.theme) === "dark" && await ls(p, "en-auto-n") === 5, "the account's settings aren't used here");
+      const d = G.doc(); expect(d.genres.length === 3 && d.songs[0].x === "kept" && d.settings.phoneSize === "l" && d.settings.moveOnAfter === 5, "the record: " + G.rec.doc);
+      const n = G.writes; for (let i = 0; i < 3; i++) { await p.evaluate(() => GistSync.sync()); await settle(p); } expect(G.writes === n, "it wrote again with nothing new"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+    const IN = (keys, more = {}) => ({ "en-sync-google": google.ME, "en-fav-genres": JSON.stringify(keys), "en-keep": "1", "en-sync-base": JSON.stringify({ genres: keys, settings: { keepPlaying: true, theme: "dark" } }), "en-theme": "dark", ...more });
+    await check("signed in: what was taken out or changed on either device goes to the other, also when both write at once", async () => {
+      const { p, ctx, errors } = await page(browser, { storage: IN(["rock", "jazz"]) }), set = { keepPlaying: true, theme: "dark" };
+      const G = await google(ctx, google.record(3, { genres: ["rock", "jazz"], settings: set }), { before: google.record(4, { genres: ["rock", "polka"], settings: { ...set, moveOnAfter: 10 } }) }); // meanwhile the phone took jazz out and kept polka
+      await p.evaluate(() => GistSync.sync()); await settle(p); await p.click("#spBtn"); await p.click("#theme"); await settle(p); // dark to light, here
+      const fav = await ls(p, "en-fav-genres"), d = G.doc(); expect(fav.slice().sort().join() === "polka,rock" && d.genres.slice().sort().join() === "polka,rock", `here ${fav}, there ${d.genres}`);
+      expect(d.settings.theme === "light" && d.settings.moveOnAfter === 10 && await ls(p, "en-auto-n") === 10, "settings there: " + JSON.stringify(d.settings)); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+    await check("signed in: a record that can't be read, or Google signing the device out, keeps everything here and says so", async () => {
+      const hook = {}, { p, ctx } = await page(browser, { storage: IN(["rock", "jazz"]) }), G = await google(ctx, { rev: 2, at: 1, doc: '{"genres":["ro' }, hook);
+      await p.evaluate(() => GistSync.sync()); await settle(p); expect(/couldn.t be read/.test(await p.evaluate(() => GistSync.status().error)) && G.rec.rev === 2, "it wrote over the record or says nothing");
+      hook.out = true; await p.reload({ waitUntil: "load" }); await p.waitForFunction(() => /Sync has stopped\. Google signed this device out/.test(document.body.textContent), null, { timeout: 8000 });
+      expect((await ls(p, "en-fav-genres")).length === 2, "favorites went"); await p.click("#spBtn"); hook.out = false; G.rec = google.record(5, { genres: ["rock"] });
+      await p.click("#googleBtn"); await p.waitForFunction(() => /Signed in as/.test(document.querySelector("#syncBox").textContent)); await settle(p); expect((await ls(p, "en-fav-genres")).join() === "rock", "signed in again, jazz taken out elsewhere came back"); await ctx.close();
+    });
+    await check("signing in brings along what the gist holds, and the gist stays", async () => {
+      const revs = [doc(["rock", "polka"])], { p, ctx } = await page(browser, { storage: SYNCED(["rock"]) }), G = await google(ctx); await gist(ctx, revs);
+      await p.click("#spBtn"); await p.click("#googleBtn"); await p.waitForFunction(() => /Signed in as/.test(document.querySelector("#syncBox").textContent)); await settle(p);
+      expect(G.doc().genres.slice().sort().join() === "polka,rock" && !(await ls(p, "en-sync-token")) && JSON.parse(revs.at(-1)).genres.length === 2, "the record: " + (G.rec && G.rec.doc));
+      p.on("dialog", d => d.accept()); await p.click("text=Delete the online copy"); await p.waitForFunction(() => !GistSync.status().linked); expect(!G.rec && (await ls(p, "en-fav-genres")).length === 2, "the online copy is still there, or the Library here went"); await ctx.close();
     });
 
     // RYM mode: Spotify's album player drops play() until the album has loaded, and its + can't save when it isn't logged
@@ -365,7 +401,7 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.click("#histBtn");
       expect(await p.evaluate(() => document.querySelector("#favBody").hidden && !document.querySelector("#histBody").hidden), "History didn't show");
       await p.click("#favBtn"); expect(await p.isHidden("#libWrap"), "the Library button did not close it"); await p.click("#spBtn");
-      expect(/Sync with your phone/.test(await p.textContent("#syncHost")), "sync isn't in Settings");
+      expect(/Sign in with Google/.test(await p.textContent("#syncHost")), "sync isn't in Settings");
       expect(!errors.length, errors.join("; "));
       await ctx.close();
     });

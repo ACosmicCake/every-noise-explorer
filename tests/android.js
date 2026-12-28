@@ -3,6 +3,7 @@
 const ANDROID = on => {
   const P = window.__player = { url: on ? "x" : "", title: on || "", playing: !!on, calls: [] }, say = ev => setTimeout(() => window.fromNative && fromNative(ev), 30), kv = {};
   window.Android = {
+    googleSignIn() {},
     play(url, title) { P.calls.push("play " + title); Object.assign(P, { url, title, playing: true }); setTimeout(() => say("playing"), 60); },
     queue() {}, toggle() { P.playing = !P.playing; say("state"); }, pause() { P.playing = false; P.calls.push("pause"); say("state"); }, stop() { P.playing = false; }, seek() {},
     isPlaying: () => P.playing, holds: () => !!P.url && !P.yt, nowTitle: () => P.title, position: () => 1000, duration: () => 30000, openUrl() {}, wakeSpotify() {}, model: () => "Test Phone", version: () => "test",

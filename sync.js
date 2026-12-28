@@ -1,5 +1,15 @@
 "use strict";
-/* Sync: favorites kept the same on the website and the phone app, through one private (secret) GitHub gist.
+/* Sync: the Library and the settings kept the same on every device: the website in any browser, and the phone app.
+   Two ways, never both on one device:
+   - Sign in with Google (FB below). Firebase's sign-in says who it is, and its Realtime Database keeps one record for each
+     person, users/<id>: { rev, at, doc: the lists below and the settings, as JSON }. Its rules (firebase/database.rules.json)
+     let only that person read or write it, and take a write only when its rev is one more than the one there, so a device
+     that read an older version is refused, reads again and merges. Plain requests, no Firebase code here; the website loads
+     Firebase's own sign-in window only when the button is pressed, the phone app uses Android's.
+   - The older one, a private (secret) GitHub gist, for devices that already use it. It carries no settings. Signing in with
+     Google brings what it holds along; the gist itself stays on GitHub.
+
+   The gist:
    Each device holds a GitHub token that may only touch gists (the "gist" scope). The token stays in this browser
    or app and is sent only to api.github.com. The gist holds one file, every-noise-favorites.json:
      { v: 1, at: <ms>, genres: [slug], songs: [song], sounds: [realm favorite], rym: [RYM genre or album],
@@ -9,10 +19,14 @@
    A sync reads the gist, merges it with this device's favorites and writes both back. The merge is three-way, against
    what the last sync left (kept on this device): a favorite taken out on one device goes on the other too, and one
    added on either side stays. Both the site (sync.js) and the phone app (lib/sync.js, copied by build_phone.py) use it.
-   The page tells it how to read and write its own favorites with GistSync.setup({ read, write, onchange }). */
+   The settings are { name: value }, null when never chosen here; a name this device doesn't know is left as it is. Merged the
+   same way: what was changed here since the last sync wins, else what the account has.
+   The page tells it how to read and write its own with GistSync.setup({ read, write, readSettings, writeSettings, onchange }). */
 window.GistSync = (() => {
 const API = "https://api.github.com", FILE = "every-noise-favorites.json";
-const K = { tok: "en-sync-token", gist: "en-sync-gist", base: "en-sync-base", last: "en-sync-last", login: "en-sync-login" };
+const K = { tok: "en-sync-token", gist: "en-sync-gist", base: "en-sync-base", last: "en-sync-last", login: "en-sync-login", me: "en-sync-google" }; // me: { uid, email, name, refresh, out }
+// This app's Firebase project. These name the project and are meant to be public; the rules guard the data
+const FB = { key: "AIzaSyCXML0E7TXBbYnMktYP0JWxMvfgOyIVPDQ", project: "every-noise-explorer", db: "https://every-noise-explorer-default-rtdb.firebaseio.com", web: "139287739383-ck9rv2lfv522ahmfhu9gfb9g4ofecoet.apps.googleusercontent.com", app: "1:139287739383:web:c4815f30cfac2b82d1ccf2" }; // web: the sign-in's client id, for the phone app; app: the website's id in Firebase
 const get = (k, d = null) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
 const put = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const fold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim();
@@ -34,7 +48,8 @@ const room = () => { try { localStorage.setItem("en-sync-room", "x".repeat(20000
 let page = null, busy = false, again = false, error = "", stuck = false, timer = 0; // stuck: it won't mend by itself
 
 // ---------- the merge
-function merge(local, remote, base) { // three lists of one kind -> the merged list; base is the keys the last sync left
+function merge(local, remote, base, both = (there, x) => ({ ...there, ...filled(x) })) { // both: one that is on both sides
+  // three lists of one kind -> the merged list; base is the keys the last sync left
   const out = {};
   for (const [name, key] of Object.entries(LISTS)) {
     if (!local[name]) { if (remote[name]) out[name] = remote[name]; continue; } // a kind this device doesn't know: left as it is
@@ -43,7 +58,7 @@ function merge(local, remote, base) { // three lists of one kind -> the merged l
     const list = [], seen = new Set();
     const add = (k, x) => { if (seen.has(k)) return; seen.add(k); list.push(x); };
     for (const x of R) { const k = key(x); if (!lk.has(k) && !had.has(k)) add(k, x); } // added on the other device since
-    for (const x of L) { const k = key(x); if (rk.has(k)) add(k, typeof x === "object" ? { ...rk.get(k), ...filled(x) } : x); else if (!had.has(k)) add(k, x); } // kept here; a favorite taken out there goes
+    for (const x of L) { const k = key(x); if (rk.has(k)) add(k, typeof x === "object" ? both(rk.get(k), x) : x); else if (!had.has(k)) add(k, x); } // kept here; a favorite taken out there goes
     out[name] = list;
   }
   return out;
@@ -93,12 +108,119 @@ async function docOf(g) { // -> { doc, rev, none }. A file that can't be read is
   return { doc: { ...blank(), ...d }, rev };
 }
 
+// ---------- Google: who it is (Firebase's sign-in), and that person's record (its Realtime Database)
+const later = () => new Error("Couldn't reach Google. It will try again later.");
+const signedOut = () => Object.assign(new Error("Google signed this device out. Sign in again to go on syncing."), { bad: true, out: true });
+let pass = null; // { uid, id, until }: the hour-long pass the refresh token gets
+async function post(url, body, form) {
+  let r; try { r = await fetch(url + "?key=" + FB.key, { method: "POST", headers: { "Content-Type": form ? "application/x-www-form-urlencoded" : "application/json" }, body: form ? new URLSearchParams(body) : JSON.stringify(body) }); } catch { throw later(); }
+  const d = await r.json().catch(() => ({}));
+  if (r.ok) return d;
+  const code = d.error && d.error.message || "";
+  throw /TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND|USER_DISABLED/.test(code) ? signedOut() : Object.assign(later(), { code });
+}
+async function idToken(fresh) {
+  const me = get(K.me); if (!me || me.out) throw signedOut();
+  if (!fresh && pass && pass.uid === me.uid && pass.until > Date.now()) return pass.id;
+  const d = await post("https://securetoken.googleapis.com/v1/token", { grant_type: "refresh_token", refresh_token: me.refresh }, true);
+  const now = get(K.me); if (!now || now.uid !== me.uid) throw signedOut(); // signed out, or as someone else, meanwhile
+  put(K.me, { ...now, refresh: d.refresh_token || now.refresh });
+  pass = { uid: me.uid, id: d.id_token, until: Date.now() + (+d.expires_in || 3600) * 1000 - 120000 };
+  return pass.id;
+}
+async function record(method, path, body, fresh) { // -> the answer, or REFUSED
+  const me = get(K.me), id = await idToken(fresh);
+  let r; try { r = await fetch(`${FB.db}/users/${me.uid}${path}.json?auth=${id}`, { method, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body) }); } catch { throw later(); }
+  if (r.status === 401 || r.status === 403) { if (!fresh) { const now = await record(method, path, body, true); return now; } return REFUSED; }
+  if (!r.ok) throw r.status === 413 ? Object.assign(new Error("Your Library has grown too big to sync."), { full: true }) : later();
+  return r.json();
+}
+const REFUSED = {};
+let seen = null; // { uid, rev, here }: what the last sync left there and here, so that a look with nothing new is one small request
+// On both sides: what is there wins and is filled in from here, so two devices that know a song a little differently don't
+// keep writing over each other; of a RYM genre fetched twice, the later one. The order of a list doesn't count as a change
+const none = v => v == null || v === "";
+const either = (there, x) => { if (String(x.at || "") > String(there.at || "") && x.slug) return { ...there, ...filled(x) }; const o = { ...x, ...there }; for (const k in x) if (none(there[k])) o[k] = x[k]; return o; };
+const flat = v => Array.isArray(v) ? "[" + v.map(flat).join() + "]" : v && typeof v === "object" ? "{" + Object.keys(v).filter(k => !none(v[k])).sort().map(k => k + ":" + flat(v[k])).join() + "}" : JSON.stringify(v);
+const alike = (a = [], b = []) => a.length === b.length && flat(a.map(flat).sort()) === flat(b.map(flat).sort());
+const sorted = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v != null).sort(([a], [b]) => a < b ? -1 : 1));
+function mergeSettings(L, R, base) { // R: the account's
+  const out = { ...R };
+  for (const [k, v] of Object.entries(L)) if (v != null && (R[k] == null || base && k in base && base[k] !== v)) out[k] = v;
+  return sorted(out);
+}
+const hereNow = () => JSON.stringify([page.read(), page.readSettings ? page.readSettings() : {}, readYt()]);
+async function cloudSync() {
+  const uid = get(K.me).uid, mine = () => { const m = get(K.me); return !!m && m.uid === uid; }, here = hereNow();
+  if (seen && seen.uid === uid && seen.here === here) { const rev = await record("GET", "/rev"); if (rev === seen.rev && mine()) return void put(K.last, Date.now()); }
+  for (let n = 0; n < 6; n++) {
+    const got = await record("GET", ""); if (!mine()) return;
+    if (got === REFUSED) throw new Error("Google refused to open your Library. It will try again later.");
+    let there = null;
+    if (got) { try { there = JSON.parse(got.doc); } catch {} if (!there || typeof there !== "object" || Array.isArray(there)) throw new Error("The Library kept with your Google sign-in couldn't be read, so nothing was changed. It will try again later."); }
+    const base = there ? get(K.base) : null; // nothing there: what is here goes in, and nothing counts as taken out
+    const [lists, settings, yt] = JSON.parse(here), local = { ...lists, ytIds: yt }, remote = { ...blank(), ...there };
+    const merged = merge(local, remote, base, either), set = mergeSettings(settings, remote.settings || {}, base && base.settings), names = Object.keys(LISTS).filter(k => k !== "ytIds");
+    let rev = got ? got.rev : 0;
+    if (!there || !names.every(k => alike(merged[k], remote[k])) || !ytSame(merged.ytIds, remote.ytIds) || !same(set, sorted(remote.settings))) {
+      const doc = JSON.stringify({ ...remote, ...merged, settings: set, v: 1 });
+      if (await record("PUT", "", { rev: rev + 1, at: Date.now(), doc }) === REFUSED) { await new Promise(ok => setTimeout(ok, 200 + Math.random() * 600)); continue; } // another device wrote in between: read that and merge again
+      rev++;
+    }
+    if (!mine()) return;
+    if (hereNow() !== here) { again = true; return; } // something changed here while Google answered: merge again rather than write over it
+    if (!names.every(k => alike(merged[k], local[k]))) page.write(merged);
+    if (!ytSame(merged.ytIds, local.ytIds)) writeYt(merged.ytIds);
+    const news = Object.fromEntries(Object.entries(settings).filter(([k, v]) => set[k] != null && set[k] !== v).map(([k]) => [k, set[k]]));
+    if (Object.keys(news).length && page.writeSettings) page.writeSettings(news);
+    if (!room()) throw Object.assign(new Error("There is no room left to save your Library here."), { full: true });
+    put(K.base, { ...keysOf(merged), settings: set }); put(K.last, Date.now()); stuck = false;
+    seen = { uid, rev, here: hereNow() };
+    return;
+  }
+  throw new Error("Another device is saving at the same moment. It will try again shortly.");
+}
+async function adopt(me) { // signed in: { uid, email, name, refresh }
+  while (busy) await new Promise(ok => setTimeout(ok, 100));
+  if (get(K.tok)) { await sync(); while (busy) await new Promise(ok => setTimeout(ok, 100)); } // the gist's latest first, so what another device kept there comes along
+  const was = get(K.me), old = { tok: get(K.tok), gist: get(K.gist), login: get(K.login), last: get(K.last) };
+  pass = seen = null; if (!was || was.uid !== me.uid) put(K.base, null);
+  for (const k of ["tok", "gist", "login", "last"]) put(K[k], null);
+  put(K.me, me); stuck = false;
+  await sync(); while (busy) await new Promise(ok => setTimeout(ok, 100));
+  if (error && old.tok && !get(K.last)) { const e = error; unlink(); for (const k in old) put(K[k], old[k]); tell(); throw new Error(e); } // it never got through: back to the gist
+  if (error) throw new Error(error);
+}
+const SDK = "https://www.gstatic.com/firebasejs/13.5.1/";
+let sdk = null;
+const ready = () => sdk ||= Promise.all([import(SDK + "firebase-app.js"), import(SDK + "firebase-auth.js")]).then(([a, f]) => ({ f, auth: f.initializeAuth(a.initializeApp({ apiKey: FB.key, authDomain: FB.project + ".firebaseapp.com", projectId: FB.project, appId: FB.app }), { persistence: f.inMemoryPersistence, popupRedirectResolver: f.browserPopupRedirectResolver }) })).catch(() => { sdk = null; throw new Error("Couldn't load Google's sign-in. Check the connection and try again."); });
+async function signIn() { // on the website: Google's window
+  const { f, auth } = await ready(), g = new f.GoogleAuthProvider(); g.setCustomParameters({ prompt: "select_account" });
+  let u; try { u = (await f.signInWithPopup(auth, g)).user; } catch (e) {
+    const c = e && e.code || "";
+    if (/popup-closed|cancelled-popup/.test(c)) return false;
+    throw new Error(/popup-blocked/.test(c) ? "The browser blocked Google's window. Allow pop-ups for this page and try again." : /unauthorized-domain/.test(c) ? "Google sign-in only works on the website itself, not on this copy of it." : "Google's sign-in didn't finish. Try again.");
+  }
+  await adopt({ uid: u.uid, email: u.email || "", name: u.displayName || "", refresh: u.refreshToken }); return true;
+}
+async function signInWith(googleToken) { // in the phone app: Android's own sign-in gives a token
+  let d; try { d = await post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp", { postBody: new URLSearchParams({ id_token: googleToken, providerId: "google.com" }).toString(), requestUri: "http://localhost", returnSecureToken: true }); }
+  catch (e) { throw e.code ? new Error("Google's sign-in didn't finish. Try again.") : e; }
+  await adopt({ uid: d.localId, email: d.email || "", name: d.displayName || "", refresh: d.refreshToken });
+}
+async function forget() { // takes the copy kept with the sign-in away, then signs out here
+  while (busy) await new Promise(ok => setTimeout(ok, 100));
+  busy = true; try { if (await record("DELETE", "") === REFUSED) throw new Error("Google refused. Try again later."); } finally { busy = false; }
+  unlink();
+}
+
 // ---------- syncing
 async function sync() {
   if (!page || !linked()) return;
   if (busy) { again = true; return; }
   busy = true; error = ""; tell();
   try {
+    if (get(K.me)) return void await cloudSync();
     let id = get(K.gist);
     if (!id) { id = await findGist(get(K.tok)); put(K.gist, id); }
     let got;
@@ -121,6 +243,7 @@ async function sync() {
   } catch (e) {
     error = e.message || "Couldn't reach GitHub. It will try again later.";
     stuck = !!(e.bad || e.full);
+    if (e.out && get(K.me)) put(K.me, { ...get(K.me), out: true, refresh: "" });
     if (e.bad && /token/.test(error)) error += " Set up sync again with a new one.";
   } finally {
     busy = false; tell();
@@ -144,10 +267,10 @@ async function link(token) {
   await sync();
   if (error) throw new Error(error);
 }
-function unlink() { for (const k of Object.values(K)) put(k, null); error = ""; stuck = false; tell(); }
-const linked = () => !!get(K.tok);
-const status = () => ({ linked: linked(), login: get(K.login, ""), last: get(K.last, 0), busy, error, stuck });
-const phoneCode = () => linked() && get(K.gist) ? `ENSYNC1:${get(K.tok)}:${get(K.gist)}` : "";
+function unlink() { for (const k of Object.values(K)) put(k, null); pass = seen = null; error = ""; stuck = false; tell(); }
+const linked = () => !!(get(K.me) || get(K.tok));
+const status = () => ({ linked: linked(), google: !!get(K.me), out: !!(get(K.me) || {}).out, email: (get(K.me) || {}).email || "", can: !!FB.key, login: get(K.login, ""), last: get(K.last, 0), busy, error, stuck });
+const phoneCode = () => get(K.tok) && get(K.gist) ? `ENSYNC1:${get(K.tok)}:${get(K.gist)}` : "";
 const tokenUrl = "https://github.com/settings/tokens/new?scopes=gist&description=Every%20Noise%20sync";
 function tell() { if (page && page.onchange) try { page.onchange(status()); } catch {} }
 function ago(t) {
@@ -163,5 +286,5 @@ function setup(p) { // p: { read() -> { genres, songs, sounds, rym }, write(doc)
   setInterval(() => { if (document.visibilityState === "visible") sync(); }, 120000);
 }
 
-return { setup, sync, changed, link, unlink, status, phoneCode, tokenUrl, ago, merge, songKey: LISTS.songs };
+return { setup, sync, changed, signIn, signInWith, forget, ready, webId: FB.web, link, unlink, status, phoneCode, tokenUrl, ago, merge, songKey: LISTS.songs };
 })();

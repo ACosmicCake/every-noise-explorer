@@ -669,7 +669,7 @@ async function nextBy(isAuto) { // another song by the artist playing
   if (!order.length) return toast(`No other songs found by ${artist}.`);
   misses = 0; playBy(g, order[0]);
 }
-function setKeep(v) { keep = v; store.set("en-keep", v); $("keep").checked = v; queueNext(); spRefill(true); if (soundsOn()) Sounds.requeue(); renderNow(); }
+function setKeep(v) { keep = v; store.set("en-keep", v); GistSync.changed(); $("keep").checked = v; queueNext(); spRefill(true); if (soundsOn()) Sounds.requeue(); renderNow(); }
 let story = null; // going down a genre's artists, one song each: { g, list: [artist], at }
 function startStory(g, list) { held = null; story = { g, list, at: 0 }; ctx = null; playArtist(g, list[0]); renderPage(); }
 function storyNext() {
@@ -756,7 +756,7 @@ const went = new Set(); // the genres a drift has been through
 function setNext(k, o = {}) { // o.place: for "place"; o.lens: chosen by a lens of Show, and undone when it goes
   if (k !== nextKind || o.place) { went.clear(); nextPick = null; ran = Math.min(ran, 1); }
   nextKind = k; nextPlace = o.place || ""; nextLens = o.lens ? k : ""; stay = k === "artist"; if (stay) heardBy.clear();
-  if (!o.lens) { ctx = null; story = null; held = null; if (k !== "place") store.set("en-next", k); }
+  if (!o.lens) { ctx = null; story = null; held = null; if (k !== "place") { store.set("en-next", k); GistSync.changed(); } }
   if (!keep && !o.lens) setKeep(true);
   queueNext(); spRefill(true); renderNow(); refill();
 }
@@ -894,7 +894,7 @@ function nextSheet() {
     body.append(el("div", { className: "card" }, ...(lined && keep ? [one("list", "list", ctx ? "Down " + ctx.name.toLowerCase() : "One song by each artist", "In the order it is shown", true, () => {})] : []),
       ...kinds.map(k => one(k, NEXT[k].icon, NEXT[k].name(...by), NEXT[k].say(), keep && !lined && nextKind === k, () => setNext(k, { place: k === "place" ? nextPlace : "" }))),
       one("off", "no", "Stop after this one", "Nothing follows by itself", !keep, () => { setKeep(!keep); refill(); })));
-    if (keep && stepsNow() && nextKind !== "any" && !lined && !rymOn()) body.append(el("div", { className: "three" }, el("span", { textContent: "Move on after this many songs" }), seg([[1, "1"], [2, "2"], [3, "3"], [5, "5"], [10, "10"]], autoN, v => { autoN = v; store.set("en-auto-n", v); queueNext(); spRefill(true); renderNow(); refill(); })));
+    if (keep && stepsNow() && nextKind !== "any" && !lined && !rymOn()) body.append(el("div", { className: "three" }, el("span", { textContent: "Move on after this many songs" }), seg([[1, "1"], [2, "2"], [3, "3"], [5, "5"], [10, "10"]], autoN, v => { autoN = v; store.set("en-auto-n", v); GistSync.changed(); queueNext(); spRefill(true); renderNow(); refill(); })));
     body.append(el("div", { className: "three" }, el("span", { textContent: sleepAt ? `Sleep timer: pausing at ${clock(sleepAt)}` : "Sleep timer, in minutes" }), seg([[0, "Off"], [15, "15"], [30, "30"], [60, "60"], [90, "90"]], sleepMin, setSleep)));
     const next = keep ? comingUp(4) : [];
     if (next.length) body.append(el("h3", { textContent: queue.length ? "Then" : "Coming up" }), el("ul", { className: "list qList" }, ...next.map(x => { const main = el("button", { className: "main" }, el("span", {}, el("b", { textContent: x.title }), x.sub ? el("small", { textContent: x.sub }) : null)); main.onclick = () => { x.run(); renderNow(); setTimeout(refill, 300); }; return el("li", {}, main); })));
@@ -2036,7 +2036,7 @@ function songList(g, box) {
   if (old) rows.sort((x, y) => (x.year || 1e4) - (y.year || 1e4));
   if (artistFor !== g) { artistFor = g; artistN = 0; } // another genre starts short again
   const at = rows.findIndex(r => Apple.norm(r.a) === cur), first = Math.max(12, at + 1), some = rows.slice(0, Math.max(first, artistN)), left = rows.length - some.length, live = playing === g && !rymOn() && !soundsOn();
-  if (dated >= 3) box.append(el("div", { className: "foot" }, el("small", { className: "quiet", textContent: plural(rows.length, "artist") }), seg([["known", "Best known"], ["old", "Oldest"]], artistSort, v => { artistSort = v; store.set("en-asort", v); renderPage(); })));
+  if (dated >= 3) box.append(el("div", { className: "foot" }, el("small", { className: "quiet", textContent: plural(rows.length, "artist") }), seg([["known", "Best known"], ["old", "Oldest"]], artistSort, v => { artistSort = v; store.set("en-asort", v); GistSync.changed(); renderPage(); })));
   const mine = !!story && story.g === g;
   if (rows.length > 1) box.append(btn("btn wide", mine ? "Stop going down the list" : old ? "Play its history, oldest first" : "Play one song by each", () => { if (mine) { story = null; renderPage(); renderNow(); } else startStory(g, rows.map(r => r.a)); }, mine ? "x" : old ? "clock" : "play"));
   const ul = el("ul", { className: "list" });
@@ -2212,11 +2212,20 @@ function importFavs(text) {
 }
 $("importBtn").onclick = importSheet;
 
-// ---------- sync: the same favorites here and on the website, through a private gist on GitHub (lib/sync.js)
+// ---------- sync: the same Library and settings here and on the website, by signing in with Google, or the Library alone
+// through a private gist on GitHub (lib/sync.js)
 // Songs this app can't play (no preview, link or Spotify id, or a genre it doesn't have), genres it doesn't have, and
-// the realms' saved sounds are kept aside, so they stay in the gist for the website.
+// the realms' saved sounds are kept aside, so they stay there for the website.
 const SONG = ["t", "a", "p", "u", "i", "g"], playableHere = s => (s.p || s.u || s.i) && s.t && bySlug.has(s.g);
 let syncTold = false; // said once, not at every try
+// The settings that go along, by the names the website also uses (SETTINGS in its app.js). phoneSize is the phones' own.
+const SETTINGS = {
+  keepPlaying: { get: () => store.get("en-keep", null), set(v) { if (!!v !== keep) setKeep(!!v); else store.set("en-keep", keep); } },
+  next: { get: () => store.get("en-next", null), set(v) { if (!NEXT[v] || v === "place") return; store.set("en-next", v); if (nextLens || nextPlace) return; nextKind = v; stay = v === "artist"; if (stay) heardBy.clear(); went.clear(); nextPick = null; queueNext(); renderNow(); } },
+  moveOnAfter: { get: () => store.get("en-auto-n", null), set(v) { autoN = Math.max(1, Math.min(20, +v || 3)); store.set("en-auto-n", autoN); renderNow(); } },
+  artistOrder: { get: () => store.get("en-asort", null), set(v) { artistSort = v === "old" ? "old" : "known"; store.set("en-asort", artistSort); } },
+  phoneSize: { get: () => store.get("en-size", null), set(v) { if (SIZES[v]) setSize(v); } },
+};
 GistSync.setup({
   read: () => ({ genres: favG.concat(store.get("en-sync-genres", [])), songs: favS.concat(store.get("en-sync-songs", [])), sounds: store.get("en-realm-favs", []), rym: store.get("en-rym-favs", []), rymAdded: store.get("en-rym-added", []), pages: favP.slice() }),
   write(d) { // the website's extra song fields stay in the gist: the merge keeps them
@@ -2227,11 +2236,35 @@ GistSync.setup({
     dispatchEvent(new Event("en-synced")); // lib/rym.js and sounds.js read their favorites again
     renderNow(); if (view === "library") renderLibrary();
   },
+  readSettings: () => Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.get()])),
+  writeSettings(d) { for (const k in d) if (SETTINGS[k]) SETTINGS[k].set(d[k]); if (view === "more") renderSettings(); },
   onchange: st => { if (view === "more") renderSync(); else if (st.stuck && !syncTold) { syncTold = true; toast("Sync has stopped. " + st.error); } if (!st.stuck && !st.busy) syncTold = false; },
   onfull: () => toast("This phone has no room left for the app's data, so what you just kept may be gone when it opens again."),
 });
+let signing = false, signSay = "";
+const canGoogle = () => GistSync.status().can && !!(NATIVE && NATIVE.googleSignIn);
+function googleIn() { signing = true; signSay = ""; renderSync(); NATIVE.googleSignIn(GistSync.webId); }
+window.googleBack = async (token, why) => { // Android's sign-in: a token, or "" and why not ("" when you closed it)
+  if (token) try { await GistSync.signInWith(token); toast("Signed in. Your Library and settings are the same wherever you sign in."); } catch (e) { signSay = e.message; } else signSay = why || "";
+  signing = false; renderSync();
+};
 function renderSync() {
   const st = GistSync.status(), box = $("syncBody");
+  const google = btn("btn primary wide", signing ? "Waiting for Google…" : st.out ? "Sign in again" : "Sign in with Google", googleIn); google.id = "googleBtn"; google.disabled = signing;
+  const said = signSay ? el("p", { className: "err", textContent: signSay }) : null;
+  if (st.google) {
+    box.replaceChildren(...[el("p", { className: "lead", textContent: st.out ? "Signed out by Google" : "Signed in" }), el("p", { textContent: `${st.email ? st.email + ". " : ""}Your Library and settings are the same wherever you sign in. Last synced ${GistSync.ago(st.last)}.` }),
+      st.error ? el("p", { className: "err", textContent: st.error }) : null, said, st.out && canGoogle() ? google : null,
+      el("div", { className: "pair" }, st.out ? null : btn("btn", st.busy ? "Syncing…" : "Sync now", () => GistSync.sync()), btn("btn", "Sign out", () => { GistSync.unlink(); renderSync(); toast("Signed out. Your Library stays on this phone too."); }))].filter(Boolean));
+    return;
+  }
+  if (canGoogle()) {
+    const top = [el("p", { className: "lead", textContent: "The same on every device" }), el("p", { textContent: st.linked ? "Sign in to take your settings along too. What your gist holds comes along." : "Sign in here and on the website, and your Library and settings are the same on both." }), google, said].filter(Boolean);
+    if (!st.linked) return box.replaceChildren(...top);
+    box.replaceChildren(...top, el("p", { textContent: `Until then it syncs through ${st.login ? "@" + st.login + "'s" : "your"} private gist on GitHub. Last synced ${GistSync.ago(st.last)}.` }), ...(st.error ? [el("p", { className: "err", textContent: st.error })] : []),
+      el("div", { className: "pair" }, btn("btn", st.busy ? "Syncing…" : "Sync now", () => GistSync.sync()), btn("btn", "Stop syncing", () => { GistSync.unlink(); renderSync(); })));
+    return;
+  }
   if (st.linked) {
     box.replaceChildren(...[el("p", { className: "lead", textContent: "Synced with the website" }),
       el("p", { textContent: `Through ${st.login ? "@" + st.login + "'s" : "your"} private gist on GitHub. Last synced ${GistSync.ago(st.last)}.` }),
@@ -2265,9 +2298,11 @@ function catchUp() { // songs kept before their likes reached Spotify, or on ano
     catching = ""; toast(Sp.manySay(r)); renderSettings(); renderNow();
   }, "heart"); b.id = "catchUp"; b.disabled = !!catching; return b;
 }
+const SIZES = { s: 240, m: 216, l: 196 };
+function setSize(v) { store.set("en-size", v); $("vp").setAttribute("content", `width=${SIZES[v]}, user-scalable=no`); if (view === "more") renderSettings(); setTimeout(renderNow, 50); }
 function renderSettings() {
   const size = store.get("en-size", "m");
-  $("sizeSeg").replaceChildren(...seg([["s", "Small"], ["m", "Medium"], ["l", "Large"]], size, v => { store.set("en-size", v); $("vp").setAttribute("content", `width=${{ s: 240, m: 216, l: 196 }[v]}, user-scalable=no`); renderSettings(); setTimeout(renderNow, 50); }, "seg").childNodes);
+  $("sizeSeg").replaceChildren(...seg([["s", "Small"], ["m", "Medium"], ["l", "Large"]], size, v => { setSize(v); GistSync.changed(); }, "seg").childNodes);
   renderSync();
   const st = Sp.status(), box = $("spBody");
   if (st.linked) {

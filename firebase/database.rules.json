@@ -1,0 +1,17 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && (!newData.exists() || newData.child('rev').val() === (data.exists() ? data.child('rev').val() + 1 : 1))",
+        ".validate": "newData.hasChildren(['rev', 'at', 'doc'])",
+        "rev": { ".validate": "newData.isNumber()" },
+        "at": { ".validate": "newData.isNumber()" },
+        "doc": { ".validate": "newData.isString() && newData.val().length < 8000000" },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}
