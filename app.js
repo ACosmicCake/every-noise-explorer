@@ -268,7 +268,7 @@ const PAD = { l: 44, r: 90, t: 130, b: 150 };
 const wide = () => innerWidth > 900;
 const filtersOpen = () => document.body.dataset.filters === "open";
 const cardH = () => document.body.hasAttribute("data-yt") && !document.body.hasAttribute("data-ytfold") ? wide() ? 106 : 224 : document.body.hasAttribute("data-card") ? wide() ? 0 : 84 : 0; // how much taller the player is with Spotify's card in it
-const PANEL = 400, TOP = () => wide() ? 72 : 60, BAR = () => (wide() ? 96 : 76) + cardH(); // the page panel on the right, the top bar, the player
+const PANEL = 400, edge = v => wide() ? 0 : parseFloat(getComputedStyle(document.documentElement).getPropertyValue(v)) || 0, TOP = () => wide() ? 72 : 60 + edge("--st"), BAR = () => (wide() ? 96 : 76 + edge("--sb")) + cardH(); // the page panel on the right, the top bar, the player
 function padTarget() {
   const big = wide(), open = !$("detail").hidden;
   return { l: (big && filtersOpen() ? $("filters").offsetWidth : 0) + (big ? 56 : 34), r: big && open ? PANEL + 90 : big ? 100 : 60, t: TOP() + (big ? 52 + Math.max(46, $("tools").offsetHeight) : 94), b: BAR() + (big ? 56 + Math.max(34, $("legend").offsetHeight) : 76) }; // the buttons and the legend take two rows between two panels
@@ -500,6 +500,7 @@ function resize() {
   if (k === 1 || first) tx = ty = 0; else { tx = W / 2 - bx(cx) * k; ty = H / 2 - by(cy) * k; }
   paint(); sizeWave();
 }
+let wasWide = wide(); addEventListener("resize", () => { if (wasWide !== wide()) { wasWide = wide(); closeMenus(); } });
 addEventListener("resize", () => { if ((devicePixelRatio || 1) !== pxr) resize(); }); // moved to a screen with another scale: same size, other pixels
 // the panels and buttons have slid to their places: the names keep clear of where they are now
 const settled = e => { if (["rail", "tools", "legend", "filters", "detail"].includes(e.target.id) && S.view === "map") { chromeDirty = true; const b = padTarget(); if (Math.abs(b.t - PAD.t) + Math.abs(b.b - PAD.b) > 1) layout(true); else draw(); } };
@@ -3004,6 +3005,7 @@ function closeMenus(focusBack) {
 for (const [b, m] of MENUS) {
   if (b !== "upNext") $(b).addEventListener("click", () => {
     const open = $(m).hidden; closeMenus(); if (!open) return;
+    if (m === "showMenu") (wide() ? $("showWrap") : document.body).append($(m)); // in a narrow window the buttons scroll sideways, and an iPhone would cut the menu off with them
     $(m).hidden = false; $(b).setAttribute("aria-expanded", "true");
     const f = $(m).querySelector("[aria-pressed=true]:not(:disabled)") || $(m).querySelector("button:not(:disabled)"); if (f) f.focus({ preventScroll: true });
   });
@@ -3017,7 +3019,7 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 // ---- realms: animals, languages, places and the other kinds of sound (realms.js and realms.css, fetched the first time one opens)
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
-  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261223f" }));
+  document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261231a" }));
   const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261228f", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);

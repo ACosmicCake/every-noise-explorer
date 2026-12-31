@@ -28,8 +28,10 @@ async function check(name, fn) {
 }
 const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
 
-async function page(browser, { storage = {}, spotify = "fail" } = {}) {
-  const ctx = await browser.newContext({ serviceWorkers: "block" });
+const IPHONE = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+async function page(browser, { storage = {}, spotify = "fail", as = {}, home = false } = {}) { // as: another device; home: opened from an iPhone's home screen
+  const ctx = await browser.newContext({ serviceWorkers: "block", ...as });
+  if (home) await ctx.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
   await ctx.addInitScript(s => { if (!sessionStorage.getItem("seeded")) { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); sessionStorage.setItem("seeded", "1"); } }, storage);
   await ctx.route(/^https:\/\/(p\.scdn\.co|audio-ssl\.itunes\.apple\.com)\//, r => r.fulfill({ status: 200, contentType: "audio/wav", body: AUDIO }));
   await ctx.route(/^https:\/\/open\.spotify\.com\/embed\/iframe-api/, r => spotify === "fail" ? r.abort() : r.fulfill({ status: 200, contentType: "text/javascript", body: spotify }));
@@ -753,6 +755,59 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await p.keyboard.press("m"); expect(await vols() === "0,0", "muted: " + await vols()); await p.keyboard.press("m"); expect(await vols() === "80,80", "back: " + await vols());
       await p.evaluate(() => { const v = document.querySelector("#rVol"); v.value = 30; v.dispatchEvent(new Event("input")); }); expect(await vols() === "30,30", "moved: " + await vols());
       expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("iPhone: the All genres menu opens outside the strip that scrolls, picks a lens, and clears the home line", async () => {
+      const { p, ctx, errors } = await page(browser, { as: IPHONE, home: true });
+      const cdp = await ctx.newCDPSession(p); await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 47, bottom: 34 } }); await p.waitForTimeout(200);
+      const lay = await p.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { search: r("#top .search").top, play: innerHeight - r("#dPlay").bottom, tools: r("#tools").top }; });
+      expect(lay.search >= 47 && lay.tools >= 107, "under the clock: " + JSON.stringify(lay)); expect(lay.play >= 34, "on the home line: " + JSON.stringify(lay));
+      await p.tap("#showBtn"); await p.waitForTimeout(250);
+      // Chromium doesn't cut the menu off as an iPhone does, so what is looked at is whether anything around it scrolls or clips
+      expect(await p.evaluate(() => { for (let e = document.querySelector("#showMenu").parentElement; e && e !== document.body; e = e.parentElement) if (getComputedStyle(e).overflow !== "visible") return false; return true; }), "the menu is inside something that scrolls");
+      expect(await p.evaluate(() => [...document.querySelectorAll("#showMenu button:not([hidden])")].every(b => { const r = b.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b.contains(t); })), "a choice can't be tapped");
+      await p.tap("#mUnder"); await p.waitForFunction(() => document.body.dataset.mode === "under" || /Underground/.test(document.querySelector("#showLbl").textContent), null, { timeout: 5000 });
+      expect(await p.$eval("#showMenu", e => e.hidden), "the menu stayed open"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    // Spotify's player, faked: how many were made, whether inside a tap, and a device Spotify can forget
+    const SDK = `window.__made = []; window.Spotify = { Player: class { constructor() { this.L = {}; this.id = "dev" + __made.length; __made.push({ tap: !!window.__tap }); window.__P = this; } addListener(k, f) { this.L[k] = f; } connect() { setTimeout(() => this.L.ready({ device_id: this.id }), 50); return Promise.resolve(true); }
+      disconnect() {} activateElement() {} setVolume() { return Promise.resolve(); } pause() { this.say(true); return Promise.resolve(); } resume() { this.say(false); return Promise.resolve(); } seek() { return Promise.resolve(); } getCurrentState() { return Promise.resolve(window.__gone ? null : this.s || null); }
+      say(paused) { this.s = { paused, position: 5000, duration: 200000, track_window: { current_track: { uri: this.uri }, previous_tracks: [] } }; this.L.player_state_changed(this.s); } } }; window.onSpotifyWebPlaybackSDKReady();`;
+    const TOK = { "en-sp-token": JSON.stringify({ access: "a", refresh: "r", expires: Date.now() + 36e5, id: "a".repeat(32), name: "Me", scope: "streaming user-library-read user-library-modify" }) };
+    await check("iPhone: Spotify's player is made inside the tap, and a new one after the app was asleep", async () => {
+      const { p, ctx, errors } = await page(browser, { as: IPHONE, home: true, storage: TOK }), plays = []; let forgot = "";
+      await ctx.route(/^https:\/\/sdk\.scdn\.co\//, r => r.fulfill({ contentType: "text/javascript", body: SDK }));
+      await ctx.route(/^https:\/\/api\.spotify\.com\//, async r => { const u = new URL(r.request().url()), cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+        if (r.request().method() !== "PUT" || !/player\/play/.test(u.pathname)) return r.fulfill({ status: 200, headers: cors, contentType: "application/json", body: "[]" });
+        const d = u.searchParams.get("device_id"), b = r.request().postDataJSON(); plays.push([d, b.position_ms || 0]); if (d === forgot) return r.fulfill({ status: 404, headers: cors, contentType: "application/json", body: "{}" });
+        await r.fulfill({ status: 204, headers: cors }); await p.evaluate(x => { __P.uri = x; __P.say(false); }, b.uris[0]); });
+      await p.goto(BASE + "#q=madchester", { waitUntil: "load" }); await p.reload({ waitUntil: "load" }); await p.waitForFunction(() => window.__made && window.SpotifyLink);
+      await p.evaluate(() => { for (const [k, v] of [[true, true], [false, false]]) addEventListener("click", () => { window.__tap = v; }, k); }); // true while a click is being handled
+      expect(await p.evaluate(() => __made.length) === 0, "a player was made before any tap");
+      const label = t => p.waitForFunction(t => document.querySelector("#dPlay").getAttribute("aria-label") === t, t, { timeout: 15000 }), sleep = ms => p.evaluate(ms => { const set = v => { Object.defineProperty(document, "hidden", { value: v, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, now = Date.now; set(true); Date.now = () => now() + ms; set(false); Date.now = now; }, ms);
+      await p.evaluate(() => { const g = document.querySelector("#dPlay"); g.click(); }); await p.waitForFunction(() => __made.length === 1); expect((await p.evaluate(() => __made))[0].tap, "made outside the tap");
+      await p.waitForFunction(() => __P.s && !__P.s.paused, null, { timeout: 8000 }); await label("Pause");
+      await p.evaluate(() => document.querySelector("#dPlay").click()); await label("Play"); await sleep(60000);
+      await p.evaluate(() => document.querySelector("#dPlay").click()); await p.waitForFunction(() => __made.length === 2 && __P.s && !__P.s.paused, null, { timeout: 8000 }); await label("Pause");
+      expect((await p.evaluate(() => __made))[1].tap, "the second was made outside the tap"); expect(plays.at(-1)[0] === "dev1" && plays.at(-1)[1] >= 5000, "it didn't go on where it was: " + plays.join(" | "));
+      await p.evaluate(() => { window.__gone = true; }); await sleep(1000); await label("Play"); // cut off while it played: the bar says so
+      await p.evaluate(() => { window.__gone = false; }); forgot = "dev1"; await p.evaluate(() => document.querySelector("#dPlay").click());
+      await p.waitForFunction(() => __made.length === 3 && __P.s && !__P.s.paused, null, { timeout: 15000 }); await label("Pause"); // Spotify forgot the device: a new player, not a preview
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("iPhone: a Spotify sign-in that comes back to Safari is finished in the home screen app with a code", async () => {
+      const app = await page(browser, { as: IPHONE, home: true }), saf = await page(browser, { as: IPHONE }), asked = [];
+      await app.ctx.route(/^https:\/\/accounts\.spotify\.com\//, r => { asked.push(new URLSearchParams(r.request().postData())); return r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ access_token: "a", refresh_token: "r", expires_in: 3600, scope: "user-library-read" }) }); });
+      const url = new URL(await app.p.evaluate(() => SpotifyLink.authorizeUrl("a".repeat(32), false))), state = url.searchParams.get("state");
+      await saf.p.goto(BASE + `?code=THE.CODE&state=${state}`, { waitUntil: "load" }); const code = await saf.p.textContent("#spBody .spUri code"); expect(code === state + ".THE.CODE", "Safari shows " + code);
+      expect(!/code=/.test(saf.p.url()), "the code stayed in the address");
+      await app.p.reload({ waitUntil: "load" }); await app.p.evaluate(() => sessionStorage.removeItem("en-sp-pending")); // the app was closed meanwhile
+      await app.p.evaluate(() => SpotifyLink.open()); await app.p.fill("#spCode", "wrong.CODE"); await app.p.press("#spCode", "Enter"); expect(!asked.length && /isn't the code/.test(await app.p.textContent("#spBody")), "a code from elsewhere was taken");
+      await app.p.fill("#spCode", " " + code + " "); await app.p.press("#spCode", "Enter"); await app.p.waitForFunction(() => SpotifyLink.linked());
+      expect(asked.length === 1 && asked[0].get("code") === "THE.CODE" && asked[0].get("code_verifier").length > 40, "asked " + asked); expect(await app.p.evaluate(() => !localStorage.getItem("en-sp-pending")), "the sign-in can be used twice");
+      expect(!app.errors.concat(saf.errors).length, app.errors.concat(saf.errors).join("; ")); await app.ctx.close(); await saf.ctx.close();
     });
   } finally {
     await browser.close(); server.kill();

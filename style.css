@@ -24,6 +24,7 @@
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; overflow: hidden; }
+:root { --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); } /* an iPhone's clock and home line, over a home screen app */
 body { --panel: var(--panel0); background: var(--base); color: var(--ink); font: 400 15px/1.45 var(--sans); --gap: 16px; --top: 72px; --dock: 96px; --side: 328px; --page: 400px;
   --l: 0px; --r: 0px; /* what the docked panels take from the left and the right of the map */
   --under: calc(var(--top) + 78px); } /* where the lists start, under the map's buttons */
@@ -485,11 +486,11 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
   .bar { gap: 2px 14px; } 
 }
 @media (max-width: 900px) {
-  body { --gap: 10px; --top: 60px; --dock: 76px; --l: 0px !important; --r: 0px !important; --under: calc(var(--top) + 62px); }
-  #top { gap: 8px; padding: 0 10px; } .search { padding: 0 6px 0 14px; } #top .btn.bare { margin-right: -6px; }
+  body { --gap: 10px; --top: calc(60px + var(--st)); --dock: calc(76px + var(--sb)); --l: 0px !important; --r: 0px !important; --under: calc(var(--top) + 62px); }
+  #top { gap: 8px; padding: var(--st) 10px 0; } .search { padding: 0 6px 0 14px; } #top .btn.bare { margin-right: -6px; }
   #tools, body:not([data-view=map]) #tools { flex-wrap: nowrap; top: calc(var(--top) + 8px); left: 0; right: 0; padding: 0 10px; gap: 8px; overflow: auto hidden; scrollbar-width: none; pointer-events: auto; }
   #tools > * { flex: none; } #strip #count { display: block; }
-  #showMenu { position: fixed; top: calc(var(--top) + 62px); left: 10px; width: min(340px, calc(100vw - 20px)); }
+  #showMenu { position: fixed; top: calc(var(--top) + 62px); left: 10px; width: min(340px, calc(100vw - 20px)); max-height: calc(100dvh - var(--top) - var(--dock) - 74px); overflow-y: auto; } /* app.js opens it outside #tools here: iPhones cut off what sticks out of a strip that scrolls */
   #hits { left: 10px; right: 10px; width: auto; transform: none; padding: 10px 6px; } .hcols.two { grid-template-columns: 1fr; gap: 0; } .hcol + .hcol h3:first-child { margin-top: 14px; }
   #rail { top: calc(var(--top) + 66px); right: 10px; }
   body[data-detail] #rail :is(#zFit, #boxBtn) { display: none; } /* only + and - beside the genre's sheet, so they don't sit on it */
@@ -502,11 +503,11 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
   .face { padding: 6px 8px 16px 18px; } .face h2 { font-size: 28px; } .fnav { margin-bottom: 0; } .acts { margin-top: 12px; position: relative; } .acts .menu { position: static; } .acts .pop { left: 0; right: auto; max-width: 100%; }
   .tabs { padding: 0 18px; } #detail .in { padding: 14px 18px 22px; }
   #placeWrap .olist { left: 10px; right: 10px; bottom: 10px; width: auto; } #placeWrap .olist .note { display: none; } #placeWrap .mzoom { right: 10px; top: 72px; }
-  .bar { grid-template: "now ctl side" 1fr / minmax(0, 1fr) auto auto; gap: 6px; padding: 0 10px; align-content: stretch; }
+  .bar { grid-template: "now ctl side" 1fr / minmax(0, 1fr) auto auto; gap: 6px; padding: 0 10px var(--sb); align-content: stretch; }
   #dock .wave { position: absolute; left: 0; right: 0; top: -2px; height: 4px; } #dock .wave canvas { height: 4px; border-radius: 0; } #tPos, #time { display: none; } #seek { inset: -8px 0 auto; height: 20px; }
   .tile { width: 48px; height: 48px; border-radius: 10px; } .tile .petal { width: 36px; height: 36px; } .now { gap: 10px; } .now strong { font-size: 15px; } .by { font-size: 13px; }
   .side, .ctl { gap: 0; }
-  body[data-card] { --dock: 160px; }
+  body[data-card] { --dock: calc(160px + var(--sb)); }
   body[data-card] #dock { grid-template: "card card card" 80px "now ctl side" 1fr / minmax(0, 1fr) auto auto; padding-top: 6px; gap: 4px 6px; }
   body[data-card] #detail { max-height: 38dvh; }
 }
@@ -523,8 +524,8 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
 /* YouTube's player in the bar: narrower windows */
 @media (max-width: 1180px) { body[data-yt]:not([data-ytfold]) #dock { column-gap: 12px; } }
 @media (max-width: 900px) {
-  body[data-yt]:not([data-ytfold]) { --dock: 300px; }
-  body[data-yt]:not([data-ytfold]) #dock { grid-template: "vid vid vid" 200px "note note note" auto "now ctl side" 64px / minmax(0, 1fr) auto auto; align-content: start; gap: 6px; padding: 0 10px 10px; }
+  body[data-yt]:not([data-ytfold]) { --dock: calc(300px + var(--sb)); }
+  body[data-yt]:not([data-ytfold]) #dock { grid-template: "vid vid vid" 200px "note note note" auto "now ctl side" 64px / minmax(0, 1fr) auto auto; align-content: start; gap: 6px; padding: 0 10px calc(10px + var(--sb)); }
   #ytCard { width: auto; margin: 0 -10px; }
   body[data-yt]:not([data-ytfold]) #ytNote { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body[data-yt]:not([data-ytfold]) #detail { max-height: 30dvh; }
