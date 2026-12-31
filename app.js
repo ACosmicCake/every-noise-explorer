@@ -2978,7 +2978,7 @@ $("fade").onchange = e => { S.fade = e.target.checked; draw(); };
 $("qf").addEventListener("input", e => { if (isRym()) { if (window.RYMMode) RYMMode.search(e.target.value); } else { S.q = e.target.value; queueFilters(); } }); // Only RYM: it narrows RYM's genres
 $("qArtist").onchange = e => { S.qArtist = e.target.checked; queueFilters(); };
 function retheme() {
-  cssCache = null; accentKey = ""; setIc("themeIc", getCSS().dark ? "sun" : "moon"); recolor(); setAccent(); syncPlay(); draw();
+  EN_BAR(); cssCache = null; accentKey = ""; setIc("themeIc", getCSS().dark ? "sun" : "moon"); recolor(); setAccent(); syncPlay(); draw();
   if (S.sel) renderDetail(S.sel), syncPlay(); else if (S.pg) drawPage(); if (S.view === "list") renderList();
 }
 try { $("autoCheck").checked = localStorage.getItem("en-auto-check") !== "0"; } catch {}

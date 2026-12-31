@@ -23,7 +23,7 @@
 
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
-html, body { height: 100%; margin: 0; overflow: hidden; }
+html, body { height: 100%; margin: 0; overflow: hidden; } html { background: var(--base); } /* newer iPhones take the strip behind the clock from here */
 :root { --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); } /* an iPhone's clock and home line, over a home screen app */
 body { --panel: var(--panel0); background: var(--base); color: var(--ink); font: 400 15px/1.45 var(--sans); --gap: 16px; --top: 72px; --dock: 96px; --side: 328px; --page: 400px;
   --l: 0px; --r: 0px; /* what the docked panels take from the left and the right of the map */
