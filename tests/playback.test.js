@@ -874,6 +874,33 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       how = "gone"; await p.goto("about:blank"); await p.goto(BASE, { waitUntil: "load" }); await p.waitForFunction(() => window.SpotifyLink); await p.fill("#q", "radiohead"); await p.waitForFunction(() => /Couldn't load the whole search/.test(document.querySelector("#hits").textContent), null, { timeout: 5000 });
       how = ""; await p.press("#q", "Enter"); await p.waitForFunction(() => /who=Radiohead/.test(location.hash), null, { timeout: 9000 }); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
+
+    await check("the page opens from the device when the network is too slow to answer", async () => {
+      const http = require("http"), fs = require("fs"), port = PORT + 40; let hang = false; const open = new Set();
+      const srv = http.createServer((q, s) => { const f = q.url.split("?")[0].replace(/\/$/, "/index.html"); if (hang) return open.add(s); fs.readFile(path.join(ROOT, f), (e, b) => { s.writeHead(e ? 404 : 200, { "content-type": /html$/.test(f) ? "text/html" : /css$/.test(f) ? "text/css" : /svg$/.test(f) ? "image/svg+xml" : "text/javascript" }); s.end(e ? "" : b); }); }).listen(port, "127.0.0.1");
+      const ctx = await browser.newContext(), p = await ctx.newPage(), url = `http://127.0.0.1:${port}/`, up = () => p.waitForFunction(() => window.SpotifyLink && /genres/.test(document.querySelector("#count").textContent), null, { timeout: 9000 });
+      try {
+        await p.goto(url, { waitUntil: "load" }); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(() => navigator.serviceWorker.controller); await p.reload({ waitUntil: "load" }); await up(); await p.waitForTimeout(500);
+        hang = true; await p.goto(url + "?again", { waitUntil: "commit", timeout: 9000 }); await up();
+      } finally { await ctx.close(); for (const s of open) s.destroy(); srv.close(); }
+    });
+
+    await check("Space after clicking a button plays or pauses, and a button reached with Tab keeps its Space", async () => {
+      const { p, ctx, errors } = await page(browser), is = l => p.waitForFunction(l => document.querySelector("#dPlay").getAttribute("aria-label") === l, l, { timeout: 5000 });
+      await playSpotifySong(p); await is("Pause"); const kept = () => p.evaluate(() => JSON.parse(localStorage.getItem("en-fav-genres") || "[]").length);
+      await p.waitForSelector("#gFav"); await p.click("#gFav"); expect(await kept() === 1, "not kept"); await p.keyboard.press("Space"); await is("Play"); expect(await kept() === 1, "Space pressed the heart again");
+      await p.keyboard.press("Shift+Tab"); await p.keyboard.press("Tab"); expect(await p.evaluate(() => document.activeElement.id === "gFav"), "Tab went elsewhere"); await p.keyboard.press("Space"); expect(await kept() === 0, "a button reached with Tab doesn't answer Space"); await is("Play");
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("on a phone the hint about whole songs is said in full once, and small buttons are big enough for a finger", async () => {
+      const { p, ctx, errors } = await page(browser, { as: IPHONE }); await playSpotifySong(p);
+      await p.waitForFunction(() => /turn on Spotify or YouTube in Settings/.test(document.querySelector("#toast").textContent), null, { timeout: 8000 });
+      await p.evaluate(() => { document.querySelector("#toast").textContent = ""; }); await p.click("#dWhy"); expect(/in Settings/.test(await p.textContent("#toast")), "a tap doesn't show all of it");
+      await p.goto(BASE + "#rym=shoegaze", { waitUntil: "load" }); await p.waitForSelector(".rymActions .btn.small", { timeout: 15000 }); await p.waitForTimeout(300);
+      const h = await p.evaluate(() => Math.min(...[...document.querySelectorAll(".rymActions .btn.small")].map(b => b.getBoundingClientRect().height))); expect(h >= 40, "a button is " + h + "px high");
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
   } finally {
     await browser.close(); server.kill();
   }
