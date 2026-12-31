@@ -770,6 +770,13 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       expect(await p.$eval("#showMenu", e => e.hidden), "the menu stayed open"); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
+    await check("the strip behind an iPhone's clock has the page's colour, in light and dark, however the theme changes", async () => {
+      const { p, ctx, errors } = await page(browser, { as: IPHONE, home: true }), same = async (want, when) => { const [bar, html, top] = await p.evaluate(() => { const hex = c => "#" + c.match(/\d+/g).slice(0, 3).map(x => (+x).toString(16).padStart(2, "0")).join(""), bg = s => hex(getComputedStyle(document.querySelector(s)).backgroundColor); return [document.querySelector("meta[name=theme-color]").content, bg("html"), bg("#top")]; }); expect(bar === want && html === want && top === want, `${when}: ${bar}, ${html}, ${top}`); };
+      await same("#faf8f7", "light"); await p.emulateMedia({ colorScheme: "dark" }); await p.waitForTimeout(100); await same("#131016", "the phone turned dark");
+      await p.evaluate(() => document.querySelector("#theme").click()); await same("#faf8f7", "light chosen on a dark phone"); await p.reload({ waitUntil: "load" }); await same("#faf8f7", "opened again");
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
     // Spotify's player, faked: how many were made, whether inside a tap, and a device Spotify can forget
     const SDK = `window.__made = []; window.Spotify = { Player: class { constructor() { this.L = {}; this.id = "dev" + __made.length; __made.push({ tap: !!window.__tap }); window.__P = this; } addListener(k, f) { this.L[k] = f; } connect() { setTimeout(() => this.L.ready({ device_id: this.id }), 50); return Promise.resolve(true); }
       disconnect() {} activateElement() {} setVolume() { return Promise.resolve(); } pause() { this.say(true); return Promise.resolve(); } resume() { this.say(false); return Promise.resolve(); } seek() { return Promise.resolve(); } getCurrentState() { return Promise.resolve(window.__gone ? null : this.s || null); }
