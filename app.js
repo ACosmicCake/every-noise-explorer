@@ -652,9 +652,10 @@ function wake() { // lets the page see the sound; playback works without it
       actx.createMediaElementSource(audio).connect(a); a.connect(actx.destination);
       freq = new Uint8Array(a.frequencyBinCount); wav = new Uint8Array(a.fftSize); an = a;
     }
-    if (actx.state === "suspended") actx.resume();
+    if (actx.state !== "running") actx.resume().catch(() => {}); // "suspended", or an iPhone's "interrupted" after a call or a sleep, which would leave previews silent
   } catch {}
 }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && actx && !audio.paused) wake(); });
 // ---------- songs: each genre's example, then the songs Every Noise lists for it (data/songs, loaded as needed)
 const SHARDS = 64; // scripts/build_songs.py uses the same number
 const shards = new Map(); // one request per file, however many genres ask for it; a failed one is asked again next time
@@ -740,17 +741,23 @@ function playClip(g) {
     missed(g, id);
   });
 }
+let offAt = null; // the song the connection went away under: { g, id, turn }
+addEventListener("online", () => { const o = offAt; offAt = null; if (o && o.turn === turn && playing === o.g && failed === o.g && air === "song") { start(o.g); syncPlay(); } });
 function missed(g, id) { // this song can't be heard: say so, and move on if something is meant to follow
   if (!full) audio.pause(); // a source that failed to load leaves the element unpaused, so the bar would show Pause and Play would only pause
-  failed = g; say(keep ? "Nothing can play this song here, not even a preview. Moving on." : "Nothing can play this song here, not even a preview."); syncPlay();
+  failed = g;
+  if (!navigator.onLine) { offAt = { g, id, turn }; say("No internet connection. It plays by itself when the connection is back."); return syncPlay(); } // the next songs wouldn't play either
+  const on = keep && ++misses < 8;
+  say("Nothing can play this song here, not even a preview." + (on ? " Moving on." : keep ? " Stopped after 8 songs in a row: check the connection, then press play." : "")); syncPlay();
+  if (keep && !on) misses = 0;
   const t = turn;
-  if (keep && ++misses < 8) setTimeout(() => { if (t === turn && playing === g && g.track_id === id) fwd.length ? goForward() : stay || g.of ? nextBy(true) : goNext(true); }, 600);
+  if (on) setTimeout(() => { if (t === turn && playing === g && g.track_id === id) fwd.length ? goForward() : stay || g.of ? nextBy(true) : goNext(true); }, 600);
 }
 function start(g) { // from the top of the genre's current song
   if (window.EN_REALM) EN_REALM.pause(); // one sound at a time: a realm's player stops when music starts
   setAir("song"); // an RYM album stops and gives the bar back
   if (!g.songs) { pauseAll(); full = false; return void loadSongs(g).then(() => { if (playing === g && !(g.played && g.played.size)) { start(g); syncPlay(); } }); } // its list first: a checked key artist's song may come before the example; the last song stops meanwhile
-  const id = g.track_id; turn++; failed = null; ytHold = false; peaks.fill(0); clearTimeout(bridgeT); bridge = false; why = ""; g.played = (g.played || new Set()).add(id); loadSongs(g); heardLater(g);
+  const id = g.track_id; turn++; failed = offAt = null; ytHold = false; peaks.fill(0); clearTimeout(bridgeT); bridge = false; why = ""; g.played = (g.played || new Set()).add(id); loadSongs(g); heardLater(g);
   if (g.yt) return ytChosen(g); // a video chosen by hand for this genre
   if (wholeRelease(g)) return clip(g); // a free release plays whole as it is
   if (SP.on() && spId(id) && !(spShort && (YTP.ready() || g.full))) return spStart(g);
@@ -772,7 +779,7 @@ function spStart(g) {
 }
 function ytChosen(g) { // the video is known: no search, so no key is needed
   const id = g.track_id, t = turn; full = true; eng = YTP; SP.pause(); audio.pause(); syncPlay();
-  YTP.start(g.yt).catch(e => { if (t !== turn || playing !== g || g.track_id !== id) return; SpotifyLink.toast(e.message || "YouTube's player didn't start.", true); missed(g, id); say("YouTube wouldn't play this video here. " + (keep ? "Moving on." : "")); });
+  YTP.start(g.yt).catch(e => { if (t !== turn || playing !== g || g.track_id !== id) return; SpotifyLink.toast(e.message || "YouTube's player didn't start.", true); missed(g, id); if (navigator.onLine) say("YouTube wouldn't play this video here. " + (keep ? "Moving on." : "")); });
 }
 function ytStart(g, keepBridge) { // the whole song on YouTube (found ahead, or looked up once and remembered), or the preview if it won't play
   const id = g.track_id, t = turn, on = keepBridge && bridge && !audio.paused; full = true; eng = YTP; SP.pause(); if (!on) audio.pause(); syncPlay();
@@ -1329,7 +1336,7 @@ function syncPlay() {
   $("ytToPreview").hidden = !!(playing && playing.yt); // a video picked by hand has no preview to fall back on
   setIc("dPlayIc", on ? "pause" : "play"); $("dPlay").setAttribute("aria-label", on ? "Pause" : "Play");
   $("dTile").disabled = !g && !last; $("seek").disabled = !g; $("skip").disabled = false; $("prev").disabled = !back.length; { const t = fwd.length ? "Next: the song you stepped back from" : "Next"; $("skip").setAttribute("aria-label", t); $("skip").title = t + " (J)"; if (fwd.length) $("skip").disabled = false; }
-  nowText(g ? failed === g ? "This song can't be played" : failed === "blocked" && g === playing ? "Press play to start" : g.track : last ? last.track : "Pick a genre, any genre", g ? g.artist : last ? last.artist : "or press play for a surprise", g ? g.genre : last ? last.genre : "");
+  nowText(g ? failed === g ? offAt ? g.track : "This song can't be played" : failed === "blocked" && g === playing ? "Press play to start" : g.track : last ? last.track : "Pick a genre, any genre", g ? g.artist : last ? last.artist : "or press play for a surprise", g ? g.genre : last ? last.genre : "");
   petals($("dPetal"), g || last ? SOUND.map(d => (g || bySlug.get(last.g))[d]) : [70, 45, 85, 55, 65], "currentColor");
   $("dTile").setAttribute("aria-label", g ? "Show " + g.genre : last ? "Show " + last.genre : "Nothing playing");
   const b = $("playBtn");
@@ -1368,8 +1375,8 @@ function mediaPlace() { // the computer's own media panel shows how far it is
 }
 setInterval(() => { if (MS && MS.playbackState === "playing") mediaPlace(); }, 5000);
 if (MS) {
-  const SND = { dPlay: "rPlay", skip: "rNext", prev: "rPrev" }, click = id => () => { const b = $(soundBar() ? SND[id] : id); if (b && !b.disabled && !b.hidden) b.click(); };
-  for (const [what, fn] of [["play", click("dPlay")], ["pause", click("dPlay")], ["nexttrack", click("skip")], ["previoustrack", click("prev")],
+  const SND = { dPlay: "rPlay", skip: "rNext", prev: "rPrev" }, click = (id, want) => () => { const b = $(soundBar() ? SND[id] : id); if (b && !b.disabled && !b.hidden && (!want || b.getAttribute("aria-label").startsWith(want))) b.click(); }; // want: a Pause from the lock screen or a headphone never starts what is already paused
+  for (const [what, fn] of [["play", click("dPlay", "Play")], ["pause", click("dPlay", "Pause")], ["nexttrack", click("skip")], ["previoustrack", click("prev")],
     ["seekto", d => barSeek(d.seekTime)], ["seekbackward", d => jump(-(d.seekOffset || 10))], ["seekforward", d => jump(d.seekOffset || 10)]])
     try { MS.setActionHandler(what, fn); } catch {}
 }
@@ -2376,7 +2383,7 @@ function soundBar() { return air === "sound" || !air && inRealm(); } // the bar 
 // says the archive is there, and its code and archive load only when the mode is opened. Laid out like the other modes: its choices in the Filters panel, the
 // genres where the map would be, a genre's albums in the right-hand panel, and the search box searches its genres.
 let rymTint = null, rymQ = "", rymAsked = null, rymWant = false;
-const RYM_V = "20261228g";
+const RYM_V = "20261231c";
 const loadRym = () => rymAsked ||= new Promise((ok, no) => {
   if (window.RYMMode) return ok();
   const css = el("link", { rel: "stylesheet", href: "rym.css?v=" + RYM_V }), s = el("script", { src: "rym.js?v=" + RYM_V });
@@ -3020,7 +3027,7 @@ document.addEventListener("pointerdown", e => { if (menuOpen() && !e.target.clos
 let realmAsked = null;
 const loadRealms = () => realmAsked = realmAsked || new Promise((ok, no) => {
   document.head.append(el("link", { rel: "stylesheet", href: "realms.css?v=20261231a" }));
-  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261228f", async: false }); // in this order
+  const lic = el("script", { src: "data/realms/licenses.js?v=20261207g", async: false }), s = el("script", { src: "realms.js?v=20261231c", async: false }); // in this order
   s.onload = () => ok(); s.onerror = lic.onerror = () => { realmAsked = null; s.remove(); lic.remove(); no(); };
   document.head.append(lic, s);
 });

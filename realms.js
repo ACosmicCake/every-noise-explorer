@@ -263,21 +263,24 @@ function ytApi() {
 async function startYT(it, h) {
   const box = el("div"); $("rEmbed").replaceChildren(box); $("rEmbed").hidden = false; document.body.setAttribute("data-rembed", "yt");
   try { await ytApi(); } catch (e) { if (cur === it) { toast(e.message, true); fail(it); } return; }
-  if (cur !== it) return;
+  if (cur !== it || !box.isConnected) return; // something else, or the same one asked for again, took over meanwhile
   ytp = new YT.Player(box, { host: "https://www.youtube-nocookie.com", videoId: h.yt, playerVars: { autoplay: held ? 0 : 1, start: h.start || undefined, end: h.end || undefined, playsinline: 1, rel: 0 },
-    events: { onReady: e => { e.target.setVolume(Math.round(audio.volume * 100)); if (!held) e.target.playVideo(); }, onStateChange: e => { if (cur !== it) return; if (e.data === 0) ended(); if (e.data === 1) misses = 0; sync(); }, onError: e => { if (cur === it) fail(it, "YouTube error " + e.data); } } });
+    events: { onReady: e => { e.target.setVolume(Math.round(audio.volume * 100)); if (held) { e.target.pauseVideo(); setTimeout(() => { if (cur === it) held = false; }, 3000); } else e.target.playVideo(); sync(); }, onStateChange: e => { if (cur !== it) return; if (e.data === 1 && held) { held = false; return e.target.pauseVideo(); } /* paused while it was loading: it stays quiet */ if (e.data === 0) ended(); if (e.data === 1) misses = 0; sync(); }, onError: e => { if (cur === it) fail(it, "YouTube error " + e.data); } } });
 }
-const isPaused = () => !cur ? true : ytp && ytp.getPlayerState ? ytp.getPlayerState() !== 1 && ytp.getPlayerState() !== 3 : frame ? false : audio.paused;
+const ytLoading = () => !!cur && !frame && !!how(cur) && !!how(cur).yt && !(ytp && ytp.getPlayerState) && !failed;
+const isPaused = () => !cur ? true : ytLoading() ? held : ytp && ytp.getPlayerState ? ytp.getPlayerState() !== 1 && ytp.getPlayerState() !== 3 : frame ? false : audio.paused;
 function toggle() {
   if (!cur) return surprise();
   if (!canPlay(cur)) return;
   const h = how(cur);
   if (h.audio) { if (audio.paused) { pauseMusic(); if (failed) return playItem(cur, null, true); audio.play().catch(() => fail(cur)); } else audio.pause(); }
-  else if (ytp && ytp.getPlayerState) { if (isPaused()) { pauseMusic(); ytp.playVideo(); } else ytp.pauseVideo(); }
+  else if (failed) return playItem(cur, null, true);
+  else if (ytLoading()) { held = !held; if (!held) pauseMusic(); } // Play or Pause before the video is there: kept for when it is
+  else if (ytp && ytp.getPlayerState) { if (isPaused()) { pauseMusic(); held = false; ytp.playVideo(); } else ytp.pauseVideo(); }
   else if (frame) stopAll(), cur = null; // a source's own player has its own controls; this closes it
   sync();
 }
-function pause() { if (!cur) return; held = true; audio.pause(); if (ytp && ytp.pauseVideo) ytp.pauseVideo(); if (frame) { stopAll(); cur = null; } sync(); }
+function pause() { if (!cur) return; held = ytLoading() || !!ytp && !!ytp.getPlayerState && [-1, 3].includes(ytp.getPlayerState()); audio.pause(); if (ytp && ytp.pauseVideo) ytp.pauseVideo(); if (frame) { stopAll(); cur = null; } sync(); }
 async function next(auto) { // the next item in the node, then a node not heard yet
   if (!auto) misses = 0;
   if (EN_MUSIC.next()) return; // what you queued comes first

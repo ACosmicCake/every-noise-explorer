@@ -1034,7 +1034,7 @@
     if (!d || typeof d !== "object") return;
     const y = p.yt; y.heard = true;
     const i = d.info;
-    if (d.event === "onReady") ytSend(p, "playVideo");
+    if (d.event === "onReady") ytSend(p, p.hush ? "pauseVideo" : "playVideo");
     if (d.event === "onError") return ytBad(p);
     if (!i || typeof i !== "object") return;
     if (typeof i.currentTime === "number") { y.t = i.currentTime; y.at = performance.now(); }
@@ -1044,6 +1044,8 @@
     if (i.videoData && i.videoData.title) y.title = i.videoData.title;
     if (typeof i.playerState === "number") {
       y.state = i.playerState;
+      if (i.playerState === 2) p.hush = false;
+      if (i.playerState === 1 && p.hush) { p.hush = false; return ytSend(p, "pauseVideo"); } // paused while it was still loading: it stays quiet
       const on = i.playerState === 1 || i.playerState === 3;
       if (i.playerState === 1) { bad = 0; if (p.msg === LATE) p.msg = ""; }
       if (i.playerState !== -1 && on !== p.playing) { p.playing = on; announce(); }
@@ -1275,6 +1277,13 @@
       return;
     }
     note(p, "Starting…");
+    const noCard = () => { // Spotify's player can't come up (blocked, or no connection): the same album from elsewhere, or a word about it
+      if (state.player !== p || p.begun || p.kickEnd || !p.playing) return;
+      const other = ytOf(a) ? "youtube" : a.deezer && a.deezer.id ? "deezer" : "";
+      if (other && navigator.onLine) { play(g, a, other); return note(state.player, "Spotify's player didn't load, so this comes from " + (other === "youtube" ? "YouTube" : "Deezer")); }
+      p.playing = false; p.stalled = true; note(p, navigator.onLine ? "Spotify's player didn't load. Press play to try again" : "No internet connection. Press play when it is back");
+    };
+    setTimeout(noCard, 15000); // it loaded, but never said it was ready
     window.SpotifyEmbed.api().then(A => {
       if (state.player !== p) return;
       A.createController(spot, { uri: "spotify:album:" + a.spotify.id, width: "100%", height: PHONE ? 152 : 80, theme: "dark" }, c => {
@@ -1324,7 +1333,7 @@
           if (on !== p.playing || msg !== p.msg || prev !== p.preview) { p.playing = on; p.msg = msg; p.preview = prev; announce(); if (PHONE) { const n = playerBox() && playerBox().querySelector(".rymPlayHead small"); if (n) n.textContent = msg || "Playing"; } }
         });
       });
-    }, () => note(p, "Couldn't load Spotify's player."));
+    }, noCard);
   }
   function whichSong(p, d) { // the song playing in a Spotify album, from its length: { i } into p.songs
     if (!p.songs || !d || !(d.duration > 31000) || /^spotify:track:/.test(p.track || "") && !p.songs.some(t => t.uri === p.track)) return; // previews all last 30 s
@@ -1399,7 +1408,7 @@
       if (p.playing) { p.playing = false; clearTimeout(p.kick); try { p.ctl.pause(); } catch {} } else p.restart();
       announce(); return;
     }
-    if (p.ctl && p.stalled) return play(p.g, p.a, p.type); // Spotify's card stopped answering: a new one
+    if (p.stalled) return play(p.g, p.a, p.type); // Spotify's card stopped answering: a new one
     if (p.ctl) { p.playing = !p.playing; p.byHand = !p.playing; if (p.playing) { p.moved = Date.now(); p.nudged = false; } p.ctl.togglePlay(); announce(); return; } // the state first: Spotify can answer before togglePlay returns
     if (p.type === "spotify" && IN_APP && window.Sp && window.Sp.remote) { // the album plays in the Spotify app: pause or go on there
       (p.playing ? window.Sp.remote.pause() : window.Sp.remote.resume()).catch(e => note(p, (e && e.message) || "Spotify didn't answer"));
@@ -1407,7 +1416,7 @@
     }
     if (p.type === "youtube" && p.frame && p.frame.contentWindow) {
       p.frame.contentWindow.postMessage(JSON.stringify({ event: "command", func: p.playing ? "pauseVideo" : "playVideo", args: [] }), "*");
-      p.playing = !p.playing; announce(); return;
+      p.playing = !p.playing; p.hush = !p.playing && p.yt.state !== 1 && p.yt.state !== 2; announce(); return;
     }
     stopPlayer(); // Deezer's player can't be paused from outside: stop, and play again from the start
   }

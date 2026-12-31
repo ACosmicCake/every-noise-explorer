@@ -816,6 +816,43 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       expect(asked.length === 1 && asked[0].get("code") === "THE.CODE" && asked[0].get("code_verifier").length > 40, "asked " + asked); expect(await app.p.evaluate(() => !localStorage.getItem("en-sp-pending")), "the sign-in can be used twice");
       expect(!app.errors.concat(saf.errors).length, app.errors.concat(saf.errors).join("; ")); await app.ctx.close(); await saf.ctx.close();
     });
+
+    // what plays when something fails, and what a pause is worth while something still loads
+    await check("RYM: when Spotify's album player can't load, the album comes from YouTube, or the bar says so and Play tries again", async () => {
+      const { p, ctx, errors } = await page(browser, { storage: { "en-sp-embed": "1" } }); let asked = 0;
+      await ctx.route(/^https:\/\/open\.spotify\.com\/embed\/iframe-api/, r => { asked++; return r.abort(); });
+      await p.goto(BASE + "#mode=rym", { waitUntil: "load" }); await p.waitForFunction(() => window.RYMMode && RYMMode.loaded(), null, { timeout: 30000 });
+      const start = yt => p.evaluate(async yt => { for (const g of RYMMode.list()) { if (!g.n) continue; await RYMMode.full(g.slug); const a = g.albums.find(a => a.spotify && a.spotify.id && a.spotify_playable !== false && !(a.deezer && a.deezer.id) && !!(a.youtube && (a.youtube.id || a.youtube.list)) === yt); if (a) { const f = s => String(s || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim(); return !!RYMMode.playOn(g.slug, "a|" + g.slug + "|" + f(a.artist) + "|" + f(a.album)); } } return false; }, yt);
+      expect(await start(true), "no album on both"); await p.waitForFunction(() => /comes from YouTube/.test(document.querySelector("#dWhy").textContent) && !!document.querySelector(".rymYtv iframe"), null, { timeout: 8000 });
+      expect(await start(false), "no album on Spotify alone"); await p.waitForFunction(() => /Press play to try again/.test(document.querySelector("#dWhy").textContent) && document.querySelector("#dPlay").getAttribute("aria-label") === "Play", null, { timeout: 8000 });
+      const was = asked; await p.click("#dPlay"); await p.waitForTimeout(500); expect(asked > was, "Play didn't try again");
+      expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("with no internet a song waits instead of running through the list, and plays when the connection is back", async () => {
+      const { p, ctx, errors } = await page(browser); await playSpotifySong(p); await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause");
+      await p.evaluate(() => new Promise(ok => setTimeout(ok, 500))); let off = true; await ctx.route(/^https:\/\/(p\.scdn\.co|audio-ssl\.itunes\.apple\.com)\//, r => off ? r.abort() : r.fallback()); await ctx.setOffline(true);
+      await p.click("#skip"); await p.waitForFunction(() => /No internet connection/.test(document.querySelector("#dWhy").textContent), null, { timeout: 8000 });
+      const song = await p.textContent("#dTrack"); await p.waitForTimeout(1800); expect(await p.textContent("#dTrack") === song && !/can't/.test(song), "it went on to " + await p.textContent("#dTrack"));
+      off = false; await ctx.setOffline(false); await p.waitForFunction(() => document.querySelector("#dPlay").getAttribute("aria-label") === "Pause", null, { timeout: 5000 });
+      expect(await p.textContent("#dTrack") === song, "another song plays"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+
+    await check("Pause on the lock screen never starts music, and Play never pauses it", async () => {
+      const { p, ctx } = await page(browser); await ctx.addInitScript(() => { const h = window.__ms = {}; navigator.mediaSession.setActionHandler = (k, f) => { h[k] = f; }; });
+      await p.goto("about:blank"); await playSpotifySong(p); const is = l => p.waitForFunction(l => document.querySelector("#dPlay").getAttribute("aria-label") === l, l, { timeout: 5000 }), press = async k => { await p.evaluate(k => __ms[k](), k); await p.waitForTimeout(300); };
+      await is("Pause"); await press("play"); await is("Pause"); await press("pause"); await is("Play"); await press("pause"); await is("Play"); await press("play"); await is("Pause"); await ctx.close();
+    });
+
+    await check("a sound's video paused while it was still loading stays quiet, and Play starts it", async () => {
+      const { p, ctx, errors } = await page(browser);
+      await p.evaluate(() => { window.__v = []; class Player { constructor(d, o) { this.e = o.events; this.s = -1; __v.push(this); setTimeout(() => { this.getPlayerState = () => this.s; this.e.onReady({ target: this }); if (o.playerVars.autoplay) this.set(1); }, 900); } set(s) { this.s = s; this.e.onStateChange({ data: s, target: this }); } setVolume() {} playVideo() { this.set(1); } pauseVideo() { this.set(2); } destroy() {} } window.YT = { Player }; });
+      await p.click("[data-realm=instruments]"); await p.waitForFunction(() => window.EN_REALM && document.body.dataset.realm === "instruments");
+      expect(await p.evaluate(async () => { await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "data/realms/instruments/nodes.js"; s.onload = ok; s.onerror = no; document.head.append(s); }).catch(() => {}); for (let n = 0; n < 60 && !__v.length; n++) { EN_REALM.key("x"); await new Promise(r => setTimeout(r, 150)); } if (!__v.length || __v.at(-1).getPlayerState) return false; EN_REALM.pause(); return true; }), "no sound from YouTube came up"); // music starts, say, before its video is there
+      const is = l => p.waitForFunction(l => document.querySelector("#rPlay").getAttribute("aria-label") === l, l, { timeout: 5000 });
+      await is("Play"); await p.waitForTimeout(1300); expect(await p.evaluate(() => __v.at(-1).s !== 1), "it plays although it was paused");
+      await p.click("#rPlay"); await is("Pause"); expect(await p.evaluate(() => __v.at(-1).s === 1), "Play did nothing"); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
   } finally {
     await browser.close(); server.kill();
   }
