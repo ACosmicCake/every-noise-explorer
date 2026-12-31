@@ -144,7 +144,7 @@ async function saveMany(list, step) { // list: { id, title, artist }, newest fir
   return out;
 }
 const manySay = r => [r.added ? `${r.added} ${r.added === 1 ? "song" : "songs"} added to Liked Songs.` : r.error ? "" : "Nothing to add.", r.had ? `${r.had} already there.` : "", r.none ? `${r.none} not found on Spotify.` : "", r.error ? "It stopped early: " + r.error : ""].filter(Boolean).join(" ");
-const later = e => e.kind === "network" || e.kind === 429 || e.kind >= 500; // no internet, or Spotify is busy: worth trying again
+const later = e => ![400, 404, "id"].includes(e.kind); // worth trying again: no internet, Spotify busy, or a link that has to be made again. Only a song Spotify doesn't know is given up
 
 // ---------- the player: the Spotify app on this phone, steered by Spotify Connect
 let cur = "", ahead = [], device = "", st = { paused: true, pos: 0, dur: 0, at: 0 }, begun = false, watch = 0, hidden = false;

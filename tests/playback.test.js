@@ -257,8 +257,19 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       const said = re => p.waitForFunction(s => new RegExp(s).test(document.querySelector("#toast").textContent), re, { timeout: 5000 });
       await playSpotifySong(p); await p.click("#dSave"); await said("It will be tried again"); no = 0; await p.evaluate(() => dispatchEvent(new Event("online"))); await said("is in Spotify's Liked Songs now"); expect(puts.length === 1, "saved " + puts);
       await p.evaluate(() => SpotifyLink.open()); await p.click("#catchUp"); await said("added to Liked Songs"); expect(puts.includes("k".repeat(22)) && !puts.includes("h".repeat(22)), "sent " + puts);
-      dead = true; await p.evaluate(() => SpotifyLink.like({ track: "x", artist: "y", track_id: "n".repeat(22) })); await p.waitForFunction(() => !SpotifyLink.linked()); 
+      dead = true; await p.evaluate(() => SpotifyLink.like({ track: "x", artist: "y", track_id: "n".repeat(22) })); await p.waitForFunction(() => !SpotifyLink.linked());
+      expect(await p.evaluate(() => localStorage.getItem("en-like-later").includes("n".repeat(22))), "a like made as the link expired was forgotten");
       expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
+    await check("likes that wait survive the link to Spotify expiring, and go when it is made again", async () => {
+      const wait = ["a", "b", "c"].map(c => ({ id: c.repeat(22), title: "Song " + c, artist: "Someone" })), tok = { access: "x", refresh: "y", expires: 0, id: "0".repeat(32), scope: "user-library-modify user-library-read" };
+      const { p, ctx, errors } = await page(browser, { storage: { "en-like-later": JSON.stringify(wait), "en-sp-token": JSON.stringify(tok) } }), puts = [], left = () => p.evaluate(() => JSON.parse(localStorage.getItem("en-like-later")).length); let how = [503, {}];
+      const json = (r, status, x) => r.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(x) }), again = () => p.evaluate(() => dispatchEvent(new Event("online")));
+      await ctx.route(/^https:\/\/accounts\.spotify\.com\//, r => json(r, ...how)); await ctx.route(/^https:\/\/api\.spotify\.com\//, r => { if (r.request().method() === "PUT") puts.push(r.request().url()); return json(r, 200, {}); });
+      await again(); await p.waitForTimeout(2200); expect(await left() === 3, "Spotify's sign-in was busy: " + await left() + " of 3 likes left");
+      how = [400, { error: "invalid_grant" }]; await again(); await p.waitForFunction(() => !SpotifyLink.linked(), null, { timeout: 5000 }); await p.waitForTimeout(300); expect(await left() === 3, "the link expired: " + await left() + " of 3 likes left");
+      await p.evaluate(t => localStorage.setItem("en-sp-token", JSON.stringify({ ...t, expires: Date.now() + 36e5 })), tok); await p.reload({ waitUntil: "load" }); await p.waitForFunction(() => window.SpotifyLink); await again(); await p.waitForFunction(() => localStorage.getItem("en-like-later") === "[]", null, { timeout: 9000 });
+      expect(puts.length === 3, "saved " + puts.length); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
     await check("RYM: without a linked account the heart keeps the album and says why Spotify's + can't save", async () => {
       const { p, ctx } = await rymAlbum(false);
