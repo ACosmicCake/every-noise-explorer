@@ -72,7 +72,7 @@ body[data-rembed=yt] #rEmbed iframe { aspect-ratio: 16 / 9; height: auto; max-he
 
 @media (max-width: 900px) {
   :is(#rPanel, #rFilters) { left: 0; right: 0; top: auto; width: auto; max-height: 52dvh; border: 0; border-top: 1px solid var(--line); border-radius: 22px 22px 0 0; box-shadow: 0 -10px 40px rgb(0 0 0 / .16); }
-  #rDock { grid-template: "embed embed embed" auto "now ctl side" var(--dock) / minmax(0, 1fr) auto auto; }
+  #rDock { grid-template: "embed embed embed" auto "now ctl side" calc(var(--dock) - var(--sb)) / minmax(0, 1fr) auto auto; }
   #rDock .wave, #rAny { display: none; }
 }
 @media (max-width: 560px) { #rPrev, #rFav { display: none; } }

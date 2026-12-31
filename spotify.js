@@ -17,6 +17,10 @@ let token = read(localStorage, K.tok);
 const E = window.SpotifyEmbed || null, card = () => !!E && E.on() && !on(); // Spotify's own player in the bar, see embed.js
 const saved = new Map(); // track id -> boolean, for this visit
 let notice = "", busy = false, current = null;
+// iPhone and iPad (an iPad says it is a Mac, but has a touch screen). There, an app on the home screen has its own storage and
+// cookies, apart from Safari's, and Spotify's player starts only from inside a tap
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const HOME = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
 
 class SpotifyError extends Error { constructor(msg, kind) { super(msg); this.kind = kind; } }
 const linked = () => !!token;
@@ -35,7 +39,9 @@ const challenge = async v => b64url(await crypto.subtle.digest("SHA-256", new Te
 
 async function authorizeUrl(id, full) {
   const verifier = random(48), state = random(16);
-  if (!write(sessionStorage, K.pend, { verifier, state, id, uri: redirectUri(), hash: location.hash }))
+  const p = { verifier, state, id, uri: redirectUri(), hash: location.hash, at: Date.now() };
+  write(localStorage, K.pend, p); // also here: a home screen app can be closed and opened again while you sign in, which empties the other one
+  if (!write(sessionStorage, K.pend, p))
     throw new SpotifyError("This browser is blocking storage, so sign-in can't work here.");
   return AUTH + "?" + new URLSearchParams({
     client_id: id, response_type: "code", redirect_uri: redirectUri(), state, scope: full ? SCOPES + " " + PLAY_SCOPES : SCOPES,
@@ -220,15 +226,21 @@ async function check(id) {
 
 // ---------- returning from Spotify (runs before app.js reads the address) ----------
 const back = new URLSearchParams(location.search);
-const pend = read(sessionStorage, K.pend);
+const waiting = () => { const p = read(localStorage, K.pend); return p && Date.now() - p.at < 15 * 60000 ? p : null; }; // a sign-in that was started here and hasn't come back
+let pend = read(sessionStorage, K.pend), carry = ""; // carry: the code to take to the home screen app, when Spotify came back to Safari instead
+if (back.has("state") && !(pend && pend.state === back.get("state"))) pend = waiting() || pend;
 const returning = back.has("state") && (back.has("code") || back.has("error"));
 if (returning) {
   write(sessionStorage, K.pend, null); // single use
+  if (pend && back.get("state") === pend.state) write(localStorage, K.pend, null);
   history.replaceState(null, "", location.pathname + ((pend && pend.hash) || ""));
   finish();
 }
 async function finish() {
-  if (!pend || back.get("state") !== pend.state) { notice = "That sign-in didn't start here, so it was ignored. Try linking again."; return after(); }
+  if (!pend || back.get("state") !== pend.state) {
+    if (IOS && !HOME && back.has("code")) { carry = back.get("state") + "." + back.get("code"); return after(true); }
+    notice = "That sign-in didn't start here, so it was ignored. Try linking again."; return after();
+  }
   if (back.has("error")) {
     const e = back.get("error");
     notice = e === "access_denied" ? "You cancelled the Spotify link." :
@@ -248,7 +260,15 @@ async function finish() {
   } catch (e) { notice = e.message; }
   busy = false; after();
 }
-function after() { const go = () => { render(); if (notice) open(); }; document.readyState === "loading" ? addEventListener("DOMContentLoaded", go) : go(); }
+// The other half of that: the home screen app takes the code Safari was given. Only the sign-in started here fits it
+function takeCode(text) {
+  const p = waiting(), at = text.trim().indexOf("."), state = text.trim().slice(0, at), code = text.trim().slice(at + 1);
+  if (!p) { notice = "That sign-in is too old. Press Link Spotify again."; return render(); }
+  if (at < 1 || !code || state !== p.state) { notice = "That isn't the code for this sign-in. Copy it again in Safari, or start over with Link Spotify."; return render(); }
+  pend = p; write(localStorage, K.pend, null); write(sessionStorage, K.pend, null);
+  back.delete("error"); back.set("state", state); back.set("code", code); render(); return finish();
+}
+function after(show) { const go = () => { render(); if (notice || show) open(); }; document.readyState === "loading" ? addEventListener("DOMContentLoaded", go) : go(); }
 
 // ---------- toast ----------
 let toastTimer = 0;
@@ -264,40 +284,60 @@ function toast(msg, bad, undo) { // undo: puts back what was just taken out
 // ---------- full songs: Spotify's own player, running in this page ----------
 const can = () => !!token && (token.scope || "").split(" ").includes("streaming");
 let full = (() => { try { return localStorage.getItem("en-sp-full") !== "0"; } catch { return true; } })();
-let sdk = null, device = "", ready = null, broken = "", st = { paused: true, pos: 0, dur: 0, at: 0 }, want = "", cur = "", old = "", begun = false, over = false, watch = 0, vol = .8;
+let sdk = null, device = "", ready = null, passing = false, sdkJs = null, broken = "", st = { paused: true, pos: 0, dur: 0, at: 0 }, want = "", cur = "", old = "", begun = false, over = false, watch = 0, vol = .8;
 const on = () => full && can() && !broken;
-function setFull(v) { full = v; broken = ""; try { localStorage.setItem("en-sp-full", v ? "1" : "0"); } catch {} if (on()) boot().catch(() => {}); if (P.onswitch) P.onswitch(); render(); }
+function setFull(v) { full = v; broken = ""; try { localStorage.setItem("en-sp-full", v ? "1" : "0"); } catch {} if (on()) ahead(); if (P.onswitch) P.onswitch(); render(); }
 function stopPlayer() { clearTimeout(watch); if (sdk) sdk.disconnect(); sdk = null; device = ""; ready = null; st = { paused: true, pos: 0, dur: 0, at: 0 }; }
-function fatal(msg) { const was = on(); broken = msg; clearTimeout(watch); stopPlayer(); if (was) toast(msg + " Playing 30-second previews instead.", true); render(); }
+function fatal(msg, pass) { const was = on(); broken = msg; passing = !!pass; /* worth another try later */ clearTimeout(watch); stopPlayer(); if (was) toast(msg + " Playing 30-second previews instead.", true); render(); }
+function loadSdk() { // Spotify's script, once
+  if (window.Spotify && window.Spotify.Player) return Promise.resolve();
+  return sdkJs ||= new Promise((res, rej) => {
+    window.onSpotifyWebPlaybackSDKReady = res;
+    const s = el("script", { src: "https://sdk.scdn.co/spotify-player.js", async: true });
+    s.onerror = () => { s.remove(); sdkJs = null; rej(new Error()); };
+    document.head.append(s);
+  });
+}
+const ahead = () => { (IOS ? loadSdk() : boot()).catch(() => {}); }; // so the first click can start it. On an iPhone the player itself is made in the tap (wake), or it stays silent
 function boot() { // resolves once this page is a Spotify device
   return ready ||= new Promise((res, rej) => {
-    const no = msg => { fatal(msg); rej(new SpotifyError("", "fatal")); };
-    const timer = setTimeout(() => { if (!device) no("Spotify's player didn't start."); }, 15000);
+    const no = (msg, pass) => { clearTimeout(timer); fatal(msg, pass); rej(new SpotifyError("", "fatal")); };
+    const timer = setTimeout(() => { if (!device) no("Spotify's player didn't start.", true); }, 15000);
     const make = () => {
       if (!token) return no("Spotify isn't linked.");
       if (sdk) try { sdk.disconnect(); } catch {} // the one that dropped out: two players here would fight over the song
       sdk = new Spotify.Player({ name: "Every Noise Explorer", volume: vol, getOAuthToken: cb => accessToken().then(cb, () => {}) });
-      sdk.addListener("ready", d => { device = d.device_id; clearTimeout(timer); res(); });
-      sdk.addListener("not_ready", () => { device = ""; ready = null; if (want && begun && !st.paused) gone(); });
+      const mine = sdk; // one that was let go may still report
+      sdk.addListener("ready", d => { if (sdk !== mine) return; device = d.device_id; clearTimeout(timer); res(); });
+      sdk.addListener("not_ready", () => { if (sdk !== mine) return; device = ""; ready = null; if (want && begun && !st.paused) gone(); });
       sdk.addListener("initialization_error", () => no("This browser can't run Spotify's player."));
       sdk.addListener("authentication_error", () => no("Spotify didn't accept the permission to play. Link again."));
       sdk.addListener("account_error", () => no("Full songs need Spotify Premium."));
       sdk.addListener("playback_error", () => fail());
       sdk.addListener("autoplay_failed", () => { st.paused = true; if (P.onchange) P.onchange(); toast("Press play to start."); clearTimeout(watch); });
-      sdk.addListener("player_state_changed", changed);
-      sdk.connect().then(ok => { if (!ok) no("Spotify's player couldn't connect."); });
+      sdk.addListener("player_state_changed", s => { if (sdk === mine) changed(s); });
+      sdk.connect().then(ok => { if (!ok) no("Spotify's player couldn't connect.", true); });
     };
-    if (window.Spotify && window.Spotify.Player) return make();
-    window.onSpotifyWebPlaybackSDKReady = make;
-    const s = el("script", { src: "https://sdk.scdn.co/spotify-player.js", async: true });
-    s.onerror = () => { s.remove(); clearTimeout(timer); no("Couldn't load Spotify's player."); };
-    document.head.append(s);
+    if (window.Spotify && window.Spotify.Player) return make(); // at once, so it is still inside the tap
+    loadSdk().then(make, () => no("Couldn't load Spotify's player.", true));
   });
 }
 const now = () => st.paused ? st.pos : Math.min(st.dur || Infinity, st.pos + Date.now() - st.at);
 function fail() { clearTimeout(watch); if (!want || begun) return; want = ""; st = { paused: true, pos: 0, dur: 0, at: 0 }; if (sdk) sdk.pause().catch(() => {}); if (P.onfail) P.onfail(); }
 let lost = false; // the song left this player, so there is nothing here to go on with: play starts it again where it was
 function gone() { lost = true; st = { ...st, pos: now(), paused: true, at: Date.now() }; if (P.onchange) P.onchange(); }
+// Back on screen. An iPhone puts a home screen app to sleep, which cuts its player off without a word: Spotify no longer knows
+// this device, so songs failed or fell back to previews until the app was closed. A paused player is dropped, and the next
+// tap makes a new one that goes on where the song was; one that should be playing is asked whether it still is
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (broken && passing) { broken = ""; passing = false; if (can() && full) ahead(); render(); }
+  if (!IOS || !sdk || !device) return;
+  if (!st.paused) { const mine = sdk; mine.getCurrentState().then(s => { if (sdk === mine && begun && !st.paused) changed(s); }, () => {}); }
+  else if (hiddenAt && Date.now() - hiddenAt > 30000) { renew(); if (want && begun && !over) gone(); }
+});
+function renew() { if (sdk) try { sdk.disconnect(); } catch {} sdk = null; device = ""; ready = null; }
 function changed(s) {
   if (!want) return;
   if (!s) return gone(); // playback moved to another device
@@ -320,9 +360,9 @@ async function startSong(id, from = 0) {
     await boot();
     if (want !== id || st.paused) return;
     const go = () => api("PUT", "/me/player/play?" + new URLSearchParams({ device_id: device }), false, { uris: ["spotify:track:" + id], ...(from ? { position_ms: Math.round(from) } : {}) });
-    for (let n = 0; ; n++) { // a new device can take a moment before Spotify knows it
+    for (let n = 0, again = false; ; n++) { // a new device can take a moment before Spotify knows it
       try { await go(); break; }
-      catch (e) { if (e.kind !== 404 || n >= 3) throw e; await new Promise(r => setTimeout(r, 500 + n * 500)); if (want !== id) return; }
+      catch (e) { if (e.kind !== 404 || n >= 3 && again) throw e; if (n >= 3) { again = true; n = -1; renew(); await boot(); if (want !== id) return; continue; } /* Spotify has forgotten this player: a new one */ await new Promise(r => setTimeout(r, 500 + n * 500)); if (want !== id) return; }
     }
     if (want === id && st.paused && !begun) sdk.pause().catch(() => {});
     if (want === id && !begun) watch = setTimeout(() => { if (want === id) fail(); }, 8000);
@@ -360,7 +400,7 @@ const P = {
   paused: () => by.paused(), begun: () => by.begun(), pos: () => by.pos(), dur: () => by.dur(),
   pause() { by.pause(); }, resume() { by.resume(); }, seek(s) { by.seek(s); },
   volume(v) { vol = v; if (sdk) sdk.setVolume(v).catch(() => {}); },
-  wake() { if (on() && sdk && sdk.activateElement) sdk.activateElement(); }, // must run inside a click
+  wake() { if (!on()) return; if (IOS && !ready) boot().catch(() => {}); if (sdk && sdk.activateElement) sdk.activateElement(); }, // must run inside a click
   warm(id) { if (!on() && E && E.on()) E.warm(id); }, // a song about to be clicked: Spotify's card is made ahead, holding it
 };
 let hinted = false, short = false;
@@ -370,7 +410,7 @@ if (E) Object.assign(E, {
   onlength(ms) {
     short = ms > 0 && ms < 31000; if (!short) return;
     if (P.onshort && window.YouTubePlayer && window.YouTubePlayer.ready()) return P.onshort(); // whole songs from YouTube instead
-    if (!hinted) { hinted = true; toast("Spotify is playing a preview. For whole songs, log in to Spotify, or add YouTube: use Spotify in Settings, at the top right."); }
+    if (!hinted) { hinted = true; toast(IOS ? "Spotify's player gives only previews on an iPhone or iPad. For whole songs, link your account or add YouTube in Settings." : "Spotify is playing a preview. For whole songs, log in to Spotify, or add YouTube: use Spotify in Settings, at the top right."); }
   },
 });
 function setCard(v) { E.set(v); hinted = short = false; if (P.onswitch) P.onswitch(); render(); }
@@ -443,6 +483,12 @@ function dialogBody() {
   const ext = (t, href) => el("a", { textContent: t, href, target: "_blank", rel: "noopener" });
   const note = notice ? [el("p", { className: "spNote", textContent: notice, role: "alert" })] : [];
   if (busy) return [el("p", { textContent: "Finishing the link…" })];
+  if (carry && !linked()) {
+    const b = el("button", { className: "primary", textContent: "Copy the code" }); b.onclick = () => copyText(b, carry);
+    return [...note, el("p", { className: "lead", textContent: "One more step: take this to the app" }),
+      el("p", { textContent: "Spotify came back to Safari, and the app on your home screen can't see that. Copy this code, open Every Noise from your home screen, and paste it under Settings. It works once, for a few minutes." }),
+      el("span", { className: "spUri" }, el("code", { textContent: carry })), el("div", { className: "spRow" }, b)];
+  }
   if (linked()) {
     const un = el("button", { textContent: "Unlink" }); un.onclick = () => forget();
     return [...note, el("p", { textContent: token.name ? `Linked as ${token.name}.` : "Your Spotify account is linked." }),
@@ -463,13 +509,19 @@ function dialogBody() {
       el("p", { textContent: "Sign in with your own account to save songs and play them in full here. It works once your friend has added your Spotify email to their app, and full songs need Premium." }),
       el("div", { className: "spRow" }, go), no, el("p", { className: "hint", textContent: "You sign in on Spotify's own page. Neither this page nor your friend sees your password, and this browser remembers the link." })];
   }
+  const paste = [];
+  if (IOS && HOME && waiting()) {
+    const code = el("input", { id: "spCode", type: "text", autocomplete: "off", spellcheck: false, placeholder: "Code from Safari", value: ($("spCode") && $("spCode").value) || "" }), use = el("button", { className: "primary", textContent: "Finish linking" });
+    code.setAttribute("aria-label", "Code from Safari"); use.onclick = () => takeCode(code.value); code.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); takeCode(code.value); } };
+    paste.push(el("p", { className: "lead", textContent: "Did Spotify open in Safari?" }), el("p", { textContent: "Copy the code shown there and paste it here to finish linking this app." }), el("div", { className: "spRow" }, code, use));
+  }
   const input = el("input", { id: "spId", type: "text", autocomplete: "off", spellcheck: false, placeholder: "Client ID", value: ($("spId") && $("spId").value) || clientId() });
   input.setAttribute("aria-label", "Client ID");
   input.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); start(); } };
   input.onpaste = () => setTimeout(() => { if (okClient(input.value.trim())) go.focus(); });
   const fullBox = el("input", { id: "spFull", type: "checkbox", checked: !($("spFull") && $("spFull").checked === false) }); fullBox.setAttribute("role", "switch");
   go.onclick = () => start();
-  const was = $("spOwn"), own = el("details", { id: "spOwn", className: "spOwn", open: was ? was.open : !E || !E.supported || !!clientId() },
+  const was = $("spOwn"), own = el("details", { id: "spOwn", className: "spOwn", open: was ? was.open : !E || !E.supported || !!clientId() || IOS },
     el("summary", {}, el("span", {}, el("strong", { textContent: "Link your account to this page" }), el("small", { textContent: "This page's own player and save button. Needs Premium and a one-time setup of about two minutes." }))),
     el("ol", {},
       el("li", {}, "Copy this address:", el("span", { className: "spUri" }, el("code", { textContent: redirectUri() }), copy)),
@@ -478,7 +530,7 @@ function dialogBody() {
     el("div", { className: "switches" }, el("label", {}, "Also play full songs here (asks for more permissions)", fullBox)),
     el("div", { className: "spRow" }, input, go),
     el("p", { className: "hint", textContent: "You sign in on Spotify's own page. This page never sees your password, and this browser remembers the link." }));
-  return [...note, ...(E && E.supported ? cardBody() : []), own];
+  return [...note, ...paste, ...(E && E.supported ? IOS ? [own, ...cardBody()] : cardBody() : []), ...(IOS && E && E.supported ? [] : [own])];
 }
 async function copyText(b, text) { try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Select and copy it"; } }
 let wentToLogin = false;
@@ -486,6 +538,11 @@ function cardBody() { // no setup: Spotify's own player, with the login this bro
   const ext = (t, href) => el("a", { textContent: t, href, target: "_blank", rel: "noopener" });
   const privacy = ext("Privacy", "privacy.html");
   const say = "Songs play in Spotify's player, in the bar below, and its + saves them to your library. Your browser keeps you logged in.";
+  if (IOS) { // Safari and home screen apps keep Spotify's player from seeing any login, so logging in would change nothing
+    const b = el("button", { textContent: E.enabled() ? "Turn off" : "Use Spotify's player for previews" }); b.onclick = () => setCard(!E.enabled());
+    return [el("p", { textContent: E.broken() || "Without linking, Spotify's own player gives only 30-second previews on an iPhone or iPad, even if you are logged in to Spotify. For whole songs, link your account above (needs Premium) or add YouTube below." }),
+      el("div", { className: "spRow" }, b), el("p", { className: "hint" }, "It loads Spotify's player, which sets Spotify's own cookies. ", privacy)];
+  }
   if (!E.enabled()) {
     const b = el("button", { className: "primary big", textContent: "Use Spotify here" }); b.onclick = () => setCard(true);
     return [el("p", { className: "lead", textContent: "Use your own Spotify account. No setup." }), el("p", { textContent: say }), b,
@@ -505,7 +562,7 @@ addEventListener("focus", () => { // back from Spotify's login page: make a play
 });
 function render() {
   const b = $("spBtn"); if (!b) return;
-  $("spLabel").textContent = "Settings: " + (linked() ? "Spotify linked" : card() ? "Spotify on" : "Spotify") + " and YouTube";
+  $("spLabel").textContent = "Settings: " + (linked() ? "Spotify linked" : card() ? IOS ? "Spotify previews" : "Spotify on" : "Spotify") + " and YouTube";
   b.title = linked() ? (token.name ? "Linked as " + token.name : "Linked") : card() ? "Spotify is on" : "Link Spotify to save songs and play them in full";
   b.setAttribute("aria-label", $("spLabel").textContent); b.title = "Whole songs from Spotify or YouTube. " + b.title;
   $("spBody").replaceChildren(...dialogBody());
@@ -526,7 +583,7 @@ function init() {
   render();
   if (invited) open();
   if (card()) E.warm();
-  if (on()) boot().catch(() => {}); // so the first click can start it
+  if (on()) ahead();
   setInterval(() => { if (token && Date.now() > token.expires - 5 * 60000) accessToken(true).catch(() => {}); }, 60000); // a fresh key ahead, so no song waits for one
 }
 document.readyState === "loading" ? addEventListener("DOMContentLoaded", init) : init();
