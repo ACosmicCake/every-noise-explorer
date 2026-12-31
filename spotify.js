@@ -177,7 +177,7 @@ async function saveMany(list, step) { // list: { id, title, artist }, newest fir
   return out;
 }
 const manySay = r => [r.added ? `${r.added} ${r.added === 1 ? "song" : "songs"} added to Liked Songs.` : r.error ? "" : "Nothing to add.", r.had ? `${r.had} already there.` : "", r.none ? `${r.none} not found on Spotify.` : "", r.error ? "It stopped early: " + r.error : ""].filter(Boolean).join(" ");
-const later = e => e.kind === "network" || e.kind === 429 || e.kind >= 500; // no internet, or Spotify is busy: worth trying again
+const later = e => ![400, 404, "id"].includes(e.kind); // worth trying again: no internet, Spotify busy, or a link that has to be made again. Only a song Spotify doesn't know is given up
 
 const LATER = "en-like-later", laters = () => read(localStorage, LATER) || [], likeKey = x => okId(x.id) ? x.id : nameKey({ track: x.title, artist: x.artist });
 const dropLater = k => { const l = laters(); if (l.some(o => likeKey(o) === k)) write(localStorage, LATER, l.filter(o => likeKey(o) !== k)); };
@@ -251,7 +251,7 @@ async function finish() {
   busy = true;
   try {
     const d = await tokenRequest({ grant_type: "authorization_code", code: back.get("code"), redirect_uri: pend.uri, client_id: pend.id, code_verifier: pend.verifier });
-    storeToken(d, { id: pend.id });
+    storeToken(d, { id: pend.id }); setTimeout(flushLikes, 3000); // hearts that waited for this link
     notice = "";
     try { const me = await api("GET", "/me"); if (token) { token.name = me.display_name || me.id || ""; write(localStorage, K.tok, token); } }
     catch (e) { notice = e.message; }

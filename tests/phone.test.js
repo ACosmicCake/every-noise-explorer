@@ -275,6 +275,12 @@ const song = (p, slug) => p.evaluate(slug => { const g = __app.G.find(o => o.slu
       await p.evaluate(() => dispatchEvent(new Event("online"))); await p.waitForTimeout(2200); expect(!lib.has.size, "a song taken out was saved"); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
 
+    await check("likes that wait survive the link to Spotify expiring", async () => {
+      const wait = ["a", "b"].map(c => ({ id: c.repeat(22), title: "Song " + c, artist: "Someone" })), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+      const { p, ctx } = await page(browser, { storage: { ...last, "en-like-later": wait, "en-sp-play": false, "en-sp-token": { access: "x", refresh: "x", expires: 0, scope: "user-library-modify user-library-read", name: "t" } }, routes: async c => { await c.route(/^https:\/\/accounts\.spotify\.com\//, r => r.fulfill({ status: 400, contentType: "application/json", headers: h, body: '{"error":"invalid_grant"}' })); } });
+      await p.evaluate(() => dispatchEvent(new Event("online"))); await p.waitForTimeout(2300); expect((await p.evaluate(() => JSON.parse(localStorage.getItem("en-like-later")).length)) === 2, "likes were forgotten"); await ctx.close();
+    });
+
     await check("Settings puts the songs kept earlier in Liked Songs, only those not there yet", async () => {
       const kept = [s1, { ...s2, i: "k".repeat(22), t: "Another", p: "1".repeat(40) }, { ...s2, i: "", t: "Nowhere to be found", p: "2".repeat(40) }], sent = [];
       const { p, ctx, errors } = await page(browser, { storage: { ...last, ...LIB, "en-sp-play": false, "en-favS": kept }, routes: async c => { await c.route(/^https:\/\/api\.spotify\.com\//, r => {
