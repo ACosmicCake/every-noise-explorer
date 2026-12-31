@@ -864,6 +864,16 @@ const playing = p => p.evaluate(() => [...document.querySelectorAll("audio")].le
       await is("Play"); await p.waitForTimeout(1300); expect(await p.evaluate(() => __v.at(-1).s !== 1), "it plays although it was paused");
       await p.click("#rPlay"); await is("Pause"); expect(await p.evaluate(() => __v.at(-1).s === 1), "Play did nothing"); expect(!errors.length, errors.join("; ")); await ctx.close();
     });
+
+    await check("Enter waits for the artists and albums still loading, and a search that can't load says so", async () => {
+      const { p, ctx, errors } = await page(browser); let how = "slow";
+      await ctx.route(/\/data\/(artists|search)\.js/, async r => { if (how === "gone") return r.abort(); await new Promise(ok => setTimeout(ok, /artists/.test(r.request().url()) ? 1200 : 300)); return r.fallback(); });
+      const type = async t => { await p.goto("about:blank"); await p.goto(BASE, { waitUntil: "load" }); await p.waitForFunction(() => window.SpotifyLink); await p.fill("#q", t); await p.press("#q", "Enter"); };
+      await type("radiohead"); await p.waitForFunction(() => /^(who|album)=/.test(location.hash.slice(1)), null, { timeout: 9000 }); expect(/who=Radiohead/.test(p.url()), "Enter opened " + p.url());
+      await type("shoegaze"); await p.waitForFunction(() => /genre=shoegaze/.test(location.hash), null, { timeout: 600 }); // its own name: at once
+      how = "gone"; await p.goto("about:blank"); await p.goto(BASE, { waitUntil: "load" }); await p.waitForFunction(() => window.SpotifyLink); await p.fill("#q", "radiohead"); await p.waitForFunction(() => /Couldn't load the whole search/.test(document.querySelector("#hits").textContent), null, { timeout: 5000 });
+      how = ""; await p.press("#q", "Enter"); await p.waitForFunction(() => /who=Radiohead/.test(location.hash), null, { timeout: 9000 }); expect(!errors.length, errors.join("; ")); await ctx.close();
+    });
   } finally {
     await browser.close(); server.kill();
   }
