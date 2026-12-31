@@ -2809,23 +2809,24 @@ function hitRow(h, first) { // a row that opens something, with a play button wh
 }
 let hitTurn = 0;
 function showHits() {
-  const q = $("q").value, t = ++hitTurn, box = $("hits");
+  const q = $("q").value, t = ++hitTurn, box = $("hits"); let lost = false; // lost: a part of the search couldn't load
   if (!q.trim()) return showRecent(); if (q.trim().length < 2) return hideHits();
   const paint = () => {
     if (t !== hitTurn || document.activeElement !== $("q") && !box.contains(document.activeElement)) return;
-    const parts = searchAll(q), row = hitRow;
+    const parts = searchAll(q), row = hitRow, rows = () => [...box.querySelectorAll(".hit")], held = rows().indexOf(document.activeElement); // the arrow keys were on a row: they stay on it as more arrives
     const col = side => el("div", { className: "hcol" }, ...parts.filter(x => x.side === side).flatMap(x => [el("h3", { textContent: x.name }), ...x.rows.map(h => row(h, x === parts[0] && h === x.rows[0]))]));
     const cols = [col(0), col(1)].filter(c => c.childNodes.length), named = isRym() || inRealm() ? 0 : genresNamed(q);
     const foot = named ? el("button", { className: "link", textContent: `Show only the ${num(named)} genre${named === 1 ? "" : "s"} with “${q.trim()}” in the name` }) : null;
     if (foot) foot.onclick = () => { hideHits(); S.q = $("qf").value = q.trim(); applyFilters(); fit(); };
-    if (!cols.length) box.replaceChildren(el("p", { className: "quiet", textContent: IX && AL.length ? `Nothing here is called “${q.trim()}”.` : "Searching…" }));
+    if (!cols.length) box.replaceChildren(el("p", { className: "quiet", textContent: IX && AL.length ? `Nothing here is called “${q.trim()}”.` : lost ? "Couldn't load the whole search. Check your connection and try again." : "Searching…" }));
     else box.replaceChildren(el("div", { className: "hcols" + (cols.length > 1 ? " two" : "") }, ...cols), ...(foot ? [el("div", { className: "hfoot" }, foot)] : []));
     if (isRym() && IX && (!cols.length || parts[0].name === "Did you mean")) { const all = el("button", { className: "link", textContent: "Look in all genres" }); all.onclick = () => { $("q").focus(); setMode("explore", true); showHits(); }; box.append(el("div", { className: "hfoot" }, all)); }
+    if (held >= 0) (rows()[Math.min(held, rows().length - 1)] || $("q")).focus();
     box.hidden = false; $("q").setAttribute("aria-expanded", "true");
-  };
+  }, gone = () => { lost = true; paint(); };
   paint();
-  if (!AL.length) loadArtists().then(paint, () => {});
-  if (!IX) loadIndex().then(paint, () => {});
+  if (!AL.length) loadArtists().then(paint, gone);
+  if (!IX) loadIndex().then(paint, gone);
 }
 const genresNamed = q => { const gr = parseQuery(q); let n = 0; for (const g of G) if (gr.some(x => x.every(t => t.test(g.text) !== t.not))) n++; return n; };
 function showRecent() { // the box is empty: what you looked for before
@@ -2962,11 +2963,25 @@ function placePage(pg) {
 const autofilled = el => { try { return el.matches(":autofill"); } catch { try { return el.matches(":-webkit-autofill"); } catch { return false; } } };
 let hitWait = 0;
 $("q").addEventListener("input", e => { if (autofilled(e.target)) { e.target.value = ""; return; } clearTimeout(hitWait); hitWait = setTimeout(showHits, 60); });
-$("q").addEventListener("focus", e => { e.target.select(); loadIndex().catch(() => {}); showHits(); });
+$("q").addEventListener("focus", e => { e.target.select(); loadIndex().catch(() => {}); loadArtists().catch(() => {}); showHits(); });
+// Enter opens the first answer. Artists and albums may still be loading then, and what fits best may be among them: a genre
+// by exactly that name opens at once, anything else waits for them, at most 2 seconds when there is something to open
+let entered = 0;
+async function enterSearch() {
+  const box = $("q"), q = box.value, t = ++entered, first = () => $("hits").querySelector(".hit.first") || $("hits").querySelector(".hit");
+  const wait = [...(AL.length ? [] : [loadArtists()]), ...(IX ? [] : [loadIndex()])], all = Promise.allSettled(wait);
+  showHits();
+  if (wait.length && !(!isRym() && G.some(g => g.text === fold(q.trim())))) {
+    await Promise.race([all, new Promise(ok => setTimeout(ok, 2000))]); if (!first()) await all;
+    if (t !== entered || box.value !== q || document.activeElement !== box) return; // typed on, or went elsewhere
+    showHits();
+  }
+  const b = first(); if (b) b.click();
+}
 $("q").addEventListener("keydown", e => {
   const first = () => $("hits").querySelector(".hit.first") || $("hits").querySelector(".hit");
   if (e.key === "ArrowDown" && !$("hits").hidden && first()) { e.preventDefault(); first().focus(); }
-  if (e.key === "Enter") { e.preventDefault(); clearTimeout(hitWait); if (!e.target.value.trim()) return; showHits(); const b = first(); if (b) b.click(); }
+  if (e.key === "Enter") { e.preventDefault(); clearTimeout(hitWait); if (!e.target.value.trim()) return; enterSearch(); }
 });
 $("hits").addEventListener("keydown", e => {
   const b = [...$("hits").querySelectorAll(".hit, .hfoot button")], here = document.activeElement.closest(".hrow"), i = here ? b.indexOf(here.firstChild) : b.indexOf(document.activeElement);
