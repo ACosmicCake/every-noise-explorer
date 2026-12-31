@@ -265,7 +265,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const still = () => calm.matches || document.hidden;
 let W = 0, H = 0, pxr = 1, k = 1, tx = 0, ty = 0, hover = null, posX = new Float32Array(N), posY = new Float32Array(N);
 const PAD = { l: 44, r: 90, t: 130, b: 150 };
-const wide = () => innerWidth > 900;
+let isWide = innerWidth > 900; addEventListener("resize", () => { isWide = innerWidth > 900; }); const wide = () => isWide; // asked for every dot, so kept
 const filtersOpen = () => document.body.dataset.filters === "open";
 const cardH = () => document.body.hasAttribute("data-yt") && !document.body.hasAttribute("data-ytfold") ? wide() ? 106 : 224 : document.body.hasAttribute("data-card") ? wide() ? 0 : 84 : 0; // how much taller the player is with Spotify's card in it
 const PANEL = 400, edge = v => wide() ? 0 : parseFloat(getComputedStyle(document.documentElement).getPropertyValue(v)) || 0, TOP = () => wide() ? 72 : 60 + edge("--st"), BAR = () => (wide() ? 96 : 76 + edge("--sb")) + cardH(); // the page panel on the right, the top bar, the player
@@ -723,6 +723,7 @@ function endBridge() { // the whole song began: the preview fades out under it
 let why = "", whyFor = "", whyBridge = false;
 function say(msg, isBridge) { why = msg; whyBridge = !!(msg && isBridge); whyFor = playing ? playing.track_id : ""; showWhy(); }
 function showWhy() { const w = $("dWhy"); if (!w) return; const g = dockG(), n = rymBar() && window.RYMMode && RYMMode.now(), t = n ? n.msg || (n.song ? `Song ${n.song.n} of ${n.song.of}${n.song.title ? ` on ${n.album}` : ""}` : "") : why && !rymBar() && g && g === playing && g.track_id === whyFor ? why : ""; w.textContent = t; w.title = t; w.hidden = !t; }
+$("dWhy").onclick = () => { const w = $("dWhy"); if (w.scrollWidth > w.clientWidth) SpotifyLink.toast(w.textContent); }; // cut off: a tap shows all of it
 let ytHold = false; // paused while a song was still being looked up on YouTube: it arrives paused
 const pauseAll = () => { ytHold = true; clearTimeout(bridgeT); bridge = false; audio.pause(); if (full) eng.pause(); for (const E of [SP, YTP]) if (!(full && E === eng) && !E.paused()) E.pause(); }; // everything, in case one was still starting
 const wholeRelease = g => !!g.url && g.via !== "Apple preview", spId = id => /^[0-9A-Za-z]{22}$/.test(id || "");
@@ -762,7 +763,8 @@ function start(g) { // from the top of the genre's current song
   if (wholeRelease(g)) return clip(g); // a free release plays whole as it is
   if (SP.on() && spId(id) && !(spShort && (YTP.ready() || g.full))) return spStart(g);
   if (YTP.on() || g.full) return ytStart(g); // a whole song found on YouTube ahead needs no key
-  if (!SP.on() && !YTP.on() && !g.url && !hintedSetup) { hintedSetup = true; say("A 30-second preview. For whole songs, turn on Spotify or YouTube in Settings."); }
+  if (!SP.on() && !YTP.on() && !g.url && !hintedSetup) { hintedSetup = true; const tip = "A 30-second preview. For whole songs, turn on Spotify or YouTube in Settings."; say(tip);
+    if (!wide() && !lsGet("en-hinted")) { lsSet("en-hinted", "1"); SpotifyLink.toast(tip); } } // a phone's bar cuts it off: said in full, once
   clip(g);
 }
 let hintedSetup = false;
@@ -3084,6 +3086,9 @@ document.addEventListener("keydown", e => { // in every world: 10 seconds back o
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") jump(e.key === "ArrowLeft" ? -10 : 10);
   else if (e.key === "?") { e.preventDefault(); $("aboutDialog").showModal(); }
 });
+let clicked = null; // the button last pressed with the mouse or a finger: Space after that is Play or Pause, not the same button again. Reached with the keyboard, a button keeps its Space
+document.addEventListener("pointerdown", e => { clicked = e.target.closest && e.target.closest("button"); }, true);
+document.addEventListener("keydown", e => { if (e.key === "Tab" || e.key.startsWith("Arrow")) clicked = null; }, true);
 document.addEventListener("keydown", e => {
   if (document.body.dataset.realm) { if (e.key === "Escape" && menuOpen()) closeMenus(true); return; } // a realm has its own keys (realms.js)
   if (document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -3095,12 +3100,12 @@ document.addEventListener("keydown", e => {
     }
     if (field || e.repeat) return;
     if (e.key === "/") { e.preventDefault(); $("q").focus(); return; }
-    if (e.key === " ") { e.preventDefault(); barKey(" "); return; }
+    if (e.key === " ") { if (/^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range" && t !== clicked) return; e.preventDefault(); barKey(" "); return; }
     if ("jpra,.".includes(e.key.toLowerCase())) return barKey(e.key.toLowerCase());
     ({ n: () => surprise(), m: () => mute(), f: () => setFilters(!filtersOpen()), w: () => pickFlt(rymFlt === "weird" ? "all" : "weird"), u: () => pickFlt(rymFlt === "underground" ? "all" : "underground"), g: () => pickFlt(rymFlt === "world" ? "all" : "world"), y: () => $("mRym").click() }[e.key.toLowerCase()] || (() => {}))();
     return;
   }
-  const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range";
+  const t = e.target, field = /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && !/^(range|checkbox)$/.test(t.type), press = /^(BUTTON|SUMMARY|A|INPUT|SELECT)$/.test(t.tagName) && t.type !== "range" && t !== clicked;
   if (e.key === "Escape") {
     if (menuOpen()) closeMenus(true); else if (!$("hits").hidden) { if ($("hits").contains(t)) $("q").focus(); hideHits(); } else if (boxMode) setBox(false); else if (field && t.value) return; else if (field) t.blur(); else if (!wide() && filtersOpen()) setFilters(false); else if (S.sel || S.pg) select(null); else if (S.rg) RYMMode.select(null); else closeLib();
     return;

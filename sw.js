@@ -4,7 +4,8 @@
    services are never cached here, so songs still need a connection.
    - A file asked for with ?v=... (the scripts and data, whose address changes when they do) comes from the device
      when the same version is there, else from the network, which then replaces the older copy.
-   - Anything else (the page itself, data/rym-flag.js) comes from the network first, and from the device when offline.
+   - Anything else (the page itself, data/rym-flag.js) comes from the network first, and from the device when offline or
+     when the network takes longer than 3 seconds; the late answer is kept for the next time.
    Bump CACHE to throw everything away. */
 const CACHE = "en-1";
 const versioned = u => { const v = u.searchParams.get("v"); return !!v && !/^\d{12,}$/.test(v); }; // rym-flag.js asks with the time: always fresh
@@ -38,8 +39,10 @@ self.addEventListener("fetch", e => {
     })());
     return;
   }
+  const net = fetch(r); e.waitUntil(net.then(res => put(key, res.clone(), "")).catch(() => {}));
   e.respondWith((async () => {
-    try { const res = await fetch(r); e.waitUntil(put(key, res.clone(), "")); return res; }
+    const late = new Promise(ok => setTimeout(ok, 3000)).then(() => fromCache(key)).then(hit => hit || net);
+    try { return await Promise.race([net, late]); }
     catch (err) { const hit = await fromCache(key); if (hit) return hit; throw err; }
   })());
 });
